@@ -29,6 +29,10 @@ public final class AppConfig {
     /** {@code [dd-MM-yy HH:mm] } at the start of each new transcript line. */
     public static final int TIMESTAMP_DATE = 2;
 
+    // Each setting below is stored in config/settings.json through KnownSettings. A new setting
+    // needs an entry there too, marked PROMPT (its default could change what goes on the air or how
+    // PactorRATT talks to the TNC) or SILENT (the default is taken quietly when it is missing).
+
     private String callsign = "";
     private String comPort = "";
     private int baudRate = DEFAULT_BAUD_RATE;
@@ -366,21 +370,27 @@ public final class AppConfig {
 
     /** {@code #RRGGBB}. Falls back when the string is missing or not six hex digits. */
     public static Color parseColor(String hex, Color fallback) {
+        Color parsed = parseColorOrNull(hex);
+        return parsed == null ? fallback : parsed;
+    }
+
+    /** {@code #RRGGBB}, with or without the {@code #}. Null when the string is missing or not six hex digits. */
+    public static Color parseColorOrNull(String hex) {
         if (hex == null) {
-            return fallback;
+            return null;
         }
         String s = hex.trim();
         if (s.startsWith("#")) {
             s = s.substring(1);
         }
         if (s.length() != 6) {
-            return fallback;
+            return null;
         }
         try {
             int rgb = Integer.parseInt(s, 16);
             return new Color((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
         } catch (NumberFormatException e) {
-            return fallback;
+            return null;
         }
     }
 

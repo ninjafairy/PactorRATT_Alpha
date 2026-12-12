@@ -64,24 +64,29 @@ One JVM process. Layered packages (no Spring):
 
 **Portable I/O (locked)**
 
-`PactorRattAlphaApp.resolvePortableRoot()` is the folder that **contains the running jar**. IDE / class-folder fallback is `user.dir`. **All program files** are read and written under `{portableRoot}/config/`. There is no `logs/` directory, no top-level `buddies.json`, no temp-dir state, and no writes into the GitHub source tree unless that is where the jar actually sits.
+`PactorRattAlphaApp.resolvePortableRoot()` is the folder that **contains the running jar**. IDE / class-folder fallback is `user.dir`. **All program files** are read and written under `{portableRoot}/config/`, except `PactorRATT.lock` and `PactorRATT.status`, which the launcher looks for beside the jar. There is no `logs/` directory, no top-level `buddies.json`, no temp-dir state, and no writes into the GitHub source tree unless that is where the jar actually sits.
 
 Copying the jar (typical testbed: Downloads, or `Builds/Most Recent Build/`) creates `config/` **beside that copy**, not beside `user.dir` if cwd differs.
 
 ```text
 {jarDir}/                              portable root (folder containing the running jar)
   PactorRATT_Alpha.jar                 Maven shade uberjar
+  PactorRATT.lock                      held while this copy runs; a second copy from the folder exits 10
+  PactorRATT.status                    build / ready / waitingForUserInput, read by the launcher
   config/                              created on demand; all program I/O
-    settings.json                      COM, callsign, listen-on-start, FEC, OPPOLL, canned text, debug toggle
+    settings.json                      COM, callsign, listen-on-start, FEC, OPPOLL, canned text, debug toggle;
+                                       strict JSON via Gson; settings this build doesn't know are kept
+    settings.bad.json                  an unparseable settings.json, set aside at startup
+    startup-error.log                  the last failed start (exit 1): build and stack trace
     buddies.json                       CRLF JSON array; defaults N0CALL, KJ7RBS if missing
     heard.json                         Listen inbound; cap 12; most recent first
     mentioned.json                     Listen inbound; cap 12; most recent first
     config.ini                         Host-command groups; [INIT] after coded init (hand-edit)
-    debug-YYYYMMDD-HHMMSS.log          optional; one file per launch when Program debug log is on
+    debug-YYYYMMDD-HHMMSS.log          optional; one file per launch when Program debug log is on; newest 10 kept
   docs/                                optional in a release zip; not written by the app
 ```
 
-**Not here:** Save-chat uses a user-chosen path. `<C>onnect` is session-only (no file). `build.number.properties` lives in the source/build tree, not in `config/`.
+**Not here:** Save-chat uses a user-chosen path. `<C>onnect` is session-only (no file). `version.properties` lives in the source/build tree, not in `config/`.
 
 ---
 

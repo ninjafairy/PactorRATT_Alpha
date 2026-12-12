@@ -22,6 +22,8 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>21</maven.compiler.release>
     <jserialcomm.version>2.11.4</jserialcomm.version>
+    <gson.version>2.15.0</gson.version>
+    <junit.version>5.11.4</junit.version>
     <maven.build.timestamp.format>yyyy-MM-dd HH:mm:ss z</maven.build.timestamp.format>
     <buildTimestamp>${maven.build.timestamp}</buildTimestamp>
   </properties>
@@ -31,6 +33,18 @@
       <groupId>com.fazecast</groupId>
       <artifactId>jSerialComm</artifactId>
       <version>${jserialcomm.version}</version>
+    </dependency>
+    <!-- settings.json: keeps unknown settings and writes strict JSON. Apache-2.0, shaded into the jar. -->
+    <dependency>
+      <groupId>com.google.code.gson</groupId>
+      <artifactId>gson</artifactId>
+      <version>${gson.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 
@@ -61,41 +75,31 @@
         </configuration>
       </plugin>
       <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.2</version>
+      </plugin>
+      <!-- Pinned for run.ps1, which calls exec:java. Nothing runs it during a build. -->
+      <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
         <version>3.5.0</version>
-        <executions>
-          <execution>
-            <id>increment-build-number</id>
-            <phase>initialize</phase>
-            <goals>
-              <goal>exec</goal>
-            </goals>
-            <configuration>
-              <executable>java</executable>
-              <workingDirectory>${project.basedir}</workingDirectory>
-              <arguments>
-                <argument>${project.basedir}/tools/IncrementBuild.java</argument>
-                <argument>${project.basedir}/build.number.properties</argument>
-              </arguments>
-            </configuration>
-          </execution>
-        </executions>
       </plugin>
+      <!-- Loads pactorrattVersion and experimentalId for the manifest and build-info.properties. -->
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>properties-maven-plugin</artifactId>
         <version>1.2.1</version>
         <executions>
           <execution>
-            <id>read-build-number</id>
+            <id>read-version</id>
             <phase>initialize</phase>
             <goals>
               <goal>read-project-properties</goal>
             </goals>
             <configuration>
               <files>
-                <file>${project.basedir}/build.number.properties</file>
+                <file>${project.basedir}/version.properties</file>
               </files>
             </configuration>
           </execution>
@@ -112,7 +116,8 @@
             </manifest>
             <manifestEntries>
               <Build-Time>${maven.build.timestamp}</Build-Time>
-              <Build-Number>${buildNumber}</Build-Number>
+              <PactorRATT-Version>${pactorrattVersion}</PactorRATT-Version>
+              <PactorRATT-Experimental-Id>${experimentalId}</PactorRATT-Experimental-Id>
               <!-- Required for jSerialComm System.loadLibrary on JDK 24+ (warn now; deny later). -->
               <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
             </manifestEntries>
@@ -131,12 +136,23 @@
             </goals>
             <configuration>
               <createDependencyReducedPom>false</createDependencyReducedPom>
+              <filters>
+                <!-- The shaded jar is one unnamed module; dependency module descriptors don't apply. -->
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/versions/*/module-info.class</exclude>
+                  </excludes>
+                </filter>
+              </filters>
               <transformers>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                   <mainClass>com.pactorratt.alpha.app.PactorRattAlphaApp</mainClass>
                   <manifestEntries>
                     <Build-Time>${maven.build.timestamp}</Build-Time>
-                    <Build-Number>${buildNumber}</Build-Number>
+                    <PactorRATT-Version>${pactorrattVersion}</PactorRATT-Version>
+                    <PactorRATT-Experimental-Id>${experimentalId}</PactorRATT-Experimental-Id>
                     <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
                   </manifestEntries>
                 </transformer>

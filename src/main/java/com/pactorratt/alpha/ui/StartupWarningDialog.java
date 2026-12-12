@@ -1,7 +1,6 @@
 package com.pactorratt.alpha.ui;
 
 import com.pactorratt.alpha.app.BuildInfo;
-import com.pactorratt.alpha.config.ConfigStore;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -27,7 +26,6 @@ import java.awt.LinearGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.font.GlyphVector;
-import java.nio.file.Path;
 import java.util.Locale;
 
 /**
@@ -39,7 +37,7 @@ public final class StartupWarningDialog extends JDialog {
 
     private boolean continueLaunch;
 
-    private StartupWarningDialog(Path portableRoot) {
+    private StartupWarningDialog(String callsign) {
         super((Frame) null, "PactorRATT_Alpha — Warning", true);
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 
@@ -72,7 +70,7 @@ public final class StartupWarningDialog extends JDialog {
         body.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
         body.setForeground(Color.BLACK);
 
-        String thanks = testerThanksLine(portableRoot);
+        String thanks = testerThanksLine(callsign);
         body.setBorder(BorderFactory.createEmptyBorder(8, 28, thanks.isEmpty() ? 16 : 4, 28));
 
         TesterGlintLabel thanksLabel = null;
@@ -83,7 +81,7 @@ public final class StartupWarningDialog extends JDialog {
 
         JLabel runtimeInfo = new JLabel(
                 "Java: " + javaVersion()
-                        + "    |    Build: " + BuildInfo.buildNumber() + "  " + BuildInfo.buildTime(),
+                        + "    |    Build: " + BuildInfo.displayBuild() + "  " + BuildInfo.buildTime(),
                 SwingConstants.CENTER);
         runtimeInfo.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         runtimeInfo.setForeground(Color.DARK_GRAY);
@@ -141,9 +139,13 @@ public final class StartupWarningDialog extends JDialog {
         getRootPane().setDefaultButton(bailOut);
     }
 
-    /** Shows the modal warning. Returns true to continue launch, false to exit. */
-    public static boolean confirmContinue(Path portableRoot) {
-        StartupWarningDialog dialog = new StartupWarningDialog(portableRoot);
+    /**
+     * Shows the modal warning. Returns true to continue launch, false to exit.
+     *
+     * @param callsign the {@code callsign} from {@code config/settings.json}, for the tester line
+     */
+    public static boolean confirmContinue(String callsign) {
+        StartupWarningDialog dialog = new StartupWarningDialog(callsign);
         dialog.setVisible(true);
         return dialog.continueLaunch;
     }
@@ -151,14 +153,15 @@ public final class StartupWarningDialog extends JDialog {
     /**
      * Extra line for known testers. Callsign is {@code callsign} in {@code config/settings.json}.
      */
-    private static String testerThanksLine(Path portableRoot) {
-        String call = new ConfigStore(portableRoot).load().getCallsign();
+    private static String testerThanksLine(String call) {
         if (call == null || call.isBlank()) {
             return "";
         }
         return switch (call.trim().toUpperCase(Locale.ROOT)) {
             case "AA6DW" -> "Thanks for testing Alan";
-            case "KI6QI" -> "Thanks for testing Bob";
+            case "AA6DW/AA6DW" -> "Thanks for testing Alan";
+            case "KI7QI" -> "Thanks for testing Bob";
+            case "KI7QI/KI7QI" -> "Thanks for testing Bob";
             case "KJ7RBS" -> "Christ is King!";
             default -> "";
         };

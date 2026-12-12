@@ -1,5 +1,6 @@
 package com.pactorratt.alpha.ui;
 
+import com.pactorratt.alpha.app.BuildInfo;
 import com.pactorratt.alpha.config.AppConfig;
 
 import javax.imageio.ImageIO;
@@ -40,6 +41,7 @@ public final class AboutDialog {
         text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
         text.setOpaque(false);
         text.add(line("PactorRATT_Alpha"));
+        text.add(line("Version " + BuildInfo.displayBuild()));
         text.add(line("Portable PK-232 Host Mode Pactor chat (Alpha)"));
         text.add(Box.createVerticalStrut(10));
         text.add(line("License: AGPL-3.0"));

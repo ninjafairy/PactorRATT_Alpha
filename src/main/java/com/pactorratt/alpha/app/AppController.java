@@ -210,11 +210,16 @@ public final class AppController {
      */
     private Timer irsIdleOpTimer;
 
-    public AppController(Path portableRoot) {
+    /**
+     * @param configStore the store startup read {@code settings.json} through, so saves keep the
+     *                    settings this build doesn't know
+     * @param config      the settings startup loaded, after any prompt for missing ones
+     */
+    public AppController(Path portableRoot, ConfigStore configStore, AppConfig config) {
         this.portableRoot = Objects.requireNonNull(portableRoot);
-        this.configStore = new ConfigStore(portableRoot);
+        this.configStore = Objects.requireNonNull(configStore);
         this.macroFile = new MacroFile(configStore.configDir());
-        this.config = configStore.load();
+        this.config = Objects.requireNonNull(config);
         this.debugLog = new DebugLog(portableRoot);
         this.debugLog.setEnabled(config.isDebugLogEnabled());
         this.tncInitializer = new TncInitializer(

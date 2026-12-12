@@ -1,4 +1,5 @@
-# Launch the compiled app from target\classes. Does not package or bump the build number.
+# Launch the compiled app from target\classes. Does not package. The window shows the version from
+# the last packaged build-info.properties in target\classes, or "dev" if there is none.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 

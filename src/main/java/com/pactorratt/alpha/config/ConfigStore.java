@@ -1,18 +1,37 @@
 package com.pactorratt.alpha.config;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.google.gson.Strictness;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+
 import java.io.IOException;
+import java.io.StringReader;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 /**
- * Minimal JSON-ish key/value persistence in {@code config/} beside the jar.
- * Avoids adding a JSON library for Phase 1.
+ * Persistence in {@code config/} beside the jar.
+ *
+ * <p>{@code settings.json} is read and written with Gson, as a JSON tree: the settings this build
+ * knows ({@link KnownSettings}) are set on the tree that was loaded, and the whole tree is saved, so
+ * settings from a newer build survive whatever their type. The reader is lenient, so files the old
+ * hand-written writer produced, raw tabs and all, still load; the writer always produces strict JSON.
+ * A file that can't be parsed at all is never rewritten in place: startup sets it aside as
+ * {@code settings.bad.json}. The launcher reads {@code callsign} from this file with a strict parser.
  */
 public final class ConfigStore {
 
@@ -21,11 +40,55 @@ public final class ConfigStore {
 
     public static final int MONITOR_LIST_CAP = 12;
 
+    public static final String SETTINGS_FILE = "settings.json";
+    public static final String SETTINGS_BAD_FILE = "settings.bad.json";
+
+    /**
+     * Pretty, strict, and without HTML escaping, so {@code <>&='} stay readable in the file. Nulls
+     * are written, so an unknown setting holding one comes back as it was.
+     */
+    private static final Gson SETTINGS_GSON = new GsonBuilder()
+            .setPrettyPrinting()
+            .disableHtmlEscaping()
+            .serializeNulls()
+            .create();
+
+    /** What {@link #read()} found. */
+    public enum LoadState {
+        /** No {@code settings.json}, as on a fresh install: every default, no prompt. */
+        NO_FILE,
+        /** Parsed. Some settings may still be missing or unreadable. */
+        LOADED,
+        /** Not a JSON object even to the lenient reader. Startup sets it aside. */
+        UNPARSEABLE,
+        /** The file is there but couldn't be read. Defaults, and it isn't saved over this run. */
+        READ_FAILED
+    }
+
+    /**
+     * @param config   the settings to start with: what the file held, and defaults for the rest
+     * @param toPrompt {@link KnownSettings.Kind#PROMPT} settings that were missing or unreadable;
+     *                 empty unless {@code state} is {@code LOADED}
+     * @param notes    lines for the debug log, such as silent defaults
+     * @param strict   false when the file wasn't strict JSON in UTF-8, so startup saves it once
+     */
+    public record LoadResult(LoadState state, AppConfig config, List<KnownSettings.Setting> toPrompt,
+                             List<String> notes, boolean strict) {
+    }
+
+    /** What {@link #setAside()} managed. */
+    public enum SetAside { RENAMED, COPIED, FAILED }
+
     private final Path configDir;
     private final Path settingsFile;
     private final Path buddiesFile;
     private final Path heardFile;
     private final Path mentionedFile;
+
+    /** The tree last loaded or saved; saves start from it so unknown settings survive. */
+    private JsonObject settingsBase;
+    /** Set when the file on disk must not be overwritten this run; the reason saves give. */
+    private String savesBlocked;
 
     public static Path configDir(Path portableRoot) {
         return portableRoot.resolve("config");
@@ -33,7 +96,7 @@ public final class ConfigStore {
 
     public ConfigStore(Path portableRoot) {
         this.configDir = configDir(portableRoot);
-        this.settingsFile = configDir.resolve("settings.json");
+        this.settingsFile = configDir.resolve(SETTINGS_FILE);
         this.buddiesFile = configDir.resolve("buddies.json");
         this.heardFile = configDir.resolve("heard.json");
         this.mentionedFile = configDir.resolve("mentioned.json");
@@ -115,24 +178,131 @@ public final class ConfigStore {
         calls.add(call);
     }
 
-    public AppConfig load() {
+    /**
+     * Reads {@code settings.json} without changing anything on disk. The parsed tree is kept as the
+     * base for {@link #save}.
+     */
+    public synchronized LoadResult read() {
         AppConfig config = new AppConfig();
+        settingsBase = null;
+        savesBlocked = null;
         if (!Files.isRegularFile(settingsFile)) {
-            return config;
+            return new LoadResult(LoadState.NO_FILE, config, List.of(), List.of(), true);
         }
+        List<String> notes = new ArrayList<>();
+        byte[] bytes;
         try {
-            String text = Files.readString(settingsFile, StandardCharsets.UTF_8);
-            Map<String, String> map = parseSimpleJsonObject(text);
-            apply(config, map);
-        } catch (IOException ignored) {
-            // Keep defaults on read failure.
+            bytes = Files.readAllBytes(settingsFile);
+        } catch (IOException e) {
+            savesBlocked = SETTINGS_FILE + " couldn't be read at startup, so it isn't saved over.";
+            notes.add("Couldn't read " + SETTINGS_FILE + " (" + e + "); using defaults and not saving over it");
+            return new LoadResult(LoadState.READ_FAILED, config, List.of(), notes, true);
         }
-        return config;
+        boolean strict = true;
+        String text;
+        try {
+            text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            text = new String(bytes, StandardCharsets.UTF_8);
+            strict = false;
+            notes.add(SETTINGS_FILE + " isn't valid UTF-8; bad bytes were replaced");
+        }
+        if (text.startsWith("\uFEFF")) {
+            text = text.substring(1);
+            strict = false;
+        }
+        JsonElement root;
+        try {
+            root = parseStrict(text);
+        } catch (IOException | RuntimeException e) {
+            strict = false;
+            try {
+                root = JsonParser.parseString(text);
+            } catch (RuntimeException e2) {
+                root = null;
+            }
+        }
+        if (root == null || !root.isJsonObject()) {
+            return new LoadResult(LoadState.UNPARSEABLE, config, List.of(), notes, strict);
+        }
+        JsonObject settings = root.getAsJsonObject();
+        List<KnownSettings.Setting> toPrompt = new ArrayList<>();
+        for (KnownSettings.Setting setting : KnownSettings.ALL) {
+            KnownSettings.Read read = setting.read(settings, config);
+            if (read == KnownSettings.Read.OK) {
+                continue;
+            }
+            String what = read == KnownSettings.Read.MISSING
+                    ? "missing"
+                    : "unreadable (" + settings.get(setting.key()) + ")";
+            if (setting.kind() == KnownSettings.Kind.PROMPT) {
+                toPrompt.add(setting);
+                notes.add(SETTINGS_FILE + ": " + setting.key() + " is " + what + "; asking at startup");
+            } else {
+                notes.add(SETTINGS_FILE + ": " + setting.key() + " is " + what
+                        + "; using the default " + setting.value(config));
+            }
+        }
+        if (!strict) {
+            notes.add(SETTINGS_FILE + " wasn't strict JSON; it is saved once at startup");
+        }
+        settingsBase = settings;
+        return new LoadResult(LoadState.LOADED, config, List.copyOf(toPrompt), notes, strict);
     }
 
-    public void save(AppConfig config) throws IOException {
+    /** Parses with Gson's strict reader, which rejects raw control characters in strings. */
+    private static JsonElement parseStrict(String text) throws IOException {
+        JsonReader reader = new JsonReader(new StringReader(text));
+        reader.setStrictness(Strictness.STRICT);
+        JsonElement root = JsonParser.parseReader(reader);
+        if (reader.peek() != JsonToken.END_DOCUMENT) {
+            throw new JsonParseException("Trailing data after the settings object");
+        }
+        return root;
+    }
+
+    /**
+     * Moves an unparseable {@code settings.json} to {@code settings.bad.json}, replacing an older
+     * one, so it is never rewritten in place. Copies it if it can't be moved. If neither works, saves
+     * are refused this run.
+     */
+    public synchronized SetAside setAside() {
+        Path bad = configDir.resolve(SETTINGS_BAD_FILE);
+        settingsBase = null;
+        try {
+            Files.move(settingsFile, bad, StandardCopyOption.REPLACE_EXISTING);
+            return SetAside.RENAMED;
+        } catch (IOException ignored) {
+            // Try a copy.
+        }
+        try {
+            Files.copy(settingsFile, bad, StandardCopyOption.REPLACE_EXISTING);
+            return SetAside.COPIED;
+        } catch (IOException e) {
+            savesBlocked = SETTINGS_FILE + " couldn't be read or set aside at startup, so it isn't saved over.";
+            return SetAside.FAILED;
+        }
+    }
+
+    /**
+     * Saves every known setting onto the tree last loaded or saved, keeping the settings this build
+     * doesn't know, and writes the whole tree as strict JSON.
+     */
+    public synchronized void save(AppConfig config) throws IOException {
+        if (savesBlocked != null) {
+            throw new IOException(savesBlocked);
+        }
+        JsonObject out = settingsBase == null ? new JsonObject() : settingsBase.deepCopy();
+        for (KnownSettings.Setting setting : KnownSettings.ALL) {
+            setting.write(out, config);
+        }
         Files.createDirectories(settingsFile.getParent());
-        Files.writeString(settingsFile, toJson(config), StandardCharsets.UTF_8);
+        Files.writeString(settingsFile, SETTINGS_GSON.toJson(out) + "\n", StandardCharsets.UTF_8);
+        settingsBase = out;
     }
 
     /**
@@ -227,70 +397,6 @@ public final class ConfigStore {
         Files.writeString(buddiesFile, DEFAULT_BUDDIES, StandardCharsets.UTF_8);
     }
 
-    private static String toJson(AppConfig c) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("{\n");
-        append(sb, "callsign", c.getCallsign(), true);
-        append(sb, "comPort", c.getComPort(), true);
-        append(sb, "baudRate", c.getBaudRate());
-        append(sb, "dataBits", c.getDataBits());
-        append(sb, "stopBits", c.getStopBits());
-        append(sb, "parity", c.getParity(), true);
-        append(sb, "flowControl", c.getFlowControl(), true);
-        append(sb, "commitMode", c.getCommitMode().name(), true);
-        append(sb, "listenOnStart", c.isListenOnStart());
-        append(sb, "autoConnectTnc", c.isAutoConnectTnc());
-        append(sb, "debugLogEnabled", c.isDebugLogEnabled());
-        append(sb, "Display Startup", c.isDisplayStartup());
-        append(sb, "onlyOneArqWindow", c.isOnlyOneArqWindow());
-        append(sb, "closeFecOnArqLink", c.isCloseFecOnArqLink());
-        append(sb, "suppressConnectFrames", c.isSuppressConnectFrames());
-        append(sb, "transcriptTimestamp", c.getTranscriptTimestamp());
-        append(sb, "sendAllOnCho", c.isSendAllOnCho());
-        append(sb, "cannedHandoverText", c.getCannedHandoverText(), true);
-        append(sb, "cannedDisconnectText", c.getCannedDisconnectText(), true);
-        append(sb, "cannedCqText", c.getCannedCqText(), true);
-        append(sb, "cannedCqFooter", c.getCannedCqFooter(), true);
-        append(sb, "awayMsg", c.getAwayMsg(), true);
-        append(sb, "wrapColumns", c.getWrapColumns());
-        append(sb, "outgoingText", AppConfig.formatColor(c.getOutgoingText()), true);
-        append(sb, "incomingText", AppConfig.formatColor(c.getIncomingText()), true);
-        append(sb, "textSize", c.getTextSize());
-        append(sb, "cqRepeat", c.getCqRepeat());
-        append(sb, "buddiesExpanded", c.isBuddiesExpanded());
-        append(sb, "heardExpanded", c.isHeardExpanded());
-        append(sb, "mentionedExpanded", c.isMentionedExpanded());
-        append(sb, "windowMain", c.getWindowMain(), true);
-        append(sb, "windowArq", c.getWindowArq(), true);
-        append(sb, "windowFec", c.getWindowFec(), false);
-        sb.append("}\n");
-        return sb.toString();
-    }
-
-    private static void append(StringBuilder sb, String key, String value, boolean comma) {
-        sb.append("  \"").append(key).append("\": \"").append(escape(value)).append("\"");
-        if (comma) {
-            sb.append(',');
-        }
-        sb.append('\n');
-    }
-
-    private static void append(StringBuilder sb, String key, int value) {
-        sb.append("  \"").append(key).append("\": ").append(value).append(",\n");
-    }
-
-    private static void append(StringBuilder sb, String key, boolean value) {
-        append(sb, key, value, true);
-    }
-
-    private static void append(StringBuilder sb, String key, boolean value, boolean comma) {
-        sb.append("  \"").append(key).append("\": ").append(value);
-        if (comma) {
-            sb.append(',');
-        }
-        sb.append('\n');
-    }
-
     private static String escape(String s) {
         if (s == null) {
             return "";
@@ -300,186 +406,5 @@ public final class ConfigStore {
                 .replace("\r\n", "\\n")
                 .replace("\n", "\\n")
                 .replace("\r", "\\n");
-    }
-
-    private static void apply(AppConfig config, Map<String, String> map) {
-        if (map.containsKey("callsign")) {
-            config.setCallsign(map.get("callsign"));
-        }
-        if (map.containsKey("comPort")) {
-            config.setComPort(map.get("comPort"));
-        }
-        if (map.containsKey("baudRate")) {
-            config.setBaudRate(parseInt(map.get("baudRate"), AppConfig.DEFAULT_BAUD_RATE));
-        }
-        if (map.containsKey("dataBits")) {
-            config.setDataBits(parseInt(map.get("dataBits"), AppConfig.DEFAULT_DATA_BITS));
-        }
-        if (map.containsKey("stopBits")) {
-            config.setStopBits(parseInt(map.get("stopBits"), AppConfig.DEFAULT_STOP_BITS));
-        }
-        if (map.containsKey("parity")) {
-            config.setParity(map.get("parity"));
-        }
-        if (map.containsKey("flowControl")) {
-            config.setFlowControl(map.get("flowControl"));
-        }
-        if (map.containsKey("commitMode")) {
-            try {
-                config.setCommitMode(CommitMode.valueOf(map.get("commitMode")));
-            } catch (IllegalArgumentException e) {
-                config.setCommitMode(CommitMode.LINE);
-            }
-        }
-        if (map.containsKey("listenOnStart")) {
-            config.setListenOnStart(Boolean.parseBoolean(map.get("listenOnStart")));
-        }
-        if (map.containsKey("autoConnectTnc")) {
-            config.setAutoConnectTnc(Boolean.parseBoolean(map.get("autoConnectTnc")));
-        }
-        if (map.containsKey("debugLogEnabled")) {
-            config.setDebugLogEnabled(Boolean.parseBoolean(map.get("debugLogEnabled")));
-        }
-        if (map.containsKey("Display Startup")) {
-            config.setDisplayStartup(Boolean.parseBoolean(map.get("Display Startup")));
-        } else if (map.containsKey("displayStartup")) {
-            config.setDisplayStartup(Boolean.parseBoolean(map.get("displayStartup")));
-        }
-        if (map.containsKey("onlyOneArqWindow")) {
-            config.setOnlyOneArqWindow(Boolean.parseBoolean(map.get("onlyOneArqWindow")));
-        }
-        if (map.containsKey("closeFecOnArqLink")) {
-            config.setCloseFecOnArqLink(Boolean.parseBoolean(map.get("closeFecOnArqLink")));
-        }
-        if (map.containsKey("suppressConnectFrames")) {
-            config.setSuppressConnectFrames(Boolean.parseBoolean(map.get("suppressConnectFrames")));
-        }
-        if (map.containsKey("transcriptTimestamp")) {
-            config.setTranscriptTimestamp(parseInt(map.get("transcriptTimestamp"), AppConfig.TIMESTAMP_OFF));
-        }
-        if (map.containsKey("sendAllOnCho")) {
-            config.setSendAllOnCho(Boolean.parseBoolean(map.get("sendAllOnCho")));
-        }
-        if (map.containsKey("cannedHandoverText")) {
-            config.setCannedHandoverText(map.get("cannedHandoverText"));
-        }
-        if (map.containsKey("cannedDisconnectText")) {
-            config.setCannedDisconnectText(map.get("cannedDisconnectText"));
-        }
-        if (map.containsKey("cannedCqText")) {
-            config.setCannedCqText(map.get("cannedCqText"));
-        }
-        if (map.containsKey("cannedCqFooter")) {
-            config.setCannedCqFooter(map.get("cannedCqFooter"));
-        }
-        if (map.containsKey("awayMsg")) {
-            config.setAwayMsg(map.get("awayMsg"));
-        }
-        if (map.containsKey("wrapColumns")) {
-            config.setWrapColumns(parseInt(map.get("wrapColumns"), 80));
-        }
-        if (map.containsKey("outgoingText")) {
-            config.setOutgoingText(AppConfig.parseColor(map.get("outgoingText"), AppConfig.DEFAULT_OUTGOING_TEXT));
-        }
-        if (map.containsKey("incomingText")) {
-            config.setIncomingText(AppConfig.parseColor(map.get("incomingText"), AppConfig.DEFAULT_INCOMING_TEXT));
-        }
-        if (map.containsKey("textSize")) {
-            config.setTextSize(parseInt(map.get("textSize"), AppConfig.DEFAULT_TEXT_SIZE));
-        }
-        if (map.containsKey("cqRepeat")) {
-            config.setCqRepeat(parseInt(map.get("cqRepeat"), 1));
-        }
-        if (map.containsKey("buddiesExpanded")) {
-            config.setBuddiesExpanded(Boolean.parseBoolean(map.get("buddiesExpanded")));
-        }
-        if (map.containsKey("heardExpanded")) {
-            config.setHeardExpanded(Boolean.parseBoolean(map.get("heardExpanded")));
-        }
-        if (map.containsKey("mentionedExpanded")) {
-            config.setMentionedExpanded(Boolean.parseBoolean(map.get("mentionedExpanded")));
-        }
-        if (map.containsKey("windowMain")) {
-            config.setWindowMain(map.get("windowMain"));
-        }
-        if (map.containsKey("windowArq")) {
-            config.setWindowArq(map.get("windowArq"));
-        }
-        if (map.containsKey("windowFec")) {
-            config.setWindowFec(map.get("windowFec"));
-        }
-    }
-
-    private static int parseInt(String s, int fallback) {
-        try {
-            return Integer.parseInt(s.trim());
-        } catch (Exception e) {
-            return fallback;
-        }
-    }
-
-    /** Very small subset parser for flat string/number/boolean JSON objects. */
-    static Map<String, String> parseSimpleJsonObject(String text) {
-        Map<String, String> map = new LinkedHashMap<>();
-        String body = text.trim();
-        if (body.startsWith("{") && body.endsWith("}")) {
-            body = body.substring(1, body.length() - 1);
-        }
-        // Split on commas not inside quotes
-        StringBuilder token = new StringBuilder();
-        boolean inQuotes = false;
-        boolean escape = false;
-        for (int i = 0; i < body.length(); i++) {
-            char c = body.charAt(i);
-            if (escape) {
-                if (c == 'n' || c == 'r') {
-                    token.append('\n');
-                } else {
-                    token.append(c);
-                }
-                escape = false;
-                continue;
-            }
-            if (c == '\\') {
-                escape = true;
-                continue;
-            }
-            if (c == '"') {
-                inQuotes = !inQuotes;
-                token.append(c);
-                continue;
-            }
-            if (c == ',' && !inQuotes) {
-                putPair(map, token.toString());
-                token.setLength(0);
-                continue;
-            }
-            token.append(c);
-        }
-        if (!token.isEmpty()) {
-            putPair(map, token.toString());
-        }
-        return map;
-    }
-
-    private static void putPair(Map<String, String> map, String pair) {
-        String p = pair.trim();
-        if (p.isEmpty()) {
-            return;
-        }
-        int colon = p.indexOf(':');
-        if (colon < 0) {
-            return;
-        }
-        String key = stripQuotes(p.substring(0, colon).trim());
-        String value = stripQuotes(p.substring(colon + 1).trim());
-        map.put(key, value);
-    }
-
-    private static String stripQuotes(String s) {
-        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
-            return s.substring(1, s.length() - 1);
-        }
-        return s;
     }
 }

@@ -11,3 +11,11 @@ config/settings.json
 .DS_Store
 Thumbs.db
 LICENSE.tmp
+
+# Written beside the jar (the repo root, for IDE and run.ps1 runs) and in config/ at runtime.
+PactorRATT.lock
+PactorRATT.status
+PactorRATT.status.tmp
+/startup-error.log
+config/startup-error.log
+config/settings.bad.json

@@ -5,7 +5,7 @@
 **Status:** Phase 1 UI, Phase 3+4 TNC init, and Phase 5 Pactor flows are **in**. Link/Listen/Disc/HO paths are **hardware-proven** on a live PK-232. **ARQ live Compose (Build 33) was reverted 2026-09-15** — outbound is App TX + Send + Flush ISS + Line/Message commit again. Grey→green is **out of scope**.  
 **License:** AGPL-3.0  
 **Support contact (compat popups):** KJ7RBS@gmail.com  
-**Last packaged jar:** `target/PactorRATT_Alpha.jar` copied to `Builds/Most Recent Build/PactorRATT_Alpha.jar` — warning line `Build: N  {date time}` (sequential `N` in `build.number.properties`; last package was **build 46**)
+**Last packaged jar:** `target/PactorRATT_Alpha.jar` copied to `Builds/Most Recent Build/PactorRATT_Alpha.jar` — warning line `Build: <version>  {date time}` (`pactorrattVersion` in `version.properties`, set by hand; `dev` when unpackaged)
 
 ---
 
@@ -320,7 +320,7 @@ Working offline: Stations `JTree`, Listen/ARQ preview windows, buddies, menus, p
 
 `HPN`, `EAN`, `PBY`, `PH0`, `WON`, `ML…` / `Mf…`, `AA…`, `Pt`, then user `[INIT]`.
 
-**Build:** `target/PactorRATT_Alpha.jar` (shaded). Manifest + `build-info.properties` include `Build-Time` and `Build-Number`. Maven **initialize** increments `build.number.properties` then packages. Local Maven may be under `.tools/` if system `mvn` is missing.
+**Build:** `target/PactorRATT_Alpha.jar` (shaded). Manifest + `build-info.properties` include `Build-Time`, `PactorRATT-Version`, and `PactorRATT-Experimental-Id` (blank on regular builds), from `version.properties`. Maven only reads that file; the version is raised by hand. Local Maven may be under `.tools/` if system `mvn` is missing.
 
 ```powershell
 .\.tools\apache-maven-3.9.6\bin\mvn.cmd -q package
@@ -484,7 +484,7 @@ Copy-Item -Force target\PactorRATT_Alpha.jar "Builds\Most Recent Build\PactorRAT
 java --enable-native-access=ALL-UNNAMED -jar "C:\Users\Jadon\Documents\GitHub\PactorRATT_Alpha\Builds\Most Recent Build\PactorRATT_Alpha.jar"
 ```
 
-Each `mvn package` increments `build.number.properties`. **`config/` is created beside the running jar**, not beside `user.dir` if those differ. **JDK 21+** (testbed has used 23).
+The version in `version.properties` is set by hand; no Maven run changes it. **`config/` is created beside the running jar**, not beside `user.dir` if those differ. **JDK 21+** (testbed has used 23).
 
 **Hardware debug tip:** Open **TNC → Debug Monitor…** and/or **Status Monitor…** and/or **UBIT 10…**, then **TNC → Connect**. OPMODE frames (`01 4F 4F 50 … 17`) appear **only** in Status Monitor. `$50` frames (link text and, if UBIT 10 is Enable, Pactor *w* status-change `n`) appear in UBIT 10. Listen ON should move OPMODE from `Pt` to `PN` (window appears first; Host follows). After Listen FEC, expect `PD` Traffic then `PD` Idle, then `Pt` (app sends `PN` if Listen on) or `PN` (later firmware; no Host change). User `[INIT]` commands appear in Debug Monitor after coded `Pt`. To leave Host Mode: Debug Cmd `HO` Payload `N`.
 
@@ -556,15 +556,14 @@ ui/
   StatusMonitorWindow.java  OPMODE-only stream + Mode: line
   Ubit10MonitorWindow.java  UBIT 10 radios (`UB10 ON`/`UB10 OFF`); `$50` frames + decode
   ProgramSettingsDialog.java  canned text (HO/Disc/CQ), CQ repeat, FEC 200/Retries, OPPOLL
-  StartupWarningDialog.java warning + Java + Build: N  datetime
+  StartupWarningDialog.java warning + Java + Build: <version>  datetime
 util/
   DebugLog.java             optional config/debug-YYYYMMDD-HHMMSS.log
 docs/OPmodeResponse.md      OPMODE table + Pactor hardware captures
 docs/Alpha_Init_Sequence.md canonical init + Host encoding + pacing + [INIT]
 docs/Ch. 4 hostmode         Chapter 4 source
 docs/Hardware_Capture_Sample.md  PTL RX samples
-build.number.properties     sequential build N (Maven initialize)
-tools/IncrementBuild.java   bumps build.number.properties
+version.properties          pactorrattVersion + experimentalId, set by hand
 Run.txt                     launch Most Recent Build jar
 ```
 

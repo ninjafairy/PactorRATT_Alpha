@@ -1,5 +1,5 @@
 # Package the shaded jar and copy it to Builds\Most Recent Build.
-# exec.skip leaves build.number.properties unchanged. The jar still records the current number.
+# The version comes from version.properties, which is set by hand; Maven only reads it.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -8,7 +8,7 @@ if (-not (Test-Path $mvn)) {
     Write-Error "Maven not found at $mvn"
 }
 
-& $mvn -q package "-Dexec.skip=true"
+& $mvn -q package
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
@@ -23,7 +23,13 @@ New-Item -ItemType Directory -Force -Path $destDir | Out-Null
 $dest = Join-Path $destDir "PactorRATT_Alpha.jar"
 Copy-Item -Force $jar $dest
 
-$buildFile = Join-Path $PSScriptRoot "build.number.properties"
-$buildNumber = (Select-String -Path $buildFile -Pattern '^buildNumber=(\d+)').Matches[0].Groups[1].Value
-Write-Host "Build $buildNumber packaged to $dest"
+$versionFile = Join-Path $PSScriptRoot "version.properties"
+$version = (Select-String -Path $versionFile -Pattern '^pactorrattVersion=(.*)$').Matches[0].Groups[1].Value.Trim()
+$idMatch = Select-String -Path $versionFile -Pattern '^experimentalId=(.*)$'
+$experimentalId = if ($idMatch) { $idMatch.Matches[0].Groups[1].Value.Trim() } else { "" }
+if ($experimentalId) {
+    Write-Host "PactorRATT $experimentalId (experimental, from $version) packaged to $dest"
+} else {
+    Write-Host "PactorRATT $version packaged to $dest"
+}
 exit 0
