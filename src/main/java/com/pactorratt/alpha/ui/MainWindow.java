@@ -10,6 +10,7 @@ import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -41,6 +42,7 @@ import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
@@ -95,6 +97,8 @@ public final class MainWindow extends JFrame {
     private final JLabel mycallLabel = new JLabel();
     private JMenuItem tncConnectItem;
     private JMenuItem tncDisconnectItem;
+    /** Session-only; mirrors {@link AppController#isXmitInhibited()}. */
+    private JCheckBoxMenuItem tncXmitInhibitItem;
 
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode("Stations");
     private final DefaultMutableTreeNode buddiesNode = new DefaultMutableTreeNode(NODE_BUDDIES);
@@ -207,7 +211,12 @@ public final class MainWindow extends JFrame {
             startTncPulse();
         } else if (connected) {
             tncPulseTimer.stop();
-            tncLabel.setText("TNC: connected");
+            if (app.isXmitInhibited()) {
+                tncLabel.setText("<html><font color='" + htmlColor(UiColors.TNC_CONNECTED) + "'>TNC:</font> "
+                        + "<font color='" + htmlColor(UiColors.TNC_XMIT_INHIBIT) + "'>XMIT inhib</font></html>");
+            } else {
+                tncLabel.setText("TNC: connected");
+            }
             tncLabel.setForeground(UiColors.TNC_CONNECTED);
         } else {
             tncLabel.setText("TNC: offline");
@@ -227,6 +236,14 @@ public final class MainWindow extends JFrame {
         if (tncDisconnectItem != null) {
             tncDisconnectItem.setEnabled(connected || busy);
         }
+        if (tncXmitInhibitItem != null) {
+            tncXmitInhibitItem.setEnabled(online);
+            tncXmitInhibitItem.setSelected(online && app.isXmitInhibited());
+        }
+    }
+
+    private static String htmlColor(Color c) {
+        return String.format("#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue());
     }
 
     private void startTncPulse() {
@@ -399,8 +416,12 @@ public final class MainWindow extends JFrame {
         tncConnectItem.addActionListener(e -> app.connectTnc());
         tncDisconnectItem = new JMenuItem("Disconnect");
         tncDisconnectItem.addActionListener(e -> app.disconnectTnc());
+        tncXmitInhibitItem = new JCheckBoxMenuItem("XMIT Inhibit");
+        tncXmitInhibitItem.setToolTipText("Disable the radio PTT line (XMITOK OFF). Not saved.");
+        tncXmitInhibitItem.addActionListener(e -> app.setXmitInhibit(tncXmitInhibitItem.isSelected()));
         tncMenu.add(tncConnectItem);
         tncMenu.add(tncDisconnectItem);
+        tncMenu.add(tncXmitInhibitItem);
         tncMenu.addSeparator();
 
         JMenu devTools = new JMenu("Dev Tools");

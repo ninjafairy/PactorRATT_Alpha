@@ -14,6 +14,8 @@ public final class UiColors {
     public static final Color TNC_CONNECTED = new Color(0x00, 0xA0, 0x00);
     public static final Color TNC_OFFLINE = Color.RED;
     public static final Color TNC_OFFLINE_DIM = new Color(0x66, 0x00, 0x00);
+    /** "XMIT inhib" in the TNC status. Darker than {@link #LINK_RQ} so bold text reads on {@link #PANEL_BG}. */
+    public static final Color TNC_XMIT_INHIBIT = new Color(0xE0, 0x6C, 0x00);
     public static final Color LINK_PHASING = new Color(0x4F, 0xC3, 0xF7);
     public static final Color LINK_CHO = new Color(0xFF, 0xEE, 0x58);
     public static final Color LINK_IDLE = new Color(0x8E, 0xCA, 0xE6);

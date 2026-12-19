@@ -329,7 +329,7 @@ What the connect sequence does:
 3. Probes for Host Mode. If the probe fails, it sends `AWLEN 8`, `PARITY 0`, `8BITCONV ON`, `RESTART`, another asterisk, and `HOST ON`, then probes again. `RESTART` is not sent when the TNC is already in Host Mode. The command notes shipped with this program describe `RESTART` as a reinitialization like power-off and power-on that keeps bbRAM settings. `AWLEN 8` and `PARITY 0` on this path are the TNC's character format, not a rewrite of the COM settings you saved.
 4. Reads the firmware fingerprint and applies the compatibility rules below.
 5. Sends the setup list, then every line under `[INIT]` in `config\config.ini`.
-6. On success, sets `TNC: connected` and queries `ML` for the `MYCall:` label.
+6. On success, sets `TNC: connected` and queries `ML` for the `MYCall:` label, and `XO` for **TNC → XMIT Inhibit**. If XMITOK is OFF, the status reads `TNC: XMIT inhib` instead.
 
 If **Display Startup** is on, a `TNC Firmware / Hardware` window also appears and closes after about 4 seconds, or when you press **OK**.
 
@@ -678,6 +678,7 @@ The title is `PactorRATT_Alpha` plus the build tag.
 | **Settings** | **TNC…** | Says the parameter editor is planned. Does not edit the TNC |
 | **TNC** | **Connect** | Opens the port and runs setup. Enabled when not connected and not busy |
 | **TNC** | **Disconnect** | Leaves Host Mode. Enabled when connected or busy |
+| **TNC** | **XMIT Inhibit** | Checkbox. Checked sends Host `XON` (XMITOK OFF): the TNC stops keying the radio's PTT line, and the status line shows `TNC: XMIT inhib`. Unchecked sends `XOY`. Enabled only when connected. Not saved. On connect the box is set from the TNC's own XMITOK, which the PK-232 keeps across power cycles. Disconnect and exit leave XMITOK as it is |
 | **TNC** | **Dev Tools** | The submenu in Dev Tools, later in this chapter. It opens on hover |
 | **Help** | **About** | `About PactorRATT_Alpha` |
 

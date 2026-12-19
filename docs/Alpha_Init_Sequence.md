@@ -86,5 +86,6 @@ Set `tncConnected = true`. Main-window **Connect** remains ARQ-only; use **TNC �
 |---|---|
 | **TNC → Connect** | This init sequence |
 | **TNC → Disconnect** | Close Host session / abort in-flight connect |
+| **TNC → XMIT Inhibit** | Checkbox, enabled only when connected. Checked sends `XON` (XMITOK OFF, PTT disabled); unchecked sends `XOY`. Not saved: after setup and `[INIT]`, Connect queries `XO` and sets the box from the TNC. Never sent on connect, disconnect, or exit. Status shows `TNC: XMIT inhib` while checked. |
 | **TNC → Debug Monitor…** | Live raw serial hex + ASCII; manual **Cmd** + **Payload** Send (Host CTL `0x4F`, mnemonic + args with no space). If connect fails while this window is open, the serial session stays open for debugging until the monitor is closed (or **TNC → Disconnect**). |
 | Main **Connect** button | Start ARQ (`PTConn`) — requires `tncConnected` |

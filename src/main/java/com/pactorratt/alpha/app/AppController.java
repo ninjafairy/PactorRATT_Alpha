@@ -162,6 +162,11 @@ public final class AppController {
     private volatile boolean listenOnStartPending;
     /** Last Host {@code ML} query value, shown after TNC status. Cleared when not connected. */
     private volatile String tncMycall = "";
+    /**
+     * TNC → XMIT Inhibit: true while XMITOK is OFF. Session-only, never saved. Read from the
+     * TNC ({@code XO} query) on connect; cleared when not connected.
+     */
+    private volatile boolean xmitInhibited;
     private AppMode mode = AppMode.IDLE;
 
     /**
@@ -732,6 +737,11 @@ public final class AppController {
         return tncBusy.get();
     }
 
+    /** True while the TNC's XMITOK is OFF (PTT disabled). False when not connected. */
+    public boolean isXmitInhibited() {
+        return xmitInhibited;
+    }
+
     public HostSession hostSession() {
         return hostSession;
     }
@@ -899,6 +909,62 @@ public final class AppController {
     }
 
     /**
+     * TNC → XMIT Inhibit. {@code inhibit} sends Host {@code XON} (XMITOK OFF, PTT disabled);
+     * otherwise {@code XOY}. Y/N switch, no space (Ch. 4 §4.2). Connected session only.
+     * On failure the state is unchanged and an error dialog is shown; either way the main
+     * window is refreshed so the menu checkbox matches {@link #isXmitInhibited()}.
+     */
+    public void setXmitInhibit(boolean inhibit) {
+        HostSession session = hostSession;
+        if (!tncConnected || session == null || !session.isOpen()) {
+            runOnEdt(() -> {
+                if (mainWindow != null) {
+                    mainWindow.refreshConnectionState();
+                }
+            });
+            return;
+        }
+        String cmd = inhibit ? "XON" : "XOY";
+        Thread worker = new Thread(() -> {
+            String error = null;
+            try {
+                HostSession.CommandResponse response = session.sendCommand(cmd, ARQ_HOST_TIMEOUT_MS);
+                Boolean xmitOk = parseXmitOk(hostQueryValue(response));
+                if (!response.ok() && xmitOk == null) {
+                    error = cmd + " failed, status=0x" + Integer.toHexString(response.statusCode);
+                } else if (xmitOk != null && xmitOk == inhibit) {
+                    error = "TNC XMITOK is still " + (xmitOk ? "ON" : "OFF") + " after " + cmd + ".";
+                } else {
+                    xmitInhibited = inhibit;
+                    debugLog.info("XMIT inhibit " + (inhibit ? "ON" : "OFF") + " (" + cmd + ")");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                error = cmd + " interrupted.";
+            } catch (IOException e) {
+                error = e.getMessage() == null ? "Host I/O failed." : e.getMessage();
+            }
+            String failure = error;
+            if (failure != null) {
+                debugLog.info("XMIT inhibit " + cmd + " failed: " + failure);
+            }
+            runOnEdt(() -> {
+                if (mainWindow != null) {
+                    mainWindow.refreshConnectionState();
+                }
+                if (failure != null) {
+                    JOptionPane.showMessageDialog(mainWindow,
+                            "Could not set XMIT Inhibit:\n" + failure,
+                            "XMIT Inhibit",
+                            JOptionPane.ERROR_MESSAGE);
+                }
+            });
+        }, "xmit-inhibit-set");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /**
      * Query Host {@code TL} (TMail). {@code callback} runs on the EDT with {@code true}/
      * {@code false}, or {@code null} if the TNC is offline or the reply could not be parsed.
      */
@@ -1000,6 +1066,27 @@ public final class AppController {
         String v = raw.trim().toUpperCase(Locale.ROOT);
         if (v.startsWith("TMAIL")) {
             v = v.substring(5).trim();
+        }
+        if (v.equals("Y") || v.equals("ON") || v.equals("YES")) {
+            return Boolean.TRUE;
+        }
+        if (v.equals("N") || v.equals("OFF") || v.equals("NO")) {
+            return Boolean.FALSE;
+        }
+        return null;
+    }
+
+    /**
+     * Host {@code XO} (XMITOK) value: {@code Y}/{@code ON} (transmit allowed) or
+     * {@code N}/{@code OFF} (PTT disabled), optionally prefixed by verbose {@code XMITOK}.
+     */
+    static Boolean parseXmitOk(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String v = raw.trim().toUpperCase(Locale.ROOT);
+        if (v.startsWith("XMITOK")) {
+            v = v.substring(6).trim();
         }
         if (v.equals("Y") || v.equals("ON") || v.equals("YES")) {
             return Boolean.TRUE;
@@ -2073,6 +2160,33 @@ public final class AppController {
     }
 
     /**
+     * Host {@code XO} query after setup (and user {@code [INIT]}). The PK-232 keeps XMITOK
+     * across power cycles and {@code RESTART}, so the menu checkbox follows the TNC.
+     * Unknown reply or I/O failure: false (not inhibited), logged.
+     */
+    private boolean queryXmitInhibited(HostSession session) {
+        if (session == null || !session.isOpen()) {
+            return false;
+        }
+        try {
+            HostSession.CommandResponse response = session.sendCommand("XO", ARQ_HOST_TIMEOUT_MS);
+            String value = hostQueryValue(response);
+            Boolean xmitOk = parseXmitOk(value);
+            debugLog.info("XO query: " + (value.isEmpty() ? "(empty)" : value)
+                    + (xmitOk == null ? " (unknown, assuming XMITOK ON)" : ""));
+            return Boolean.FALSE.equals(xmitOk);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            debugLog.info("XO query interrupted");
+            return false;
+        } catch (IOException e) {
+            String msg = e.getMessage() == null ? "failed" : e.getMessage();
+            debugLog.info("XO query failed: " + msg);
+            return false;
+        }
+    }
+
+    /**
      * ASCII after the two-letter mnemonic. Query replies have no status byte; skip a leading
      * {@code $00} if firmware still sends one. Strip a verbose {@code MYcall} prefix.
      */
@@ -2559,6 +2673,7 @@ public final class AppController {
         this.tncConnected = connected;
         if (!connected) {
             tncMycall = "";
+            xmitInhibited = false;
             failPdBug("Host session closed.");
         }
         runOnEdt(() -> {
@@ -2694,6 +2809,7 @@ public final class AppController {
             pendingSession = null;
             attachHostEventListener(result.session);
             tncMycall = queryMycall(result.session);
+            xmitInhibited = queryXmitInhibited(result.session);
         } else if (result.session != null && result.session.isOpen()) {
             retainOrCloseOnFailure(result.session);
         }
