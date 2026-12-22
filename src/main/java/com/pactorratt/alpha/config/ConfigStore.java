@@ -9,6 +9,8 @@ import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import com.pactorratt.alpha.radio.Frequency;
+import com.pactorratt.alpha.radio.FrequencyUnit;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -20,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -84,6 +87,7 @@ public final class ConfigStore {
     private final Path buddiesFile;
     private final Path heardFile;
     private final Path mentionedFile;
+    private final Path frequenciesFile;
 
     /** The tree last loaded or saved; saves start from it so unknown settings survive. */
     private JsonObject settingsBase;
@@ -100,6 +104,7 @@ public final class ConfigStore {
         this.buddiesFile = configDir.resolve("buddies.json");
         this.heardFile = configDir.resolve("heard.json");
         this.mentionedFile = configDir.resolve("mentioned.json");
+        this.frequenciesFile = configDir.resolve("frequencies.txt");
     }
 
     public Path configDir() {
@@ -120,6 +125,10 @@ public final class ConfigStore {
 
     public Path mentionedFile() {
         return mentionedFile;
+    }
+
+    public Path frequenciesFile() {
+        return frequenciesFile;
     }
 
     /** Missing file → empty list. Most-recent-first. Caps at {@link #MONITOR_LIST_CAP}. */
@@ -395,6 +404,55 @@ public final class ConfigStore {
         }
         Files.createDirectories(buddiesFile.getParent());
         Files.writeString(buddiesFile, DEFAULT_BUDDIES, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Favorites from {@code frequencies.txt}, lowest first: {@code 14068.5|Name} lines, always in kHz.
+     * Missing file → empty list. A read error is thrown, so a caller about to save can't mistake it
+     * for an empty list and write over the file.
+     */
+    public List<SavedFrequency> loadFrequencies() throws IOException {
+        List<SavedFrequency> saved = new ArrayList<>();
+        if (!Files.exists(frequenciesFile)) {
+            return saved;
+        }
+        for (String line : Files.readString(frequenciesFile, StandardCharsets.UTF_8).split("\\R")) {
+            int bar = line.indexOf('|');
+            Frequency frequency = Frequency.parse(bar < 0 ? line : line.substring(0, bar), FrequencyUnit.KHZ);
+            if (frequency != null) {
+                putFrequency(saved, new SavedFrequency(frequency, bar < 0 ? "" : line.substring(bar + 1)));
+            }
+        }
+        return saved;
+    }
+
+    private void saveFrequencies(List<SavedFrequency> frequencies) throws IOException {
+        Files.createDirectories(frequenciesFile.getParent());
+        StringBuilder sb = new StringBuilder();
+        for (SavedFrequency saved : frequencies) {
+            sb.append(saved.frequency().digits(FrequencyUnit.KHZ)).append('|').append(saved.name()).append("\r\n");
+        }
+        Files.writeString(frequenciesFile, sb.toString(), StandardCharsets.UTF_8);
+    }
+
+    public void addFrequency(SavedFrequency entry) throws IOException {
+        List<SavedFrequency> saved = loadFrequencies();
+        putFrequency(saved, entry);
+        saveFrequencies(saved);
+    }
+
+    public void removeFrequency(Frequency frequency) throws IOException {
+        List<SavedFrequency> saved = loadFrequencies();
+        if (saved.removeIf(entry -> entry.frequency().equals(frequency))) {
+            saveFrequencies(saved);
+        }
+    }
+
+    /** Adds {@code entry} in frequency order, replacing the one already saved for that frequency. */
+    private static void putFrequency(List<SavedFrequency> list, SavedFrequency entry) {
+        list.removeIf(saved -> saved.frequency().equals(entry.frequency()));
+        list.add(entry);
+        list.sort(Comparator.comparing(saved -> saved.frequency().khz()));
     }
 
     private static String escape(String s) {

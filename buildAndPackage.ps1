@@ -1,5 +1,7 @@
-# Package the shaded jar and copy it to Builds\Most Recent Build.
-# The version comes from version.properties, which is set by hand; Maven only reads it.
+# Package the shaded jar and move it to Builds as PactorRATT_Alpha_<build number>.jar.
+# The build number is what the program shows after "Build:": the version, or the experimental ID on an
+# experimental build. Both come from version.properties, which is set by hand; Maven only reads it.
+# A jar already in Builds is never replaced. Without a version bump, the new jar stays in target.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -18,15 +20,22 @@ if (-not (Test-Path $jar)) {
     Write-Error "Packaged jar not found at $jar"
 }
 
-$destDir = Join-Path $PSScriptRoot "Builds\Most Recent Build"
-New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-$dest = Join-Path $destDir "PactorRATT_Alpha.jar"
-Copy-Item -Force $jar $dest
-
 $versionFile = Join-Path $PSScriptRoot "version.properties"
 $version = (Select-String -Path $versionFile -Pattern '^pactorrattVersion=(.*)$').Matches[0].Groups[1].Value.Trim()
 $idMatch = Select-String -Path $versionFile -Pattern '^experimentalId=(.*)$'
 $experimentalId = if ($idMatch) { $idMatch.Matches[0].Groups[1].Value.Trim() } else { "" }
+$buildNumber = if ($experimentalId) { $experimentalId } else { $version }
+
+$destDir = Join-Path $PSScriptRoot "Builds"
+New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+$dest = Join-Path $destDir "PactorRATT_Alpha_$buildNumber.jar"
+if (Test-Path $dest) {
+    Write-Host "Build $buildNumber is already in Builds, so it was not replaced. The new jar is $jar"
+    Write-Host "To add it to Builds, raise the version in version.properties and run this again."
+    exit 0
+}
+Move-Item $jar $dest
+
 if ($experimentalId) {
     Write-Host "PactorRATT $experimentalId (experimental, from $version) packaged to $dest"
 } else {

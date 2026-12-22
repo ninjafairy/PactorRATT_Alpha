@@ -1,8 +1,8 @@
 {
   "callsign": "",
-  "comPort": "COM10",
-  "baudRate": 9600,
-  "dataBits": 8,
+  "comPort": "",
+  "baudRate": 1200,
+  "dataBits": 7,
   "stopBits": 1,
   "parity": "NONE",
   "flowControl": "NONE",
@@ -12,6 +12,9 @@
   "cannedHandoverText": "KKK",
   "cannedDisconnectText": "SK",
   "wrapColumns": 80,
+  "fec200": false,
+  "fecRetries": 1,
+  "opPoll": 0,
   "buddiesExpanded": true,
   "heardExpanded": true,
   "mentionedExpanded": true

@@ -238,6 +238,11 @@ public final class TncInitializer {
         sendRequiredCommand(session, "AA" + config.getWrapColumns());
         sendRequiredCommand(session, "Pt");
         enableUbit10(session);
+        if (config.isXmitEnableOnLaunch()) {
+            // XMITOK ON. Before [INIT], so an XO line there still wins.
+            sendRequiredCommand(session, "XOY");
+            debugLog.info("Coded init XOY (XMIT enable on launch)");
+        }
         debugLog.info("Coded TNC init completed");
         runUserInit(session);
     }

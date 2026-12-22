@@ -15,7 +15,7 @@ In-repo copy of the Cursor architecture plan. Normative product rules also live 
 
 ### Explicit non-goals
 
-File transfer, multi-user, store-and-forward, BBS, Winlink, encryption, network logging, mobile apps, non-PK-232 TNCs, EAS/per-char confirm coloring, grey→green / TX-empty confirm coloring, Morse-ID disconnect (`CTRL-F`), auto-`AAB`, Spring/DI frameworks, generic TNC abstraction layers.
+File transfer, multi-user, store-and-forward, BBS, Winlink, encryption, logging to an online service (a logging program on the same PC is allowed), mobile apps, non-PK-232 TNCs, EAS/per-char confirm coloring, grey→green / TX-empty confirm coloring, Morse-ID disconnect (`CTRL-F`), auto-`AAB`, Spring/DI frameworks, generic TNC abstraction layers.
 
 ---
 
@@ -52,7 +52,9 @@ One JVM process. Layered packages (no Spring):
 | `ui` | Main / Listen / ARQ windows, dialogs, status bar (EDT only) |
 | `hostmode` | Frame codec, command send, event demux, init/compat, outbound drain |
 | `serial` | jSerialComm port open/read/write (used only by `hostmode`) |
-| `config` | `{jarDir}/config/` — settings, buddies, heard/mentioned, `config.ini` |
+| `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, `config.ini` |
+| `radio` | Dial frequency parsing, display, and ham bands. No I/O and no link to the TNC |
+| `logging` | Logging program choice, one contact, and the DXKeeper message and sender. No link to the TNC |
 | `util` | Per-launch debug log under `{jarDir}/config/` (when enabled) |
 
 **Threading**
@@ -66,7 +68,7 @@ One JVM process. Layered packages (no Spring):
 
 `PactorRattAlphaApp.resolvePortableRoot()` is the folder that **contains the running jar**. IDE / class-folder fallback is `user.dir`. **All program files** are read and written under `{portableRoot}/config/`, except `PactorRATT.lock` and `PactorRATT.status`, which the launcher looks for beside the jar. There is no `logs/` directory, no top-level `buddies.json`, no temp-dir state, and no writes into the GitHub source tree unless that is where the jar actually sits.
 
-Copying the jar (typical testbed: Downloads, or `Builds/Most Recent Build/`) creates `config/` **beside that copy**, not beside `user.dir` if cwd differs.
+Copying the jar (typical testbed: Downloads, or `Builds/`) creates `config/` **beside that copy**, not beside `user.dir` if cwd differs.
 
 ```text
 {jarDir}/                              portable root (folder containing the running jar)
@@ -79,6 +81,7 @@ Copying the jar (typical testbed: Downloads, or `Builds/Most Recent Build/`) cre
     settings.bad.json                  an unparseable settings.json, set aside at startup
     startup-error.log                  the last failed start (exit 1): build and stack trace
     buddies.json                       CRLF JSON array; defaults N0CALL, KJ7RBS if missing
+    frequencies.txt                    favorite frequencies, kHz|Name lines; created when one is added
     heard.json                         Listen inbound; cap 12; most recent first
     mentioned.json                     Listen inbound; cap 12; most recent first
     config.ini                         Host-command groups; [INIT] after coded init (hand-edit)
@@ -126,6 +129,7 @@ stateDiagram-v2
 - Menu: File (Exit), Settings (COM / Program / TNC stub), Help (About).
 - Collapsible sections (persist expand state): **Buddies**, **Heard** (whole-word `de CALL`), **Mentioned** (bare CALL), **`<C>onnect`** (session-only connect frames).
 - Callsign field + **Connect**; **Listen** toggle; **LP:** + checkbox; mode label; TNC-connected indicator + **mycall:** from Host `ML` query.
+- **Frequency row** (`FrequencyRow`): dial frequency, band, favorites. Never disabled with the TNC. Operator changes go through `AppController.setFrequency`, which is where CAT control will send from.
 
 ### Connection window (Listen or ARQ)
 
@@ -134,6 +138,8 @@ stateDiagram-v2
 - **Compose** + **Send**.
 - Control buttons (ARQ set below, including **Flush ISS**).
 - **Status bar:** ISS/IRS, TX on/off, FEC/ARQ/IDLE, link speed, link quality, retries, connected callsign, ticker of last N packet-type reports from TNC. Packet-type events: UBIT 10 ON → unsolicited `SOH $50 n ETB` (*w* change; hardware-proven on Pactor). ISS/IRS/speed still from polled `OP`. Ticker UI still stubbed.
+
+**Log QSO** (`ConnectionWindow.logQso`): opens the window belonging to the program chosen in Program settings. DXKeeper's is `DxKeeperLogWindow`. Another program gets a `LoggingProgram` entry and a window of its own. The window is not owned by the ARQ window, so it survives that window closing.
 
 **Transcript colors:** grey = local outbound (stays grey); black = remote / other.
 
@@ -243,6 +249,7 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 |---|---|
 | `settings.json` | Program + COM + FEC + OPPOLL + canned strings |
 | `buddies.json` | Buddy list (CRLF). Created with defaults if missing; never overwritten if present |
+| `frequencies.txt` | Favorite frequencies (CRLF), always in kHz. Created when one is added |
 | `heard.json` / `mentioned.json` | Listen inbound lists, cap 12 |
 | `config.ini` | Created on app start if missing. **Re-read every TNC Connect.** `[INIT]` runs after coded init. Unknown sections ignored. Settings UI later |
 | `debug-YYYYMMDD-HHMMSS.log` | Toggleable; new file each launch; no size limit/rotate; written only when enabled |

@@ -6,6 +6,7 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.hostmode.CallsignLineParser;
+import com.pactorratt.alpha.logging.LoggingProgram;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
@@ -80,6 +81,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -99,6 +101,9 @@ public final class ConnectionWindow extends JFrame {
     }
 
     private static final char BACKSPACE = 0x08;
+    private static final String SEND_FEC_TIP = "FEC mode command → buffer → CTRL-D end";
+    private static final String CQ_TIP =
+            "Canned CQ block × CQ repeat, then CQ Footer. Right-click to edit.";
     private static final Color MAILBOX_RED = Color.RED;
     private static final Color MAILBOX_RED_DIM = new Color(0x8B0000);
     private static final Color ABORT_FAINT_RED = new Color(255, 220, 220);
@@ -162,6 +167,9 @@ public final class ConnectionWindow extends JFrame {
     private boolean mailboxFlashLit;
     private boolean mailboxUiClosed;
     private final List<JButton> controlButtons = new ArrayList<>();
+    /** FEC window only; null on ARQ. Disabled while TNC → XMIT Inhibit is on. */
+    private JButton sendFecButton;
+    private JButton cqButton;
     private JButton abortButton;
     /** FEC only. Session state; not saved. Checked means the next new ARQ window loads Away Msg. */
     private JCheckBox awayCheck;
@@ -173,6 +181,13 @@ public final class ConnectionWindow extends JFrame {
     private Rectangle restoredBounds;
     /** ARQ only. Stays enabled while IRS or a handover hold is active. */
     private JButton seizeButton;
+    /** Not in {@link #controlButtons}, so it works during IRS and after the link ends. */
+    private JButton logQsoButton;
+    /** The Log QSO window opened from here, until it is closed. */
+    private JFrame logQsoWindow;
+    /** ARQ only: when the link started and ended. Null for a preview, and end is null while linked. */
+    private Instant linkStartedAt;
+    private Instant linkEndedAt;
     /** Listen only. Chosen on the window; not saved. */
     private JRadioButton fecFast;
     private JRadioButton fecNormal;
@@ -366,11 +381,13 @@ public final class ConnectionWindow extends JFrame {
     /**
      * ARQ: while IRS or a handover hold, only Abort and Seize stay enabled.
      * A dead ARQ link disables Abort. FEC Abort is enabled only while this app is
-     * sending FEC and no ARQ link is active. Save transcript is not in {@link #controlButtons}.
+     * sending FEC and no ARQ link is active. Send FEC and CQ are also disabled while
+     * XMIT Inhibit is on. Save transcript is not in {@link #controlButtons}.
      */
     private void applyControlLocks() {
         boolean holdControls = kind == Kind.ARQ && sessionActive && (localIsIrs || handoverLocked);
         boolean fecAbort = kind == Kind.LISTEN && app.isFecSendInProgress() && !app.hasActiveArq();
+        boolean xmitInhibited = app.isXmitInhibited();
         for (JButton b : controlButtons) {
             if (b == abortButton && statusPreview) {
                 b.setEnabled(true);
@@ -381,13 +398,17 @@ public final class ConnectionWindow extends JFrame {
                 b.setEnabled(fecAbort);
             } else if (b == abortButton || b == seizeButton) {
                 b.setEnabled(sessionActive);
+            } else if (b == sendFecButton || b == cqButton) {
+                b.setEnabled(sessionActive && !xmitInhibited);
+                String tip = b == cqButton ? CQ_TIP : SEND_FEC_TIP;
+                b.setToolTipText(xmitInhibited ? MainWindow.XMIT_INHIBIT_TIP : tip);
             } else {
                 b.setEnabled(sessionActive && !holdControls);
             }
         }
     }
 
-    /** EDT. Re-apply Abort and the other control locks after a FEC send starts or ends. */
+    /** EDT. Re-apply the control locks after a FEC send starts or ends, or XMIT Inhibit changes. */
     public void refreshControlLocks() {
         applyControlLocks();
     }
@@ -403,6 +424,13 @@ public final class ConnectionWindow extends JFrame {
 
     public void setSessionActive(boolean active) {
         this.sessionActive = active;
+        if (kind == Kind.ARQ) {
+            if (active && linkStartedAt == null) {
+                linkStartedAt = Instant.now();
+            } else if (!active && linkStartedAt != null && linkEndedAt == null) {
+                linkEndedAt = Instant.now();
+            }
+        }
         if (!active && kind == Kind.ARQ && !statusPreview && abortArm == AbortArm.ARMED) {
             restoreAbortIdle();
         }
@@ -832,13 +860,17 @@ public final class ConnectionWindow extends JFrame {
                     "Canned disconnect text + CTRL-D $04 in the same ch0 block",
                     () -> app.arqDiscWithText(this));
             JButton saveTranscript = saveTranscriptButton();
-            equalizeButtonSize(discFinished, discNow, discCanned, saveTranscript);
-            JPanel discGrid = new JPanel(new GridLayout(2, 2, 4, 2));
+            JButton logQso = logQsoButton();
+            equalizeButtonSize(discFinished, discNow, discCanned, saveTranscript, logQso);
+            JPanel discGrid = new JPanel(new GridLayout(3, 2, 4, 2));
             discGrid.setOpaque(false);
             discGrid.add(discFinished);
             discGrid.add(discNow);
             discGrid.add(discCanned);
             discGrid.add(saveTranscript);
+            // Empty cell, so Log QSO sits under Save transcript.
+            discGrid.add(new JLabel());
+            discGrid.add(logQso);
             disconnect.add(discGrid);
             addSideAbort(emergency,
                     "Abort link (TC, then RC). Press twice.",
@@ -850,12 +882,9 @@ public final class ConnectionWindow extends JFrame {
             p = new ArqControlsRow(changeover, disconnect, emergency);
         } else {
             EdgeJustifiedPanel split = new EdgeJustifiedPanel();
-            addControl(split.left(), "Send FEC", "FEC mode command → buffer → CTRL-D end",
-                    this::fecEndTx);
-            JButton cq = addControl(split.left(), "CQ",
-                    "Canned CQ block × CQ repeat, then CQ Footer. Right-click to edit.",
-                    this::sendCq);
-            cq.addMouseListener(new MouseAdapter() {
+            sendFecButton = addControl(split.left(), "Send FEC", SEND_FEC_TIP, this::fecEndTx);
+            cqButton = addControl(split.left(), "CQ", CQ_TIP, this::sendCq);
+            cqButton.addMouseListener(new MouseAdapter() {
                 private void showEditor(MouseEvent e) {
                     if (e.isPopupTrigger()) {
                         showCqEditor();
@@ -882,6 +911,7 @@ public final class ConnectionWindow extends JFrame {
                     "Abort FEC transmit (TC, then RC). Enabled only while FEC is sending. Press twice.",
                     this::onAbortPressed);
             split.right().add(saveTranscriptButton());
+            split.right().add(logQsoButton());
             p = split;
         }
         p.setBackground(UiColors.PANEL_BG);
@@ -908,9 +938,43 @@ public final class ConnectionWindow extends JFrame {
         return save;
     }
 
+    private JButton logQsoButton() {
+        logQsoButton = new JButton("Log QSO");
+        logQsoButton.addActionListener(e -> logQso());
+        refreshLogQsoButton();
+        return logQsoButton;
+    }
+
+    /** Disabled while Program settings has no logging program. EDT. */
+    public void refreshLogQsoButton() {
+        LoggingProgram program = app.config().getLoggingProgram();
+        boolean chosen = program != LoggingProgram.NONE;
+        logQsoButton.setEnabled(chosen);
+        logQsoButton.setToolTipText(chosen
+                ? "Log this contact in " + program
+                : "Choose a logging program in Settings → Program… first");
+    }
+
+    /** Opens the chosen program's own log window, or brings back the one already open from here. */
+    private void logQso() {
+        if (logQsoWindow != null && logQsoWindow.isDisplayable()) {
+            logQsoWindow.setExtendedState(JFrame.NORMAL);
+            logQsoWindow.toFront();
+            return;
+        }
+        String call = linkStartedAt == null ? "" : titleCall.replaceFirst("(?i)\\s+via LONGPATH\\s*$", "").trim();
+        Instant end = linkEndedAt == null ? Instant.now() : linkEndedAt;
+        switch (app.config().getLoggingProgram()) {
+            case NONE -> {
+            }
+            case DXKEEPER -> logQsoWindow =
+                    DxKeeperLogWindow.open(this, app, call, linkStartedAt, end, this::showNotice);
+        }
+    }
+
     /**
-     * FEC controls: Send FEC, CQ, and the mode box stay left. Abort and Save transcript
-     * stay right. The right pair drops to its own right-aligned line when the row is narrow.
+     * FEC controls: Send FEC, CQ, and the mode box stay left. Away, Abort, Save transcript, and
+     * Log QSO stay right. The right group drops to its own right-aligned line when the row is narrow.
      */
     private static final class EdgeJustifiedPanel extends JPanel implements Scrollable {
         private final JPanel left = buttonGroup(FlowLayout.LEFT);

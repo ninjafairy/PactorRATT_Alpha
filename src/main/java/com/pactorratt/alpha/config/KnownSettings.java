@@ -3,6 +3,9 @@ package com.pactorratt.alpha.config;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.radio.Frequency;
+import com.pactorratt.alpha.radio.FrequencyUnit;
 
 import java.awt.Color;
 import java.math.BigDecimal;
@@ -170,6 +173,9 @@ public final class KnownSettings {
                     AppConfig::isListenOnStart, AppConfig::setListenOnStart),
             bool("autoConnectTnc", Kind.PROMPT, "Autoconnect (connect to the TNC at startup)",
                     AppConfig::isAutoConnectTnc, AppConfig::setAutoConnectTnc),
+            // SILENT: the default sends nothing, which is what builds without this setting did.
+            bool("xmitEnableOnLaunch", Kind.SILENT, "XMIT enable on launch",
+                    AppConfig::isXmitEnableOnLaunch, AppConfig::setXmitEnableOnLaunch),
             bool("debugLogEnabled", Kind.SILENT, "Debug log",
                     AppConfig::isDebugLogEnabled, AppConfig::setDebugLogEnabled),
             // The spaced name is already on disk. displayStartup is read too, and dropped on save.
@@ -213,6 +219,20 @@ public final class KnownSettings {
                     AppConfig::getTextSize, AppConfig::setTextSize),
             integer("cqRepeat", Kind.PROMPT, "CQ repeat", Editor.CQ_REPEAT,
                     AppConfig::getCqRepeat, AppConfig::setCqRepeat),
+            // SILENT: the frequency is only shown. Nothing here reaches the TNC or the radio.
+            new Setting("frequencyKhz", null, Kind.SILENT, "Frequency", Editor.NONE,
+                    KnownSettings::readFrequency,
+                    c -> new JsonPrimitive(frequencyNumber(c.getFrequency())),
+                    AppConfig::getFrequency, (c, v) -> c.setFrequency((Frequency) v)),
+            choice("frequencyUnit", Kind.SILENT, "Frequency unit", Editor.NONE, FrequencyUnit.SUFFIXES,
+                    c -> c.getFrequencyUnit().suffix(),
+                    (c, v) -> c.setFrequencyUnit(FrequencyUnit.ofSuffix(v))),
+            // SILENT: logging never reaches the TNC or the radio.
+            choice("loggingProgram", Kind.SILENT, "Logging program", Editor.NONE, LoggingProgram.KEYS,
+                    c -> c.getLoggingProgram().key(),
+                    (c, v) -> c.setLoggingProgram(LoggingProgram.ofKey(v))),
+            text("logPower", Kind.SILENT, "Last logged power", Editor.NONE,
+                    AppConfig::getLogPower, AppConfig::setLogPower),
             bool("buddiesExpanded", Kind.SILENT, "Buddies expanded",
                     AppConfig::isBuddiesExpanded, AppConfig::setBuddiesExpanded),
             bool("heardExpanded", Kind.SILENT, "Heard expanded",
@@ -315,6 +335,29 @@ public final class KnownSettings {
                 c -> new JsonPrimitive(AppConfig.formatColor(get.apply(c))),
                 c -> AppConfig.formatColor(get.apply(c)),
                 (c, v) -> set.accept(c, AppConfig.parseColorOrNull((String) v)));
+    }
+
+    /** A kHz number in range, or 0 for none entered yet. */
+    private static boolean readFrequency(AppConfig config, JsonElement v) {
+        if (!v.isJsonPrimitive() || !v.getAsJsonPrimitive().isNumber()) {
+            return false;
+        }
+        BigDecimal khz = v.getAsBigDecimal();
+        if (khz.signum() == 0) {
+            config.setFrequency(null);
+            return true;
+        }
+        Frequency frequency = Frequency.ofKhz(khz);
+        if (frequency == null) {
+            return false;
+        }
+        config.setFrequency(frequency);
+        return true;
+    }
+
+    /** Written plainly, such as 14068.5 or 14000. A bare stripTrailingZeros would write 1.4E+4. */
+    private static BigDecimal frequencyNumber(Frequency frequency) {
+        return frequency == null ? BigDecimal.ZERO : new BigDecimal(frequency.digits(FrequencyUnit.KHZ));
     }
 
     private static boolean isString(JsonElement v) {

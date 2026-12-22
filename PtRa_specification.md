@@ -54,7 +54,7 @@ Station A and Station B each run PactorRATT_Alpha on a supported PK-232. A confi
 - Multi-user / conference beyond one ARQ pair
 - Store-and-forward, BBS, MailDrop, Winlink
 - Encryption / obfuscation of content
-- Logging to a network service
+- Logging to an online service. Sending a contact to a logging program on the same PC is in scope (`docs/DXKeeper_Logging_Integration.md`)
 - Mobile apps
 - Non-PK-232 TNCs / generic TNC abstraction layer
 - EAS-driven per-character color confirmation (Alpha uses EAS off)
@@ -114,7 +114,7 @@ Licensed amateur radio operators using PK-232 Pactor over HF (or compatible RF s
 
 ### 4.1 Portable release layout
 
-Portable root is the folder that **contains the running jar** (`PactorRattAlphaApp.resolvePortableRoot()`; IDE / class-folder fallback: `user.dir`). **All program files** are under `{portable-root}/config/`. There is no `logs/` directory, no top-level `buddies.json`, no temp-dir state, and no writes into the GitHub tree unless that is where the jar sits. Copying the jar (Downloads, `Builds/Most Recent Build/`, etc.) creates `config/` **beside that copy**.
+Portable root is the folder that **contains the running jar** (`PactorRattAlphaApp.resolvePortableRoot()`; IDE / class-folder fallback: `user.dir`). **All program files** are under `{portable-root}/config/`. There is no `logs/` directory, no top-level `buddies.json`, no temp-dir state, and no writes into the GitHub tree unless that is where the jar sits. Copying the jar (Downloads, `Builds/`, etc.) creates `config/` **beside that copy**.
 
 ```text
 {jarDir}/                              portable root (folder containing the running jar)

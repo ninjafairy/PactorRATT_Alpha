@@ -3,6 +3,8 @@ package com.pactorratt.alpha.ui;
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
+import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.radio.FrequencyUnit;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -10,6 +12,7 @@ import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JColorChooser;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -58,6 +61,10 @@ public final class ProgramSettingsDialog extends JDialog {
         listenOnStart.setToolTipText("After the TNC connects, open FEC/Monitor once this launch.");
         JCheckBox autoConnectTnc = new JCheckBox("Autoconnect", config.isAutoConnectTnc());
         autoConnectTnc.setToolTipText("On startup, run TNC → Connect after the main window opens.");
+        JCheckBox xmitEnableOnLaunch = new JCheckBox("XMIT enable on launch", config.isXmitEnableOnLaunch());
+        xmitEnableOnLaunch.setToolTipText(
+                "On every TNC connect, send XO Y (XMITOK ON), which clears XMIT Inhibit. "
+                        + "Unchecked sends nothing and leaves the TNC as it is.");
         JCheckBox onlyOneArqWindow = new JCheckBox("Only 1 ARQ window", config.isOnlyOneArqWindow());
         onlyOneArqWindow.setToolTipText("When a new ARQ link opens, close any previous ARQ window.");
         JCheckBox closeFecOnArqLink = new JCheckBox("Close FEC on ARQ", config.isCloseFecOnArqLink());
@@ -78,6 +85,18 @@ public final class ProgramSettingsDialog extends JDialog {
         stampGroup.add(stampOff);
         stampGroup.add(stampHm);
         stampGroup.add(stampDate);
+        JRadioButton unitKhz = new JRadioButton("kHz", config.getFrequencyUnit() == FrequencyUnit.KHZ);
+        JRadioButton unitMhz = new JRadioButton("MHz", config.getFrequencyUnit() == FrequencyUnit.MHZ);
+        unitKhz.setToolTipText("Type and show the main window's frequency in kHz. Example: 14068.5");
+        unitMhz.setToolTipText("Type and show the main window's frequency in MHz. Example: 14.0685");
+        ButtonGroup unitGroup = new ButtonGroup();
+        unitGroup.add(unitKhz);
+        unitGroup.add(unitMhz);
+        JComboBox<LoggingProgram> loggingProgram = new JComboBox<>(LoggingProgram.values());
+        loggingProgram.setSelectedItem(config.getLoggingProgram());
+        loggingProgram.setPreferredSize(new Dimension(130, loggingProgram.getPreferredSize().height));
+        loggingProgram.setToolTipText(
+                "Where Log QSO on the FEC and ARQ windows sends a contact. None turns Log QSO off.");
         JCheckBox sendAllOnCho = new JCheckBox("Send all on CHO", config.isSendAllOnCho());
         sendAllOnCho.setToolTipText(
                 "Before CHO after traffic, Canned CHO, Disc. when finished, or Canned text disc., "
@@ -134,8 +153,11 @@ public final class ProgramSettingsDialog extends JDialog {
         addRow(form, checkboxColumns(
                 autoConnectTnc, listenOnStart,
                 sendAllOnCho, suppressConnect,
-                onlyOneArqWindow, closeFecOnArqLink));
+                onlyOneArqWindow, closeFecOnArqLink,
+                xmitEnableOnLaunch));
         addRow(form, sideBySide(new JLabel("Transcript timestamps"), stampOff, stampHm, stampDate));
+        addRow(form, sideBySide(new JLabel("Frequency in"), unitKhz, unitMhz));
+        addRow(form, compactLabeled("Logging program", loggingProgram));
         addRow(form, sideBySide(compactLabeled("Text size", textSize), compactLabeled("Wrap", wrap)));
 
         JPanel canned = section("Canned text");
@@ -157,12 +179,15 @@ public final class ProgramSettingsDialog extends JDialog {
             config.setCommitMode(line.isSelected() ? CommitMode.LINE : CommitMode.MESSAGE);
             config.setListenOnStart(listenOnStart.isSelected());
             config.setAutoConnectTnc(autoConnectTnc.isSelected());
+            config.setXmitEnableOnLaunch(xmitEnableOnLaunch.isSelected());
             config.setOnlyOneArqWindow(onlyOneArqWindow.isSelected());
             config.setCloseFecOnArqLink(closeFecOnArqLink.isSelected());
             config.setSuppressConnectFrames(suppressConnect.isSelected());
             config.setTranscriptTimestamp(stampDate.isSelected()
                     ? AppConfig.TIMESTAMP_DATE
                     : stampHm.isSelected() ? AppConfig.TIMESTAMP_HM : AppConfig.TIMESTAMP_OFF);
+            config.setFrequencyUnit(unitMhz.isSelected() ? FrequencyUnit.MHZ : FrequencyUnit.KHZ);
+            config.setLoggingProgram((LoggingProgram) loggingProgram.getSelectedItem());
             config.setSendAllOnCho(sendAllOnCho.isSelected());
             config.setCannedHandoverText(handover.getText());
             config.setCannedDisconnectText(disconnect.getText());
@@ -181,6 +206,8 @@ public final class ProgramSettingsDialog extends JDialog {
             app.saveConfig();
             app.applyChatColors(originalOutgoing, originalIncoming);
             app.applyChatFont();
+            app.refreshFrequencyUnit();
+            app.refreshLogQsoButtons();
             committed[0] = true;
             dispose();
         });

@@ -20,7 +20,7 @@ PactorRATT does not set frequency, power, or duty cycle, and it does not check y
 
 The startup dialog says the program may leave the radio in transmit. Treat that as an operating rule. If a call times out, if an abort fails, or if you kill the program from outside, the software may no longer be in a position to tell the TNC to stop. Watch the radio until it is back on receive.
 
-Chat text on the screen is memory only. It is written to a file only when you use **Save transcript**. Closing a window, turning on **Only 1 ARQ window**, or ending the process does not save the QSO.
+Chat text on the screen is memory only. It is written to a file only when you use **Save transcript**. Closing a window, turning on **Only 1 ARQ window**, or ending the process does not save the QSO. **Log QSO** sends the details of a contact to a logging program, never the chat text.
 
 ## The startup warning
 
@@ -86,10 +86,10 @@ The main window separates those jobs. **TNC → Connect** is the serial and Host
 | File transfer | There is no file-send screen |
 | BBS, MailDrop, or Winlink | TMail is only a notice that can turn the mailbox off |
 | Encryption | Text goes out as the TNC sends it |
-| A network client | Nothing is configured as a TCP or UDP port |
+| A network client | The one connection is to DXKeeper on the same PC, only when you press **Log** in the Log QSO window. PactorRATT sends nothing to the internet |
 | Other TNC types as a supported product | PK-900 appears only in the compatibility check |
 | More than one live ARQ link | A second call is refused while a link is up |
-| Radio control | Frequency and power stay on the radio |
+| Radio control | Frequency and power stay on the radio. The frequency on the main window is one you enter. It does not tune the radio |
 
 Station identification on the air is yours. The program uppercases and trims the local callsign and, on the next connect, writes it to the TNC. It does not add an SSID, and it does not check that the text is a real callsign.
 
@@ -168,7 +168,7 @@ There is no installer. You place a jar in a folder you can write to, and you sta
 | One PK-232 | Pactor firmware, on a serial port you select. The main window still opens with no TNC |
 | Your license | Assumed. There is no login, license key, or radio-control program |
 
-No audio device and no network port are configured.
+No audio device is used. No network port is opened. **Log QSO** connects to DXKeeper's port 52001 on the same PC.
 
 The project README names `Java_Troubleshooter.jar` and a launcher spelled `PactoRATT_Launcher-v1`. Neither one is in this tree. This manual documents the `java -jar` command from the README and from `Run.txt`. It does not describe that separate launcher.
 
@@ -177,7 +177,7 @@ The documented launch scripts in this tree are Windows commands. The program doe
 ## Place the jar and start it
 
 1. Install Java 21 or newer so that `java` runs from a command prompt.
-2. Put `PactorRATT_Alpha.jar` in a folder you can write to. That folder is the program's home. A second copy of the jar in another folder is a different home, with its own `config`.
+2. Put `PactorRATT_Alpha.jar` in a folder you can write to. The file name may end in the build number, such as `PactorRATT_Alpha_0.0.119.jar`. That folder is the program's home. A second copy of the jar in another folder is a different home, with its own `config`.
 3. Start it with this command, using the real path of your jar:
 
 ```
@@ -186,7 +186,7 @@ java --enable-native-access=ALL-UNNAMED -jar "C:\path\to\PactorRATT_Alpha.jar"
 
 The flag is part of the documented command. The serial library loads native code, and current Java wants that permission named on the command line. The jar's manifest carries the same setting. Use the command as written.
 
-`Run.txt` is that command pointed at the jar under `Builds\Most Recent Build`. The README shows the same flag for that copy and, after a source build, for the jar under `target`. Building from source needs a JDK and Maven. That is outside this manual. If you already have the jar, you do not need Maven.
+`Run.txt` is a PowerShell form of that command that starts the newest jar under `Builds`. The README shows the same flag for a jar in that folder and, after a source build, for the jar under `target`. Building from source needs a JDK and Maven. That is outside this manual. If you already have the jar, you do not need Maven.
 
 The program ignores anything you add after the jar name. There is no operator command line.
 
@@ -348,6 +348,7 @@ This is the list behind the startup dialog's wipe sentence. Each command is sent
 | `AA` plus the wrap number | Wrap columns. Default 80 |
 | `Pt` | Pactor standby |
 | `UB10 ON` | Link-state reports on |
+| `XOY` | XMITOK on, so the TNC may key the radio. Sent only if **XMIT enable on launch** is on |
 | `[INIT]` | Lines you put in `config\config.ini`. The new-file default sends `UB 10 Y`, which goes on the wire as `UB10 Y` |
 
 A blank local callsign skips `ML` and `Mf`. The TNC keeps whatever callsign it already had. Set the callsign and connect again before you identify on the air.
@@ -470,7 +471,7 @@ The status prefix is `IRS` or `ISS`.
 | IRS, or a changeover is pending | The text waits in the App TX buffer. It is not given to the TNC yet |
 | ISS | The buffer is painted in the transcript and sent. Further commits while you remain ISS paint and send immediately |
 
-While you are IRS, or a handover lock is on, the changeover and disconnect buttons are disabled except **Abort**, **Seize**, the Emergency **Disconnect**, and **Save transcript**.
+While you are IRS, or a handover lock is on, the changeover and disconnect buttons are disabled except **Abort**, **Seize**, the Emergency **Disconnect**, **Save transcript**, and **Log QSO**.
 
 Gray text has been handed to the TNC. Black text, by default, is the other station. Gray does not mean the other station has displayed the line. Outbound text is sent as US-ASCII, with newlines as carriage returns.
 
@@ -533,6 +534,38 @@ When the sequence works, the transcript shows `[Abort successful]` and then `[Ab
 
 If all 10 tries fail, the transcript shows `[Abort Failure]` in red and the link is left up. The window stays live. See When something goes wrong.
 
+## Log a contact
+
+**Log QSO** is beside **Save transcript** on the FEC and ARQ windows. It sends one contact to your logging program. First choose the program in **Settings → Program… → Logging program**. With **None**, the button is disabled. **DXKeeper** is the only program so far, and it must be open on the same PC.
+
+The button opens a window titled `Log QSO — DXKeeper`. You can change every field, and you can go on with the contact while it is open. It stays open if the ARQ window closes.
+
+| Field | Starts as |
+| --- | --- |
+| **Call** | The other station from an ARQ window. Blank from FEC |
+| **Name** | The name in your buddy list, if the call is there |
+| **QTH** | Blank |
+| **Mode** | `Pactor`. DXKeeper stores it as `PAC` |
+| **TX freq (MHz)** | The main window's frequency |
+| **Begin (local time)** | When the ARQ link started. Blank from FEC |
+| **End (local time)** | When the ARQ link ended, or now if it is still up. Now from FEC |
+| **Sent**, **Received** | Blank |
+| **TX band** | Worked out from **TX freq (MHz)** |
+| **Power (W)** | The power in the last contact you logged |
+
+Times are your PC's time, and DXKeeper gets them in UTC. Type a date and time such as `2026-12-21 18:32`, or a time alone such as `18:32`, which means the last time the clock read that.
+
+**Log** needs a call, a mode, a frequency, **Begin**, and **End**. Anything else you leave blank is not sent. DXKeeper then uses its own defaults, which can include power. If **QTH** ends in a US state's two letters, such as `Portland ME`, DXKeeper fills in the state too.
+
+| What you see | What it means |
+| --- | --- |
+| `Sent to DXKeeper: CALL.` on the notice line | DXKeeper received the contact. It never confirms that it logged one, so look in DXKeeper if you are unsure |
+| `DXKeeper isn't answering, so nothing was sent.` | DXKeeper is closed, or its Base Port is not 52000. The window stays open, so you can press **Log** again |
+| `The connection to DXKeeper broke.` | DXKeeper may have the contact. Look for it there before you send it again |
+| A question before sending | You already sent this contact. DXKeeper would log it twice |
+
+PactorRATT keeps no copy of a contact, and it does not remind you to log one.
+
 ## Save the transcript and exit
 
 **Save transcript** opens the system file dialog. The suggested ARQ name is `QSO with CALL on MM-dd-yy.txt`. The suggested FEC name is `FEC transcript MM-dd-yy.txt`. Dates in that name are month, day, then year, two digits each. If the suggestion is already taken, ` (2)` is added. The path you confirm is written as UTF-8 text, replacing a file already at that path. Success is the notice `Transcript saved.` A failure dialog is titled `PactorRATT_Alpha` and begins `Save failed:`.
@@ -569,7 +602,7 @@ Operator settings live in `config\settings.json` next to the running jar. The ta
 
 **Ask?** in the tables means the check-settings dialog includes that key when the file already exists and the value is missing or unreadable. **On** and **Off** are the checkboxes. The file stores `true` and `false`.
 
-**Settings → Program…** is titled `Settings — Program`. **Save** writes the file and applies commit mode, colors, canned text, CQ, timestamps, **Suppress connect frames**, **Send all on CHO**, **Only 1 ARQ window**, and **Close FEC on ARQ** to the running session. **Text size** changes as you move the spinner. **Cancel** puts the previous size back if you did not save. **Local callsign** and **Wrap** are stored at **Save** and are sent on the next **TNC → Connect**. **Autoconnect** and **Listen on start** apply on the next launch.
+**Settings → Program…** is titled `Settings — Program`. **Save** writes the file and applies commit mode, colors, canned text, CQ, timestamps, the frequency unit, **Logging program**, **Suppress connect frames**, **Send all on CHO**, **Only 1 ARQ window**, and **Close FEC on ARQ** to the running session. **Text size** changes as you move the spinner. **Cancel** puts the previous size back if you did not save. **Local callsign**, **Wrap**, and **XMIT enable on launch** are stored at **Save** and are used on the next **TNC → Connect**. **Autoconnect** and **Listen on start** apply on the next launch.
 
 **Settings → COM Port… → Save** applies on the next connect, and it disconnects a TNC that is up.
 
@@ -597,6 +630,7 @@ A parity, flow, or stop value outside those names is unreadable and, because the
 | Commit mode | `commitMode` | Line (`LINE`) | Yes | Program **Save**. The other value is Message (`MESSAGE`) |
 | Listen on start | `listenOnStart` | On | Yes | Next launch |
 | Autoconnect | `autoConnectTnc` | On | Yes | Next launch |
+| XMIT enable on launch | `xmitEnableOnLaunch` | Off | No | Every connect. On sends `XOY` before `[INIT]`, which clears an **XMIT Inhibit** left on in the TNC. An `XO N` line in `[INIT]` still wins. Off sends nothing. A failed acknowledgement aborts connect |
 | Close FEC on ARQ | `closeFecOnArqLink` | Off | Yes | When an ARQ link opens. Closes FEC and turns Listen off. Does not send `Pt` |
 | Send all on CHO | `sendAllOnCho` | On | Yes | Immediately for the four buttons named in Daily operation |
 | Suppress connect frames | `suppressConnectFrames` | On | No | As FEC lines arrive. A new line that ends with `<C>` is removed. Lines already on screen stay. The Connect list still updates |
@@ -623,6 +657,10 @@ A parity, flow, or stop value outside those names is unreadable and, because the
 | Text incoming color | `incomingText` | Black `#000000` | No | Program **Save** |
 | Text size | `textSize` | 13 | No | As the spinner moves. Allowed 8 to 28. Monospaced, for the transcript, Compose, and the App TX buffer |
 | Transcript timestamps | `transcriptTimestamp` | Off (`0`) | No | New lines. Hour and minute, or date and time, for example 06-11-26 15:04 |
+| Frequency | `frequencyKhz` | `0`, not set | No | Saved about a second after it changes. Always in kHz |
+| Frequency in | `frequencyUnit` | `kHz` | No | Program **Save**. `kHz` or `MHz`. Changes how the frequency is typed and shown |
+| Logging program | `loggingProgram` | `none` | No | Program **Save**. `none` or `dxkeeper`. `none` disables **Log QSO** |
+| Last logged power | `logPower` | (empty) | No | Saved after a contact is sent. Not in Program settings |
 | Debug log | `debugLogEnabled` | Off | No | Immediately, from **TNC → Dev Tools → Debug settings…**. Not in Program settings |
 | Display startup | `Display Startup` | Off | No | Next connect. The stored name has a space. An older alias `displayStartup` is read and dropped on save |
 | Buddies expanded | `buddiesExpanded` | On | No | Written when settings are saved. Remembered for the next start |
@@ -664,8 +702,25 @@ The title is `PactorRATT_Alpha` plus the build tag.
 | **Stations** | The list described below. The border title is `Stations` |
 | **Callsign:** | The outbound call. Right-click **Add Buddy** is disabled when the field is blank or only `!` |
 | **Longpath?** | Session-only `!` prefix on **Begin ARQ** |
-| **Begin ARQ** | Sends `PG`. Disabled until the TNC is online and the program is not busy |
+| **Begin ARQ** | Sends `PG`. Disabled until the TNC is online and the program is not busy, and while **TNC → XMIT Inhibit** is on |
 | **FEC/Monitor** | Opens, minimizes, or restores the FEC window. Disabled until the TNC is online |
+| Frequency | The large number under **Begin ARQ**, with the band and a menu of favorites. Described below |
+
+## Frequency
+
+The large number is the radio's dial frequency, as you entered it. The program does not read or tune the radio, and it does not add an offset for the TNC's audio tones. The row works the same with the TNC offline. Before you enter a frequency it shows dashes.
+
+| Action | Result |
+| --- | --- |
+| Click the number | It becomes a text box with the number selected |
+| **Enter** | Sets the typed number. One that can't be used gets a red outline and a reason, and the box stays open |
+| **Esc**, a click anywhere else, or switching windows | Discards what you typed and restores the previous frequency |
+| Mouse wheel over a digit | Changes that digit at once, with no **Enter**. Digits dropped as trailing zeros show in gray while the pointer is over the number |
+| The arrow button | Lists your favorites. Picking one sets it at once. **Add current frequency…** asks for an optional name. Adding a frequency already in the list renames it. **Remove** deletes one |
+
+The unit is kHz or MHz, from **Settings → Program…**. The decimal point is optional and must be a period. The range is 1000 to 500000 kHz, or 1 to 500 MHz, so a number typed in the wrong unit is always refused.
+
+The band is the amateur band that holds the frequency, by the widest limits used anywhere. A dash means it is outside those bands. It is not a check of your license.
 
 ## Menus
 
@@ -678,7 +733,7 @@ The title is `PactorRATT_Alpha` plus the build tag.
 | **Settings** | **TNC…** | Says the parameter editor is planned. Does not edit the TNC |
 | **TNC** | **Connect** | Opens the port and runs setup. Enabled when not connected and not busy |
 | **TNC** | **Disconnect** | Leaves Host Mode. Enabled when connected or busy |
-| **TNC** | **XMIT Inhibit** | Checkbox. Checked sends Host `XON` (XMITOK OFF): the TNC stops keying the radio's PTT line, and the status line shows `TNC: XMIT inhib`. Unchecked sends `XOY`. Enabled only when connected. Not saved. On connect the box is set from the TNC's own XMITOK, which the PK-232 keeps across power cycles. Disconnect and exit leave XMITOK as it is |
+| **TNC** | **XMIT Inhibit** | Checkbox. Checked sends Host `XON` (XMITOK OFF): the TNC stops keying the radio's PTT line, and the status line shows `TNC: XMIT inhib`. Unchecked sends `XOY`. While checked, **Begin ARQ**, **Send FEC**, and **CQ** are disabled, and a double-click in the station tree does not call. Enabled only when connected. Not saved. On connect the box is set from the TNC's own XMITOK, which the PK-232 keeps across power cycles. If **XMIT enable on launch** is on, connect sends `XOY` first. Disconnect and exit leave XMITOK as it is |
 | **TNC** | **Dev Tools** | The submenu in Dev Tools, later in this chapter. It opens on hover |
 | **Help** | **About** | `About PactorRATT_Alpha` |
 
@@ -729,12 +784,13 @@ FEC does not flip between IRS and ISS for a send. Further commits stay in the bu
 | Control | Action |
 | --- | --- |
 | **Send** | Commits Compose into the buffer |
-| **Send FEC** | FEC command, then the buffer, then CTRL-D. Tooltip: `FEC mode command → buffer → CTRL-D end` |
-| **CQ** | Sends the canned CQ. Right-click edits it |
+| **Send FEC** | FEC command, then the buffer, then CTRL-D. Tooltip: `FEC mode command → buffer → CTRL-D end`. Disabled while **TNC → XMIT Inhibit** is on |
+| **CQ** | Sends the canned CQ. Right-click edits it. Sending is disabled while **TNC → XMIT Inhibit** is on; right-click still edits |
 | **Fast**, **Normal**, **200 baud** | The commands in Daily operation. **Normal** starts selected |
 | **Away** | Tooltip: `When checked, the next new ARQ window loads Away Msg into its TX buffer.` |
 | **Abort** | Two presses, and only while FEC is sending |
 | **Save transcript** | Writes a file you choose |
+| **Log QSO** | Opens the Log QSO window. Disabled while **Logging program** is **None** |
 
 ## ARQ window
 
@@ -747,7 +803,7 @@ The status row shows `IRS` or `ISS`, the link chip, speed, your call (TNC MYCALL
 | Box | Buttons |
 | --- | --- |
 | **Changeover** | **Dump traffic & CHO NOW!**, **CHO after traffic**, **Canned CHO** |
-| **Disconnect** | **Disc. when finished**, **Disconnect now**, **Canned text disc.**, **Save transcript** |
+| **Disconnect** | **Disc. when finished**, **Disconnect now**, **Canned text disc.**, **Save transcript**, **Log QSO** |
 | **Emergency** | **Abort**, **Disconnect**, **Seize** |
 
 What each button sends is in Daily operation. **Edit** on the App TX buffer applies only to text that is being held, not to text already sent. The notice in that case is `Edit only applies to IRS-queued App TX buffer lines.`
@@ -841,6 +897,7 @@ Everything the operator can lose sits in the jar's folder. A different jar folde
 | `config.ini` | `[INIT]` commands run after the coded setup, on every connect. Created if missing, including an active `UB 10 Y`. An existing file is not reset |
 | `macros.ini` | Macro buttons. Created as comments if missing. An existing file is not reset |
 | `buddies.json` | `CALLSIGN\|Name` lines. Created only if missing, as `N0CALL` and `KJ7RBS` |
+| `frequencies.txt` | Favorite frequencies, as `14068.5\|Name` lines, always in kHz. Not created until you add one |
 | `heard.json` | Up to 12 callsigns. Not created until a list is saved |
 | `mentioned.json` | Same as heard |
 | `debug-YYYYMMDD-HHMMSS.log` | Written only while the debug log is on. One new file per process. The newest 10 are kept. Older debug files are deleted at startup |
@@ -869,7 +926,7 @@ There is no store of the TNC's previous parameters. The next successful connect 
 
 Most failures show a dialog, or one sentence on the FEC or ARQ notice line. With the debug log off, a failure that did not get a dialog exists only as that sentence. Turn the log on before you repeat a failure you need to keep.
 
-The log is `config\debug-YYYYMMDD-HHMMSS.log`. Lines are time-stamped. Host traffic is included while the log is on. Notices from the QSO windows are copied there too.
+The log is `config\debug-YYYYMMDD-HHMMSS.log`. Lines are time-stamped. Host traffic is included while the log is on. Notices from the QSO windows are copied there too, and so is each contact sent to DXKeeper.
 
 ## How a failure shows up
 

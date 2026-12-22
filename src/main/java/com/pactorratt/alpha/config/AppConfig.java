@@ -1,5 +1,9 @@
 package com.pactorratt.alpha.config;
 
+import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.radio.Frequency;
+import com.pactorratt.alpha.radio.FrequencyUnit;
+
 import java.awt.Color;
 import java.util.Locale;
 
@@ -45,6 +49,11 @@ public final class AppConfig {
     private boolean listenOnStart = true;
     /** When true, startup's last step is TNC → Connect. */
     private boolean autoConnectTnc = true;
+    /**
+     * When true, every TNC connect sends Host {@code XOY} (XMITOK ON) before user {@code [INIT]}.
+     * When false, nothing is sent and the TNC keeps the XMITOK it has.
+     */
+    private boolean xmitEnableOnLaunch = false;
     private boolean debugLogEnabled = false;
     /**
      * When false, skip PK-232 startup-message dialogs and the TNC firmware/hardware
@@ -85,6 +94,15 @@ public final class AppConfig {
     private Color incomingText = DEFAULT_INCOMING_TEXT;
     /** Monospaced size for transcript, compose, and App TX buffer. */
     private int textSize = DEFAULT_TEXT_SIZE;
+
+    /** Last dial frequency, or null when none was ever entered. */
+    private Frequency frequency;
+    /** How frequencies are typed and shown. They are kept in kHz either way. */
+    private FrequencyUnit frequencyUnit = FrequencyUnit.KHZ;
+
+    private LoggingProgram loggingProgram = LoggingProgram.NONE;
+    /** Power in the last contact logged, in watts, or blank. The next Log QSO window starts with it. */
+    private String logPower = "";
 
     private boolean buddiesExpanded = true;
     private boolean heardExpanded = true;
@@ -173,6 +191,14 @@ public final class AppConfig {
 
     public void setAutoConnectTnc(boolean autoConnectTnc) {
         this.autoConnectTnc = autoConnectTnc;
+    }
+
+    public boolean isXmitEnableOnLaunch() {
+        return xmitEnableOnLaunch;
+    }
+
+    public void setXmitEnableOnLaunch(boolean xmitEnableOnLaunch) {
+        this.xmitEnableOnLaunch = xmitEnableOnLaunch;
     }
 
     public boolean isDebugLogEnabled() {
@@ -397,6 +423,38 @@ public final class AppConfig {
     public static String formatColor(Color color) {
         Color c = color == null ? Color.BLACK : color;
         return String.format("#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue());
+    }
+
+    public Frequency getFrequency() {
+        return frequency;
+    }
+
+    public void setFrequency(Frequency frequency) {
+        this.frequency = frequency;
+    }
+
+    public FrequencyUnit getFrequencyUnit() {
+        return frequencyUnit;
+    }
+
+    public void setFrequencyUnit(FrequencyUnit frequencyUnit) {
+        this.frequencyUnit = frequencyUnit == null ? FrequencyUnit.KHZ : frequencyUnit;
+    }
+
+    public LoggingProgram getLoggingProgram() {
+        return loggingProgram;
+    }
+
+    public void setLoggingProgram(LoggingProgram loggingProgram) {
+        this.loggingProgram = loggingProgram == null ? LoggingProgram.NONE : loggingProgram;
+    }
+
+    public String getLogPower() {
+        return logPower;
+    }
+
+    public void setLogPower(String logPower) {
+        this.logPower = logPower == null ? "" : logPower.trim();
     }
 
     public boolean isBuddiesExpanded() {

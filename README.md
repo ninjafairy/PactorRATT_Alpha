@@ -7,7 +7,7 @@ Run Java_Troubleshooter.jar from the "stable" build page to make sure the progra
 Now with PactoRATT_Launcher-v1 you dont have to mess with java at all, it will tell you if you need to use the launcher,
 And if so find and launch PactorRATT with the proper version of JAVA
 
-## Builds > Most Recent Build for the latest 
+## The latest is the highest-numbered jar in Builds
 
 # Latest "Stable" Build
 https://github.com/ninjafairy/PactorRATT_Alpha/releases/tag/Experimental.v.1.0.0
@@ -35,14 +35,16 @@ If `mvn` is not on your PATH, install Maven or use a local copy under `.tools/` 
 
 Uberjar: `target/PactorRATT_Alpha.jar`
 
+`buildAndPackage.ps1` does that build, then moves the jar to `Builds/PactorRATT_Alpha_<build number>.jar`. The build number is the version in `version.properties`, raised by hand first. A build number already in `Builds` is never replaced; the new jar then stays in `target`.
+
 ## Run (portable)
 
-Portable root is the folder **containing the running jar**. All program files live under `{jarDir}/config/` (`settings.json`, `buddies.json`, `heard.json`, `mentioned.json`, `config.ini`, optional `debug-YYYYMMDD-HHMMSS.log`). There is no `logs/` folder and no top-level `buddies.json`. Copying the jar (Downloads, `Builds/Most Recent Build/`, etc.) creates `config/` beside that copy, not beside the GitHub tree.
+Portable root is the folder **containing the running jar**. All program files live under `{jarDir}/config/` (`settings.json`, `buddies.json`, `heard.json`, `mentioned.json`, `config.ini`, optional `debug-YYYYMMDD-HHMMSS.log`). There is no `logs/` folder and no top-level `buddies.json`. Copying the jar (Downloads, `Builds/`, etc.) creates `config/` beside that copy, not beside the GitHub tree.
 
-Typical launch (`Run.txt`):
+Typical launch. `Run.txt` is a PowerShell command that starts the newest jar in `Builds`. To start one yourself:
 
 ```bash
-java --enable-native-access=ALL-UNNAMED -jar "Builds/Most Recent Build/PactorRATT_Alpha.jar"
+java --enable-native-access=ALL-UNNAMED -jar "Builds/PactorRATT_Alpha_<build number>.jar"
 ```
 
 From the Maven output (config then appears next to `target/`):

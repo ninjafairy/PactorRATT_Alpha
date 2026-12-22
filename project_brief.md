@@ -5,7 +5,7 @@
 **Status:** Phase 1 UI, Phase 3+4 TNC init, and Phase 5 Pactor flows are **in**. Link/Listen/Disc/HO paths are **hardware-proven** on a live PK-232. **ARQ live Compose (Build 33) was reverted 2026-09-15** — outbound is App TX + Send + Flush ISS + Line/Message commit again. Grey→green is **out of scope**.  
 **License:** AGPL-3.0  
 **Support contact (compat popups):** KJ7RBS@gmail.com  
-**Last packaged jar:** `target/PactorRATT_Alpha.jar` copied to `Builds/Most Recent Build/PactorRATT_Alpha.jar` — warning line `Build: <version>  {date time}` (`pactorrattVersion` in `version.properties`, set by hand; `dev` when unpackaged)
+**Last packaged jar:** moved from `target/` to `Builds/PactorRATT_Alpha_<build number>.jar` by `buildAndPackage.ps1` — warning line `Build: <version>  {date time}` (`pactorrattVersion` in `version.properties`, set by hand; `dev` when unpackaged)
 
 ---
 
@@ -26,7 +26,7 @@ A portable **Java 21 + Swing** desktop chat program that drives a **PK-232 with 
 
 ## Where we left off (2026-09-15)
 
-Packaged **Build 46** (ARQ live Compose revert). Launch from `Run.txt` / `Builds/Most Recent Build/PactorRATT_Alpha.jar`. Portable I/O is **`{jarDir}/config/`** beside the *running* jar (often a copy under Downloads), not the GitHub tree.
+Packaged **Build 46** (ARQ live Compose revert). Launch the newest jar in `Builds/` with `Run.txt`. Portable I/O is **`{jarDir}/config/`** beside the *running* jar (often a copy under Downloads), not the GitHub tree.
 
 **Just finished (2026-10-06 — source):** **ARQ IRS control lock and CHO buttons.** While IRS, every Controls button is disabled except **Abort**, **Seize**, and **Save transcript**. Macros, Compose, and Send stay usable. The same control lock starts on press of **Dump traffic & CHO NOW!**, **CHO after traffic**, or **Canned CHO**, and lasts until OPMODE shows IRS then ISS again. While that hold is pending and the status line still says ISS, the App TX pane is titled **queued until next ISS**. Chat committed during that hold queues in App TX (status stays the real OPMODE role) and goes out on the next real IRS→ISS. Ack failure unlocks immediately and, if still ISS, sends that queued App TX. **CHO after traffic** sends only ch0 CTL `$20` / payload `$1A` and waits for the data-ack. It does not `TC` and does not flush App TX. Disc. when finished still flushes App TX then `$04`. While IRS and Idle, after a 200 ms wait the app sends `OP` once per air cycle (1.25 s, or 1.4 s when the ARQ title ends with `via LONGPATH`) until the role leaves IRS or the link leaves Idle. UBIT 10 status bytes still request `OP`.
 
@@ -323,8 +323,8 @@ Working offline: Stations `JTree`, Listen/ARQ preview windows, buddies, menus, p
 **Build:** `target/PactorRATT_Alpha.jar` (shaded). Manifest + `build-info.properties` include `Build-Time`, `PactorRATT-Version`, and `PactorRATT-Experimental-Id` (blank on regular builds), from `version.properties`. Maven only reads that file; the version is raised by hand. Local Maven may be under `.tools/` if system `mvn` is missing.
 
 ```powershell
-.\.tools\apache-maven-3.9.6\bin\mvn.cmd -q package
-Copy-Item -Force target\PactorRATT_Alpha.jar "Builds\Most Recent Build\PactorRATT_Alpha.jar"
+# Builds, then moves the jar to Builds\PactorRATT_Alpha_<build number>.jar:
+.\buildAndPackage.ps1
 ```
 
 ### Phase 5 — Pactor flows (in; link/Listen/Disc/HO hardware-proven)
@@ -474,14 +474,10 @@ Canned strings: `cannedHandoverText` / `cannedDisconnectText` (defaults `KKK` / 
 ```powershell
 cd c:\Users\Jadon\Documents\GitHub\PactorRATT_Alpha
 
-# Local Maven (typical on this machine):
-.\.tools\apache-maven-3.9.6\bin\mvn.cmd -q package
+# Builds, then moves the jar to Builds\PactorRATT_Alpha_<build number>.jar:
+.\buildAndPackage.ps1
 
-# Copy for the usual launch path:
-Copy-Item -Force target\PactorRATT_Alpha.jar "Builds\Most Recent Build\PactorRATT_Alpha.jar"
-
-# Run.txt:
-java --enable-native-access=ALL-UNNAMED -jar "C:\Users\Jadon\Documents\GitHub\PactorRATT_Alpha\Builds\Most Recent Build\PactorRATT_Alpha.jar"
+# Then paste the command in Run.txt, which starts the newest jar in Builds.
 ```
 
 The version in `version.properties` is set by hand; no Maven run changes it. **`config/` is created beside the running jar**, not beside `user.dir` if those differ. **JDK 21+** (testbed has used 23).
@@ -564,17 +560,17 @@ docs/Alpha_Init_Sequence.md canonical init + Host encoding + pacing + [INIT]
 docs/Ch. 4 hostmode         Chapter 4 source
 docs/Hardware_Capture_Sample.md  PTL RX samples
 version.properties          pactorrattVersion + experimentalId, set by hand
-Run.txt                     launch Most Recent Build jar
+Run.txt                     launch the newest jar in Builds
 ```
 
 ---
 
 ## Explicit non-goals (reminder)
 
-File transfer, multi-user, store-and-forward, BBS, Winlink, encryption, network logging, mobile apps, non-PK-232 TNCs, EAS/per-char confirm coloring, **grey→green / TX-empty confirm coloring**, Morse-ID disconnect, auto-`AAB`, Spring/DI frameworks, generic TNC abstraction layers.
+File transfer, multi-user, store-and-forward, BBS, Winlink, encryption, logging to an online service (a logging program on the same PC is allowed), mobile apps, non-PK-232 TNCs, EAS/per-char confirm coloring, **grey→green / TX-empty confirm coloring**, Morse-ID disconnect, auto-`AAB`, Spring/DI frameworks, generic TNC abstraction layers.
 
 ---
 
 ## Resume prompt (paste into a new chat)
 
-> Resume PactorRATT_Alpha from `project_brief.md` (last updated 2026-09-15), `docs/OPmodeResponse.md`, and `docs/Alpha_Init_Sequence.md`. Last package **Build 46** in `Builds/Most Recent Build/`. Phase 1 UI, Phase 3+4 TNC init, and Phase 5 link/Listen/Disc/HO are hardware-proven. **ARQ live Compose was reverted 2026-09-15.** **Do not reverse:** EDT never waits on `OP`/`PG`; ARQ window from async `$50` CONNECTED; never lock `SerialPortService.isOpen()` / native COM read on the UI path; never send Host `RE`/`PV` to trigger disc/HO. Do not re-land ARQ live Compose unless asked. **ARQ:** open on `$50` `CONNECTED to <peer>`; dead on `$50` `DISCONNECTED: <call>` (colon; Timeout frame first = link timeout notice). OPMODE `Pt` is fallback only. Calling UI then worker `PG` (`LP:` prefixes `!` unless already typed; session-only checkbox right of Listen). Call no-answer is `$50 Timeout` alone while Calling (same wire as linked Timeout; no `DISCONNECTED:`); 60 s local `<call> no answer` is fallback. Disc/HO are ch0 `$04`/`$1A` (with-text same block; after-TX-clear flushes App TX then the control byte; Disconnect now / Clear TX and Handover are `TC` then the control byte). HO lock until IRS then ISS. **ARQ Compose:** App TX + Send + Flush ISS; Program Line/Message commit; IRS queues in App TX; ISS commits go to Host with trailing CR. **Listen/FEC:** still App TX + Send + FEC/End TX; **CQ** = canned CQ text × CQ repeat (0–10) on the same `PD`+CTRL-D path (not App TX). **Listen:** window first, then `Pt`→`PN`. After FEC (`PD` Traffic then Idle), restore `PN` only if firmware landed on `Pt`. **Heard/Mentioned:** Listen inbound newline only; whole-word `de `; persist cap 12; tree right-click Clear / Add buddy / Move to top / Remove. **`<C>onnect`:** Listen `?>… <C>` never Heard/Mentioned; session-only; 3 identical in a row or last-5 stem gate. **UBIT 10 debug:** TNC → UBIT 10…; radios `UB10 ON`/`UB10 OFF`; log is `$50` only. **Hardware:** Pactor *w* changes push `SOH $50 n ETB` when UBIT 10 is ON (printed list omitted Pactor). **Portable I/O:** `{jarDir}/config/` only (see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §3). Grey→green is out of scope. **Next:** status-bar packet-type ticker from UBIT 10 `$50 n` when wanted (not in coded init yet); Listen/FEC live send later; TNC settings editor / extra `[INIT]` groups when wanted; name trailer bytes 2/4 if a non-`$30` capture appears. Git is managed outside Cursor.
+> Resume PactorRATT_Alpha from `project_brief.md` (last updated 2026-09-15), `docs/OPmodeResponse.md`, and `docs/Alpha_Init_Sequence.md`. Packaged jars are in `Builds/`, named by build number. Phase 1 UI, Phase 3+4 TNC init, and Phase 5 link/Listen/Disc/HO are hardware-proven. **ARQ live Compose was reverted 2026-09-15.** **Do not reverse:** EDT never waits on `OP`/`PG`; ARQ window from async `$50` CONNECTED; never lock `SerialPortService.isOpen()` / native COM read on the UI path; never send Host `RE`/`PV` to trigger disc/HO. Do not re-land ARQ live Compose unless asked. **ARQ:** open on `$50` `CONNECTED to <peer>`; dead on `$50` `DISCONNECTED: <call>` (colon; Timeout frame first = link timeout notice). OPMODE `Pt` is fallback only. Calling UI then worker `PG` (`LP:` prefixes `!` unless already typed; session-only checkbox right of Listen). Call no-answer is `$50 Timeout` alone while Calling (same wire as linked Timeout; no `DISCONNECTED:`); 60 s local `<call> no answer` is fallback. Disc/HO are ch0 `$04`/`$1A` (with-text same block; after-TX-clear flushes App TX then the control byte; Disconnect now / Clear TX and Handover are `TC` then the control byte). HO lock until IRS then ISS. **ARQ Compose:** App TX + Send + Flush ISS; Program Line/Message commit; IRS queues in App TX; ISS commits go to Host with trailing CR. **Listen/FEC:** still App TX + Send + FEC/End TX; **CQ** = canned CQ text × CQ repeat (0–10) on the same `PD`+CTRL-D path (not App TX). **Listen:** window first, then `Pt`→`PN`. After FEC (`PD` Traffic then Idle), restore `PN` only if firmware landed on `Pt`. **Heard/Mentioned:** Listen inbound newline only; whole-word `de `; persist cap 12; tree right-click Clear / Add buddy / Move to top / Remove. **`<C>onnect`:** Listen `?>… <C>` never Heard/Mentioned; session-only; 3 identical in a row or last-5 stem gate. **UBIT 10 debug:** TNC → UBIT 10…; radios `UB10 ON`/`UB10 OFF`; log is `$50` only. **Hardware:** Pactor *w* changes push `SOH $50 n ETB` when UBIT 10 is ON (printed list omitted Pactor). **Portable I/O:** `{jarDir}/config/` only (see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §3). Grey→green is out of scope. **Next:** status-bar packet-type ticker from UBIT 10 `$50 n` when wanted (not in coded init yet); Listen/FEC live send later; TNC settings editor / extra `[INIT]` groups when wanted; name trailer bytes 2/4 if a non-`$30` capture appears. Git is managed outside Cursor.

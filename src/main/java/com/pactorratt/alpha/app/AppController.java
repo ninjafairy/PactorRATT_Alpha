@@ -5,6 +5,7 @@ import com.pactorratt.alpha.config.Buddy;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.config.HostCommandIni;
 import com.pactorratt.alpha.config.MacroFile;
+import com.pactorratt.alpha.config.SavedFrequency;
 import com.pactorratt.alpha.hostmode.CallsignLineParser;
 import com.pactorratt.alpha.hostmode.CompatResult;
 import com.pactorratt.alpha.hostmode.DigitalLedState;
@@ -14,6 +15,7 @@ import com.pactorratt.alpha.hostmode.HostSession;
 import com.pactorratt.alpha.hostmode.LinkMessageParser;
 import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.hostmode.TncInitializer;
+import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.ui.CompatNotifyDialog;
 import com.pactorratt.alpha.ui.CompatWarningDialog;
@@ -215,6 +217,9 @@ public final class AppController {
      */
     private Timer irsIdleOpTimer;
 
+    /** Saves a new frequency once it settles, so a turn of the wheel is one write. */
+    private final Timer frequencySaveTimer = new Timer(1000, e -> saveFrequencyQuietly());
+
     /**
      * @param configStore the store startup read {@code settings.json} through, so saves keep the
      *                    settings this build doesn't know
@@ -231,6 +236,7 @@ public final class AppController {
                 debugLog, serialTapFanout, this::showStartupMessageOnEdt, this::showCompatInfoOnEdt,
                 this::showCompatNotifyOnEdt, this::showInitWarningOnEdt, configStore.configDir());
         this.tncConnected = false;
+        frequencySaveTimer.setRepeats(false);
         loadMonitorLists();
         try {
             new HostCommandIni(configStore.configDir()).ensureFile();
@@ -911,8 +917,9 @@ public final class AppController {
     /**
      * TNC → XMIT Inhibit. {@code inhibit} sends Host {@code XON} (XMITOK OFF, PTT disabled);
      * otherwise {@code XOY}. Y/N switch, no space (Ch. 4 §4.2). Connected session only.
-     * On failure the state is unchanged and an error dialog is shown; either way the main
-     * window is refreshed so the menu checkbox matches {@link #isXmitInhibited()}.
+     * On failure the state is unchanged and an error dialog is shown; either way the main and
+     * FEC windows are refreshed so the menu checkbox, Begin ARQ, Send FEC, and CQ match
+     * {@link #isXmitInhibited()}.
      */
     public void setXmitInhibit(boolean inhibit) {
         HostSession session = hostSession;
@@ -952,6 +959,7 @@ public final class AppController {
                 if (mainWindow != null) {
                     mainWindow.refreshConnectionState();
                 }
+                refreshFecControlLocks();
                 if (failure != null) {
                     JOptionPane.showMessageDialog(mainWindow,
                             "Could not set XMIT Inhibit:\n" + failure,
@@ -1696,6 +1704,23 @@ public final class AppController {
         });
     }
 
+    /** Enables or disables Log QSO on every open FEC and ARQ window. EDT-safe. */
+    public void refreshLogQsoButtons() {
+        runOnEdt(() -> {
+            if (listenWindow != null && listenWindow.isDisplayable()) {
+                listenWindow.refreshLogQsoButton();
+            }
+            if (activeArqWindow != null && activeArqWindow.isDisplayable()) {
+                activeArqWindow.refreshLogQsoButton();
+            }
+            for (ConnectionWindow w : new ArrayList<>(deadArqWindows)) {
+                if (w != null && w.isDisplayable()) {
+                    w.refreshLogQsoButton();
+                }
+            }
+        });
+    }
+
     /**
      * Recolor transcript runs that still use the previous outgoing or incoming color.
      * EDT-safe.
@@ -1921,7 +1946,7 @@ public final class AppController {
             noticeWindow(window, action + " — already in progress.");
             return;
         }
-        refreshFecAbortLock();
+        refreshFecControlLocks();
 
         Thread worker = new Thread(() -> {
             String resultNotice = null;
@@ -1956,7 +1981,7 @@ public final class AppController {
                 debugLog.info(action + " failed: " + msg);
             } finally {
                 fecBusy.set(false);
-                refreshFecAbortLock();
+                refreshFecControlLocks();
                 if (!sent) {
                     runOnEdt(() -> {
                         if (mode == AppMode.UNPROTO) {
@@ -2681,6 +2706,7 @@ public final class AppController {
             if (mainWindow != null) {
                 mainWindow.refreshConnectionState();
             }
+            refreshFecControlLocks();
         });
     }
 
@@ -3199,8 +3225,8 @@ public final class AppController {
         return fecBusy.get();
     }
 
-    /** EDT refresh of the FEC Abort button after {@link #fecBusy} changes. */
-    private void refreshFecAbortLock() {
+    /** EDT refresh of the FEC window buttons after {@link #fecBusy} or {@link #xmitInhibited} changes. */
+    private void refreshFecControlLocks() {
         runOnEdt(() -> {
             if (listenWindow != null) {
                 listenWindow.refreshControlLocks();
@@ -3258,6 +3284,76 @@ public final class AppController {
                     "Could not save settings:\n" + e.getMessage(),
                     "PactorRATT_Alpha",
                     JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /** Dial frequency, or null when none was ever entered. Never depends on the TNC. */
+    public Frequency frequency() {
+        return config.getFrequency();
+    }
+
+    /**
+     * The operator set the frequency: Enter, a favorite, or the wheel. EDT. Nothing is sent to a radio
+     * yet. CAT control belongs here for sending; a change reported by the radio must not come through
+     * here, or it would be sent straight back.
+     */
+    public void setFrequency(Frequency frequency) {
+        if (frequency == null || frequency.equals(config.getFrequency())) {
+            return;
+        }
+        config.setFrequency(frequency);
+        frequencySaveTimer.restart();
+        if (mainWindow != null) {
+            mainWindow.refreshFrequency();
+        }
+    }
+
+    /** Saves without a dialog: the wheel would raise one after every turn. Exit saves again and reports. */
+    private void saveFrequencyQuietly() {
+        try {
+            configStore.save(config);
+        } catch (IOException e) {
+            debugLog.info("Could not save the frequency: " + e.getMessage());
+        }
+    }
+
+    /** Redraws the frequency after its unit changes in Program settings. */
+    public void refreshFrequencyUnit() {
+        if (mainWindow != null) {
+            mainWindow.refreshFrequency();
+        }
+    }
+
+    public List<SavedFrequency> savedFrequencies() throws IOException {
+        return configStore.loadFrequencies();
+    }
+
+    /**
+     * Adds a favorite, or renames the one already saved for that frequency.
+     * @return a warning to show, or null when saved
+     */
+    public String saveFavoriteFrequency(Frequency frequency, String name) {
+        String nameError = Buddy.nameError(name);
+        if (nameError != null) {
+            return nameError;
+        }
+        try {
+            configStore.addFrequency(new SavedFrequency(frequency, name));
+            return null;
+        } catch (IOException e) {
+            debugLog.info("Could not save favorite frequency: " + e.getMessage());
+            return "Could not save the favorite.";
+        }
+    }
+
+    /** @return a warning to show, or null when removed */
+    public String removeFavoriteFrequency(Frequency frequency) {
+        try {
+            configStore.removeFrequency(frequency);
+            return null;
+        } catch (IOException e) {
+            debugLog.info("Could not remove favorite frequency: " + e.getMessage());
+            return "Could not remove the favorite.";
         }
     }
 
@@ -3546,6 +3642,14 @@ public final class AppController {
         if (!tncConnected) {
             JOptionPane.showMessageDialog(mainWindow,
                     "TNC is not connected. Use TNC → Connect after configuring the COM port.",
+                    "PactorRATT_Alpha",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (xmitInhibited) {
+            // Begin ARQ is disabled; a double-click in the station tree still gets here.
+            JOptionPane.showMessageDialog(mainWindow,
+                    "XMIT Inhibit is on. Turn it off under TNC → XMIT Inhibit before calling.",
                     "PactorRATT_Alpha",
                     JOptionPane.WARNING_MESSAGE);
             return;
@@ -3866,7 +3970,7 @@ public final class AppController {
         activeArqWindow.setSessionActive(true);
         activeArqWindow.setVisible(true);
         seedLinkStatus(activeArqWindow);
-        refreshFecAbortLock();
+        refreshFecControlLocks();
         if (mainWindow != null) {
             mainWindow.hideCallingDialog();
             mainWindow.refreshModeLabel();
@@ -3970,7 +4074,7 @@ public final class AppController {
         if (mainWindow != null) {
             mainWindow.refreshModeLabel();
         }
-        refreshFecAbortLock();
+        refreshFecControlLocks();
     }
 
     /** FEC window is on screen again and the FEC/Monitor button stays checked. */
@@ -4012,6 +4116,7 @@ public final class AppController {
     }
 
     public void shutdown() {
+        frequencySaveTimer.stop();
         rememberOpenConnectionBounds();
         disconnectTnc(true);
         arqTxExecutor.shutdownNow();

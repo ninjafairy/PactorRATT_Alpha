@@ -69,6 +69,8 @@ public final class MainWindow extends JFrame {
     private static final String LISTEN_LABEL = "FEC/Monitor";
     private static final String LISTEN_TIP = "Opens window for sending and monitoring FEC";
     private static final String CONNECT_TNC_FIRST_TIP = "Connect to TNC first";
+    /** Hover text for transmit buttons disabled by TNC → XMIT Inhibit (here and the FEC window). */
+    static final String XMIT_INHIBIT_TIP = "XMIT Inhibit is on (TNC menu)";
     private static final int EXIT_DISC_TIMEOUT_SEC = 30;
 
     private final AppController app;
@@ -95,6 +97,7 @@ public final class MainWindow extends JFrame {
     /** Session-only long-path modifier for outbound {@code PG}. Does not persist. */
     private final JCheckBox longpathToggle = new JCheckBox();
     private final JLabel mycallLabel = new JLabel();
+    private final FrequencyRow frequencyRow;
     private JMenuItem tncConnectItem;
     private JMenuItem tncDisconnectItem;
     /** Session-only; mirrors {@link AppController#isXmitInhibited()}. */
@@ -131,6 +134,7 @@ public final class MainWindow extends JFrame {
     public MainWindow(AppController app) {
         super("PactorRATT_Alpha" + BuildInfo.titleTag());
         this.app = app;
+        frequencyRow = new FrequencyRow(app);
         root.add(buddiesNode);
         root.add(heardNode);
         root.add(mentionedNode);
@@ -228,7 +232,7 @@ public final class MainWindow extends JFrame {
         } else {
             mycallLabel.setText("MYCall: connect to tnc");
         }
-        connectButton.setEnabled(online);
+        connectButton.setEnabled(online && !app.isXmitInhibited());
         listenToggle.setEnabled(online);
         if (tncConnectItem != null) {
             tncConnectItem.setEnabled(!connected && !busy);
@@ -647,6 +651,7 @@ public final class MainWindow extends JFrame {
         rows.setBackground(UiColors.PANEL_BG);
         rows.add(callRow);
         rows.add(actionRow);
+        rows.add(frequencyRow);
 
         connectButton.addActionListener(e -> app.requestConnect(callsignField.getText()));
         listenToggle.addActionListener(e -> {
@@ -698,6 +703,10 @@ public final class MainWindow extends JFrame {
         fillCallBranch(mentionedNode, app.mentionedCalls());
         fillCallBranch(connectNode, app.connectCalls());
         SwingUtilities.invokeLater(this::applyExpandState);
+    }
+
+    public void refreshFrequency() {
+        frequencyRow.refresh();
     }
 
     public void refreshBuddies() {
@@ -1114,7 +1123,10 @@ public final class MainWindow extends JFrame {
     }
 
     private String beginArqTip() {
-        return connectButton.isEnabled() ? null : CONNECT_TNC_FIRST_TIP;
+        if (connectButton.isEnabled()) {
+            return null;
+        }
+        return app.isXmitInhibited() ? XMIT_INHIBIT_TIP : CONNECT_TNC_FIRST_TIP;
     }
 
     private String fecMonitorTip() {
