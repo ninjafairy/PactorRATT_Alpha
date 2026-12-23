@@ -172,7 +172,7 @@ Callsigns are parsed from the payload (examples KJ5XF / KA4UPI are comments only
 
 #### 5. Heard / Mentioned (Build 28)
 
-Scan **Listen inbound** only, when a newline arrives, after `$08` on the current line. [`CallsignLineParser`](src/main/java/com/pactorratt/alpha/hostmode/CallsignLineParser.java). Persist cap 12. Double-click still Connects.
+Scan **Listen inbound** only, when a newline arrives, after `$08` on the current line. [`CallsignLineParser`](src/main/java/com/pactorratt/alpha/app/CallsignLineParser.java). Persist cap 12. Double-click still Connects.
 
 #### 6. Stations right-click menus (Build 29)
 
@@ -192,7 +192,7 @@ Same Host block as the linked-timeout first frame; **no** `DISCONNECTED:` follow
 
 #### 8. `<C>onnect` frames (Build 31)
 
-Listen `?>CALL <C>` (hardware PTL). Never Mentioned/Heard. Session-only **`<C>onnect`** folder. Gates: 3 identical in a row, or last-5 stem match (two longest identical; others prefixes). [`CallsignLineParser`](src/main/java/com/pactorratt/alpha/hostmode/CallsignLineParser.java).
+Listen `?>CALL <C>` (hardware PTL). Never Mentioned/Heard. Session-only **`<C>onnect`** folder. Gates: 3 identical in a row, or last-5 stem match (two longest identical; others prefixes). [`CallsignLineParser`](src/main/java/com/pactorratt/alpha/app/CallsignLineParser.java).
 
 #### 9. ARQ status speed from OPMODE *u* (Build 32)
 
@@ -520,6 +520,7 @@ modem/
   ModemDriver.java          what the program asks of any modem
   ModemDrivers.java         the list of modems
   pk232/Pk232ModemDriver.java  connect, check, setup, close
+  pk232/Pk232Link.java      decodes what the TNC sends, polls OP
 hostmode/                   inside the PK-232 driver
   HostFrameCodec.java       SOH/CTL/ETB + DLE; encodeData; classifyCtl;
                             MAX_HOST_TO_TNC_PAYLOAD (330); isDataAck / isDataStatusError;
@@ -532,7 +533,7 @@ hostmode/                   inside the PK-232 driver
                             *u* baud / *s* longpath; statusLine()
   LinkMessageParser.java    $50 CONNECTED to <peer>; DISCONNECTED: <call>; Timeout
                             (alone while Calling = no answer; + DISCONNECTED: = link timeout)
-  CallsignLineParser.java   Listen inbound de CALL / bare CALL / ?>… <C> connect frames
+app/CallsignLineParser.java Listen inbound de CALL / bare CALL; which connect-frame calls to list
                             (3-streak or last-5 stem gate)
   HostEvent.java            typed demux events
   TncInitializer.java       full connect/init; coded init then runUserInit

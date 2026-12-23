@@ -2,13 +2,13 @@ package com.pactorratt.alpha.testrig;
 
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.HostCommandIni;
-import com.pactorratt.alpha.hostmode.CallsignLineParser;
 import com.pactorratt.alpha.hostmode.HostEvent;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.hostmode.LinkMessageParser;
 import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.OpenResult;
+import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
 import com.pactorratt.alpha.util.DebugLog;
@@ -72,8 +72,9 @@ class BaselineTest {
         Files.writeString(ini.file(), initLines, StandardOpenOption.APPEND);
 
         Pk232ModemDriver driver = new Pk232ModemDriver(
-                new DriverContext(new DebugLog(folder), folder, () -> tnc, null));
-        OpenResult result = driver.open(config, new RecordingPrompts(false));
+                new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
+                }));
+        OpenResult result = driver.open(config, new RecordingPrompts(false), new RecordingListener());
         assertEquals(OpenResult.connected(firmware, "N0AAA"), result);
         // The controller asks this itself, until XMIT Inhibit moves into the driver.
         assertFalse(driver.session().sendCommand("XO", 1000).text().isEmpty());
@@ -109,21 +110,6 @@ class BaselineTest {
             assertEquals(windows, linkUps, name + ": one ARQ window for each link");
         }
         assertTrue(frames > 1000, "only " + frames + " frames");
-    }
-
-    @Test
-    void aCallToSomeoneElseIsHeardAsConnectFrames() throws IOException {
-        StringBuilder heard = new StringBuilder();
-        for (HostFrameCodec.Frame frame : received(
-                Files.readString(RESOURCES.resolve("pk232-baseline/call-heard-B.txt")))) {
-            if (HostFrameCodec.isInboundDataCtl(frame.ctl)) {
-                heard.append(text(frame));
-            }
-        }
-        List<String> tokens = heard.toString().lines().map(CallsignLineParser::connectToken)
-                .filter(t -> t != null).toList();
-        assertFalse(tokens.isEmpty(), heard.toString());
-        assertTrue(tokens.stream().allMatch("N0ZZZ"::startsWith), tokens.toString());
     }
 
     private static Map<String, String> recordings() throws IOException {

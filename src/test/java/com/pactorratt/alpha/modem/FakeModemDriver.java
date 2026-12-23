@@ -19,6 +19,9 @@ final class FakeModemDriver implements ModemDriver {
     /** Open waits for this, so a test can cancel it. */
     final CountDownLatch answers;
     private volatile boolean open;
+    /** The modem that is open, for a test to speak through. */
+    static volatile ModemListener listener;
+    static volatile LinkState state = LinkState.UNKNOWN;
 
     private FakeModemDriver(List<String> calls, CountDownLatch answers) {
         this.calls = calls;
@@ -45,11 +48,20 @@ final class FakeModemDriver implements ModemDriver {
     }
 
     @Override
-    public OpenResult open(AppConfig settings, ModemPrompts prompts) throws InterruptedException {
+    public OpenResult open(AppConfig settings, ModemPrompts prompts, ModemListener listener)
+            throws InterruptedException {
         calls.add("open");
+        FakeModemDriver.listener = listener;
         answers.await();
         open = true;
         return OpenResult.connected("Fake 1.0", settings.getCallsign());
+    }
+
+    @Override
+    public LinkState linkState() {
+        calls.add("state?");
+        listener.stateChanged(state);
+        return state;
     }
 
     @Override

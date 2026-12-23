@@ -2,11 +2,13 @@ package com.pactorratt.alpha.modem.pk232;
 
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.hostmode.CompatResult;
-import com.pactorratt.alpha.hostmode.HostEvent;
 import com.pactorratt.alpha.hostmode.HostSession;
+import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.hostmode.TncInitializer;
 import com.pactorratt.alpha.modem.DriverContext;
+import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.ModemDriver;
+import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.util.DebugLog;
@@ -25,14 +27,18 @@ public final class Pk232ModemDriver implements ModemDriver {
     private final DebugLog debugLog;
     private final TncInitializer initializer;
 
+    private final Consumer<String> monitorNote;
+
     private volatile HostSession session;
-    private volatile Consumer<HostEvent> hostEvents;
+    /** Set once connected. */
+    private volatile Pk232Link link;
     /** Set for the length of {@link #open}. */
     private volatile AppConfig settings;
     private volatile ModemPrompts prompts;
 
     public Pk232ModemDriver(DriverContext context) {
         debugLog = context.debugLog();
+        monitorNote = context.monitorNote();
         initializer = new TncInitializer(debugLog, context.comPorts(), context.traffic(),
                 signOn -> {
                     if (settings.isDisplayStartup()) {
@@ -58,7 +64,8 @@ public final class Pk232ModemDriver implements ModemDriver {
     }
 
     @Override
-    public OpenResult open(AppConfig settings, ModemPrompts prompts) throws InterruptedException {
+    public OpenResult open(AppConfig settings, ModemPrompts prompts, ModemListener listener)
+            throws InterruptedException {
         this.settings = settings;
         this.prompts = prompts;
         try {
@@ -71,7 +78,7 @@ public final class Pk232ModemDriver implements ModemDriver {
                 result = initializer.continueAfterWarn(session, settings, result.compat);
             }
             return switch (result.outcome) {
-                case SUCCESS -> connected(result.firmwareLabel);
+                case SUCCESS -> connected(result.firmwareLabel, listener);
                 case HARD_REFUSE -> OpenResult.refused(result.message);
                 default -> OpenResult.failed(result.message);
             };
@@ -81,11 +88,10 @@ public final class Pk232ModemDriver implements ModemDriver {
         }
     }
 
-    private OpenResult connected(String firmware) throws InterruptedException {
+    private OpenResult connected(String firmware, ModemListener listener) throws InterruptedException {
         HostSession connected = session;
-        if (hostEvents != null) {
-            connected.addListener(hostEvents);
-        }
+        link = new Pk232Link(listener, this::linkState, debugLog, monitorNote);
+        connected.addListener(link::hostEvent);
         String callsign = readCallsign(connected);
         return connected.isOpen()
                 ? OpenResult.connected(firmware, callsign)
@@ -119,6 +125,16 @@ public final class Pk232ModemDriver implements ModemDriver {
         }
     }
 
+    /** {@code OP} query. Its reply is the state itself, not an OK. */
+    @Override
+    public LinkState linkState() throws IOException, InterruptedException {
+        HostSession open = session;
+        if (open == null) {
+            throw new IOException("TNC not connected.");
+        }
+        return Pk232Link.state(OpmodeParser.decode(open.sendCommand("OP", COMMAND_TIMEOUT_MS).frame));
+    }
+
     @Override
     public boolean isOpen() {
         HostSession open = session;
@@ -127,6 +143,11 @@ public final class Pk232ModemDriver implements ModemDriver {
 
     @Override
     public void close(boolean programExit) {
+        Pk232Link stopping = link;
+        link = null;
+        if (stopping != null) {
+            stopping.stop();
+        }
         HostSession closing = session;
         session = null;
         initializer.abort(closing, programExit);
@@ -138,13 +159,5 @@ public final class Pk232ModemDriver implements ModemDriver {
      */
     public HostSession session() {
         return session;
-    }
-
-    /**
-     * Who hears the session's events, from the end of setup on. Set before {@link #open}. Lent to
-     * {@code AppController} until this driver decodes events itself.
-     */
-    public void setHostEvents(Consumer<HostEvent> listener) {
-        hostEvents = listener;
     }
 }

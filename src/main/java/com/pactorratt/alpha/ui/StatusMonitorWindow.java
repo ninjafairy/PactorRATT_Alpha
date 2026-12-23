@@ -122,7 +122,7 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
     }
 
     /** EDT-safe update of the decoded {@code Mode:} line. */
-    public void setModeLine(String text) {
+    private void setModeLine(String text) {
         String line = text == null || text.isBlank() ? "Mode: —" : text;
         Runnable r = () -> modeLabel.setText(line);
         if (SwingUtilities.isEventDispatchThread()) {
@@ -134,7 +134,7 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
 
     @Override
     public void onSerialBytes(boolean transmit, byte[] data, int offset, int length) {
-        if (paused || length <= 0) {
+        if (length <= 0) {
             return;
         }
         if (transmit) {
@@ -148,9 +148,7 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
                     }
                 }
             }
-            for (String line : lines) {
-                SwingUtilities.invokeLater(() -> appendLine(line));
-            }
+            showLines(lines);
             return;
         }
 
@@ -165,15 +163,25 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
                 }
                 flushLooseLocked();
                 HostFrameCodec.Frame frame = rxCoalesceParser.feed(b);
-                if (frame != null && OpmodeParser.isOpmodeFrame(frame)) {
+                String mode = OpmodeParser.describe(frame);
+                if (mode != null) {
                     lines.add(HostMonitorFormat.formatLine(false, frame.raw));
+                    setModeLine(mode);
                 }
             }
+        }
+        showLines(lines);
+        SwingUtilities.invokeLater(rxIdleFlushTimer::restart);
+    }
+
+    /** Pause holds the lines back, but not the {@code Mode:} line. */
+    private void showLines(List<String> lines) {
+        if (paused) {
+            return;
         }
         for (String line : lines) {
             SwingUtilities.invokeLater(() -> appendLine(line));
         }
-        SwingUtilities.invokeLater(rxIdleFlushTimer::restart);
     }
 
     private void flushRxIdle() {

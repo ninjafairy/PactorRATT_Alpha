@@ -3,6 +3,7 @@ package com.pactorratt.alpha.testrig;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.OpenResult;
+import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
 import com.pactorratt.alpha.util.DebugLog;
@@ -47,7 +48,8 @@ class TncSetupTest {
     private Pk232ModemDriver driver(int[] fingerprint, CaptureLog capture) {
         SimTnc tnc = new SimTnc(SimAir.pair()[0], false, fingerprint);
         return new Pk232ModemDriver(new DriverContext(new DebugLog(folder), folder,
-                () -> new RigLink(port -> tnc, capture), null));
+                () -> new RigLink(port -> tnc, capture), null, note -> {
+        }));
     }
 
     private static AppConfig config() {
@@ -82,7 +84,7 @@ class TncSetupTest {
         try (CaptureLog capture = capture()) {
             Pk232ModemDriver driver = driver(SUPPORTED, capture);
             RecordingPrompts prompts = new RecordingPrompts(false);
-            assertEquals(OpenResult.connected("supported v7.1", "N0AAA"), driver.open(config(), prompts));
+            assertEquals(OpenResult.connected("supported v7.1", "N0AAA"), driver.open(config(), prompts, new RecordingListener()));
             assertTrue(driver.isOpen());
             capture.action("disconnect");
             driver.close(false);
@@ -96,7 +98,7 @@ class TncSetupTest {
     void programExitAlsoTurnsUbit10Off() throws Exception {
         try (CaptureLog capture = capture()) {
             Pk232ModemDriver driver = driver(SUPPORTED, capture);
-            driver.open(config(), new RecordingPrompts(false));
+            driver.open(config(), new RecordingPrompts(false), new RecordingListener());
             capture.action("exit");
             driver.close(true);
         }
@@ -109,7 +111,7 @@ class TncSetupTest {
             Pk232ModemDriver driver = driver(UNKNOWN, capture);
             RecordingPrompts prompts = new RecordingPrompts(true);
             prompts.onQuestion = () -> capture.action("asked");
-            assertTrue(driver.open(config(), prompts).connected());
+            assertTrue(driver.open(config(), prompts, new RecordingListener()).connected());
             assertEquals(List.of("confirm TNC compatibility warning: Unknown TNC fingerprint 99 01 02 C2"),
                     prompts.said);
             driver.session().close();
@@ -121,7 +123,7 @@ class TncSetupTest {
     void sayingNoLeavesTheTncAsItWas() throws Exception {
         try (CaptureLog capture = capture()) {
             Pk232ModemDriver driver = driver(UNKNOWN, capture);
-            assertEquals(OpenResult.cancelled(), driver.open(config(), new RecordingPrompts(false)));
+            assertEquals(OpenResult.cancelled(), driver.open(config(), new RecordingPrompts(false), new RecordingListener()));
             assertTrue(driver.isOpen(), "open for a monitor window until it is closed");
             driver.close(false);
         }
@@ -132,7 +134,7 @@ class TncSetupTest {
     void firmwareWithoutPactorIsRefused() throws Exception {
         try (CaptureLog capture = capture()) {
             Pk232ModemDriver driver = driver(REFUSED, capture);
-            assertEquals(OpenResult.Outcome.REFUSED, driver.open(config(), new RecordingPrompts(true)).outcome());
+            assertEquals(OpenResult.Outcome.REFUSED, driver.open(config(), new RecordingPrompts(true), new RecordingListener()).outcome());
             driver.close(false);
         }
         assertEquals(join(REACH_AND_CHECK, List.of("cmd HON")), sent());

@@ -53,7 +53,7 @@ One JVM process. Layered packages (no Spring):
 | `app` | Lifecycle, mode coordinator, window orchestration |
 | `ui` | Main / Listen / ARQ windows, dialogs, status bar (EDT only) |
 | `modem` | What the program asks of any modem, and the list of modems. See [`Modem_Driver_API.md`](Modem_Driver_API.md) |
-| `modem.pk232` | The PK-232 driver. Connects, checks, sets up and closes. The rest is moving in |
+| `modem.pk232` | The PK-232 driver. Connects, checks, sets up, closes, decodes what the TNC sends, and polls it. The commands are moving in next |
 | `hostmode` | The PK-232 driver's insides: frame codec, command send, event demux, init/compat, outbound drain |
 | `serial` | jSerialComm port open/read/write (used only by drivers) |
 | `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, `config.ini` |

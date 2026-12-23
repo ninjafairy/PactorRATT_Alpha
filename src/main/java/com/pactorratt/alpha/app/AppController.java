@@ -6,16 +6,13 @@ import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.config.HostCommandIni;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.config.SavedFrequency;
-import com.pactorratt.alpha.hostmode.CallsignLineParser;
 import com.pactorratt.alpha.hostmode.DigitalLedState;
-import com.pactorratt.alpha.hostmode.HostEvent;
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.hostmode.HostSession;
-import com.pactorratt.alpha.hostmode.LinkMessageParser;
-import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.modem.DriverContext;
+import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
@@ -95,15 +92,7 @@ public final class AppController {
     /** Inclusive dwell for three 100-baud passes of 32 bytes. */
     private static final long PD_BUG_OK_MIN_MS = 11_000;
     private static final long PD_BUG_OK_MAX_MS = 13_000;
-    /** UBIT 10 *w* byte for Pactor Idle. */
-    private static final int LINK_STATUS_IDLE = 0x33;
-    /** Wait after IRS+Idle becomes true before the first cycle check. */
-    private static final int IRS_IDLE_ARM_MS = 200;
-    /** Normal-path PACTOR cycle. */
-    private static final int IRS_IDLE_CYCLE_MS = 1_250;
-    /** Long-path PACTOR cycle. ARQ title ends with this when {@code CONNECTED to … via LONGPATH}. */
-    private static final int IRS_IDLE_LONGPATH_CYCLE_MS = 1_400;
-    private static final String LONGPATH_TITLE_SUFFIX = "via LONGPATH";
+    private static final String LONGPATH_TITLE_SUFFIX = " via LONGPATH";
 
     private final Path portableRoot;
     private final ConfigStore configStore;
@@ -121,7 +110,6 @@ public final class AppController {
             }
         }
     };
-    private final Consumer<HostEvent> hostEventListener = this::onHostEvent;
 
     private MainWindow mainWindow;
     private ConnectionWindow listenWindow;
@@ -137,6 +125,8 @@ public final class AppController {
 
     /** The connected modem, or null. */
     private volatile ModemDriver modem;
+    /** What hears {@link #modem}. */
+    private volatile ModemEvents modemEvents;
     /** The PK-232 session inside {@link #modem}, for the flows that haven't moved into its driver yet. */
     private volatile HostSession hostSession;
     /** ARQ ch0 text and text+control sends run here in FIFO order so they cannot overtake each other. */
@@ -178,12 +168,6 @@ public final class AppController {
     private volatile boolean calling;
     private volatile String callingCallsign;
     private Timer callingTimer;
-    /**
-     * Linked-ARQ {@code $50 Timeout}; consumed by the following {@code DISCONNECTED:}.
-     * Not set for call no-answer (Timeout alone while Calling).
-     */
-    private volatile boolean pendingArqLinkTimeout;
-
     private final List<String> heardCalls = new ArrayList<>();
     private final List<String> mentionedCalls = new ArrayList<>();
     /** Session-only &lt;C&gt;onnect list; not persisted. */
@@ -191,8 +175,8 @@ public final class AppController {
     /** Last connect-frame tokens (oldest first), cap {@link CallsignLineParser#CONNECT_WINDOW}. */
     private final List<String> connectFrameRecent = new ArrayList<>();
 
-    /** Last UBIT 10 / seed-OP *w* byte ({@code $30}–{@code $37}), or null until one arrives. */
-    private Integer lastLinkStatusN;
+    /** The modem's last known activity, or null until it says. EDT. */
+    private LinkState.Activity lastActivity;
     /**
      * PD bug check is in flight (sending, or armed and waiting for Traffic then Idle).
      * Closing the window does not clear this; a second run waits until Idle or session close.
@@ -206,16 +190,6 @@ public final class AppController {
     private long pdBugTrafficNanos;
     /** Window was closed; do not paint this run's dwell on a later window. */
     private boolean pdBugDropped;
-    /** Serializes UBIT 10–triggered {@code OP}; extra {@code $50 n} queues one follow-up. */
-    private final AtomicBoolean ubit10OpInFlight = new AtomicBoolean(false);
-    private final AtomicBoolean ubit10OpFollowup = new AtomicBoolean(false);
-    /**
-     * While the ARQ window is IRS and Idle, UBIT 10 will not see an Idle changeover
-     * ({@code *w*} stays {@code $33}). After {@link #IRS_IDLE_ARM_MS}, solicit {@code OP}
-     * once per air cycle until the role leaves IRS or the link leaves Idle.
-     */
-    private Timer irsIdleOpTimer;
-
     /** Saves a new frequency once it settles, so a turn of the wheel is one write. */
     private final Timer frequencySaveTimer = new Timer(1000, e -> saveFrequencyQuietly());
 
@@ -235,7 +209,7 @@ public final class AppController {
         this.debugLog.setEnabled(config.isDebugLogEnabled());
         this.modemDrivers = Objects.requireNonNull(modemDrivers);
         this.driverContext = new DriverContext(debugLog, configStore.configDir(), modemDrivers.comPorts(),
-                serialTapFanout);
+                serialTapFanout, this::noteInDebugMonitor);
         this.modemPrompts = new ModemPromptDialogs(this::mainWindow);
         this.tncConnected = false;
         frequencySaveTimer.setRepeats(false);
@@ -672,7 +646,7 @@ public final class AppController {
     }
 
     /** LED faceplate peek only while TNC → Dev Tools → Display is open. */
-    private void refreshDisplayMonitorFromUbit10() {
+    private void refreshDisplayMonitor() {
         DisplayMonitorWindow w = displayMonitorWindow;
         if (w != null && w.isDisplayable()) {
             w.refreshFromHost();
@@ -716,10 +690,31 @@ public final class AppController {
     /** Forgets the connected modem and stops hearing it. The caller closes it, off the EDT. */
     private ModemDriver releaseModem() {
         ModemDriver released = modem;
-        detachHostEventListener(hostSession);
+        ModemEvents events = modemEvents;
+        if (events != null) {
+            events.release();
+        }
         modem = null;
         hostSession = null;
         return released;
+    }
+
+    /** Explains traffic that nothing on screen caused. */
+    private void noteInDebugMonitor(String note) {
+        runOnEdt(() -> {
+            if (isDebugMonitorOpen()) {
+                debugMonitorWindow.appendNote(note);
+            }
+        });
+    }
+
+    /** Asks the modem what it is doing. Off the EDT. */
+    private LinkState readLinkState() throws IOException, InterruptedException {
+        ModemDriver asked = modem;
+        if (asked == null) {
+            throw new IOException("TNC not connected.");
+        }
+        return asked.linkState();
     }
 
     private static HostSession sessionOf(ModemDriver driver) {
@@ -1435,7 +1430,7 @@ public final class AppController {
         int failures = 0;
         while (failures < ABORT_MAX_TRIES) {
             try {
-                if (abortAlreadyDown(window, session, fec, onSuccess)) {
+                if (abortAlreadyDown(window, fec, onSuccess)) {
                     return;
                 }
                 sendHostOk(session, "TC");
@@ -1443,13 +1438,13 @@ public final class AppController {
                 sendHostOk(session, "RC");
                 Thread.sleep(ABORT_POST_ACK_MS);
                 runOnEdt(window::paintAbortAttempted);
-                OpmodeParser.Decoded decoded = queryOpmode(session);
-                if (decoded != null && !abortStillLinked(decoded, fec)) {
+                LinkState.Mode now = readLinkState().mode();
+                if (now != null && now != (fec ? LinkState.Mode.FEC : LinkState.Mode.ARQ)) {
                     finishAbortCleared(window, onSuccess);
                     return;
                 }
                 failures++;
-                debugLog.info("Abort sequence still linked or OPMODE missing (try " + failures + ")");
+                debugLog.info("Abort sequence still linked or mode unknown (try " + failures + ")");
             } catch (InterruptedException e) {
                 abortInterrupted(window, onFailure);
                 return;
@@ -1478,29 +1473,24 @@ public final class AppController {
      *
      * @return {@code true} when the sequence already finished
      */
-    private boolean abortAlreadyDown(ConnectionWindow window, HostSession session, boolean fec,
-                                     Runnable onSuccess) throws InterruptedException {
+    private boolean abortAlreadyDown(ConnectionWindow window, boolean fec, Runnable onSuccess)
+            throws InterruptedException {
         if (fec || window == activeArqWindow) {
             return false;
         }
-        OpmodeParser.Decoded decoded;
+        LinkState.Mode now;
         try {
-            decoded = queryOpmode(session);
+            now = readLinkState().mode();
         } catch (IOException e) {
             String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
             debugLog.info("Abort pre-check OP failed: " + msg);
             return false;
         }
-        if (decoded != null && !decoded.isPactorArq()) {
+        if (now != null && now != LinkState.Mode.ARQ) {
             finishAbortCleared(window, onSuccess);
             return true;
         }
         return false;
-    }
-
-    /** {@code PG} for ARQ, {@code PD} for FEC. */
-    private static boolean abortStillLinked(OpmodeParser.Decoded decoded, boolean fec) {
-        return fec ? decoded.isPactorFec() : decoded.isPactorArq();
     }
 
     private void finishAbortCleared(ConnectionWindow window, Runnable onSuccess) {
@@ -2030,22 +2020,20 @@ public final class AppController {
         long started = System.currentTimeMillis();
         boolean sawPd = false;
         while (tncConnected && session.isOpen() && !hasActiveArq()) {
-            OpmodeParser.Decoded decoded = queryOpmode(session);
+            LinkState state = readLinkState();
             long elapsed = System.currentTimeMillis() - started;
-            if (decoded != null && decoded.isPactorFec()) {
+            if (state.mode() == LinkState.Mode.FEC) {
                 sawPd = true;
-            } else if (decoded != null && decoded.isPactorStandby()) {
-                applyPostFecListenCompat(session, decoded);
+            } else if (state.mode() == LinkState.Mode.STANDBY) {
+                restoreListen(session, state.mode(), "FEC ended");
                 return;
-            } else if (decoded != null && decoded.isPactorListen()) {
+            } else if (state.mode() == LinkState.Mode.LISTEN) {
                 if (sawPd || elapsed >= FEC_WAIT_ENTER_MS) {
-                    applyPostFecListenCompat(session, decoded);
+                    restoreListen(session, state.mode(), "FEC ended");
                     return;
                 }
             } else if (sawPd) {
-                debugLog.info("FEC ended — OPMODE "
-                        + (decoded == null || decoded.modeName == null ? "unknown" : decoded.modeName)
-                        + " (no PN/Pt)");
+                debugLog.info("FEC ended — modem is in " + modeName(state) + "; Listen not restored");
                 return;
             } else if (elapsed >= FEC_WAIT_ENTER_MS) {
                 debugLog.info("FEC watch — never saw PD OPMODE; leaving TNC as-is");
@@ -2059,40 +2047,34 @@ public final class AppController {
         }
     }
 
-    private void applyPostFecListenCompat(HostSession session, OpmodeParser.Decoded decoded)
-            throws IOException, InterruptedException {
-        applyListenCompatFromOpmode(session, decoded, "FEC ended");
-    }
-
     /**
      * After FEC or ARQ, align TNC {@code Pt}/{@code PN} with the Listen checkbox.
      * {@code Pt} + Listen on → {@code PN}. Already {@code PN} + Listen on → nothing.
-     * {@code PN} + Listen off → {@code Pt}. Ignores other OPMODE tags.
+     * {@code PN} + Listen off → {@code Pt}. Ignores other modes.
      */
-    private void applyListenCompatFromOpmode(HostSession session, OpmodeParser.Decoded decoded,
-                                            String reason)
+    private void restoreListen(HostSession session, LinkState.Mode now, String reason)
             throws IOException, InterruptedException {
-        if (session == null || decoded == null || hasActiveArq()) {
+        if (session == null || hasActiveArq()) {
             return;
         }
         boolean listenOn = mainWindow != null && mainWindow.isListenSelected();
-        if (decoded.isPactorStandby()) {
+        if (now == LinkState.Mode.STANDBY) {
             if (listenOn) {
                 sendHostOk(session, "PN");
                 debugLog.info(reason + " — Pt; sent PN (Listen still on)");
-                queryOpmode(session);
+                readLinkState();
             } else {
                 debugLog.info(reason + " — Pt; Listen off, left standby");
             }
             return;
         }
-        if (decoded.isPactorListen()) {
+        if (now == LinkState.Mode.LISTEN) {
             if (listenOn) {
                 debugLog.info(reason + " — already PN; no Host change");
             } else {
                 sendHostOk(session, "Pt");
                 debugLog.info(reason + " — PN but Listen off; sent Pt");
-                queryOpmode(session);
+                readLinkState();
             }
         }
     }
@@ -2120,8 +2102,7 @@ public final class AppController {
         }
         Thread worker = new Thread(() -> {
             try {
-                OpmodeParser.Decoded decoded = queryOpmode(session);
-                applyListenCompatFromOpmode(session, decoded, "ARQ ended");
+                restoreListen(session, readLinkState().mode(), "ARQ ended");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 debugLog.info("ARQ Listen restore interrupted");
@@ -2370,76 +2351,82 @@ public final class AppController {
         debugLog.info((window != null ? window.kind() : "HOST") + ": " + text);
     }
 
-    private void detachHostEventListener(HostSession session) {
-        if (session != null) {
-            session.removeListener(hostEventListener);
-        }
-    }
+    /**
+     * What the connected modem reports, moved to the EDT in the order it came. Ignored once the modem
+     * has been let go.
+     */
+    private final class ModemEvents implements ModemListener {
 
-    private void onHostEvent(HostEvent event) {
-        if (event == null) {
-            return;
+        private volatile boolean released;
+
+        void release() {
+            released = true;
         }
-        if (event.type() == HostEvent.Type.ERROR) {
-            String msg = event.message();
-            runOnEdt(() -> onSerialFailure(msg));
-            return;
+
+        private void onEdt(Runnable news) {
+            if (!released) {
+                runOnEdt(news);
+            }
         }
-        if (event.type() == HostEvent.Type.COMMAND_RESPONSE) {
-            OpmodeParser.Decoded decoded = OpmodeParser.decode(event.frame());
-            if (decoded != null) {
-                runOnEdt(() -> applyOpmodeDecoded(decoded));
-            }
-            return;
+
+        @Override
+        public void textReceived(String text) {
+            onEdt(() -> {
+                ConnectionWindow target = inboundTranscriptTarget();
+                if (target != null) {
+                    target.appendRemoteText(text);
+                } else {
+                    debugLog.info("Text received with no active window, " + text.length() + " char(s)");
+                }
+            });
         }
-        if (event.type() == HostEvent.Type.LINK_MESSAGE) {
-            HostFrameCodec.Frame linkFrame = event.frame();
-            if (LinkMessageParser.isUbit10StatusChange(linkFrame)) {
-                int n = LinkMessageParser.ubit10StatusByte(linkFrame);
-                long stampNanos = System.nanoTime();
-                lastLinkStatusN = n;
-                notePdBugUbit(n, stampNanos);
-                runOnEdt(() -> paintActiveLinkStatus(n));
-                requestOpFromUbit10();
-                runOnEdt(this::refreshDisplayMonitorFromUbit10);
-                return;
-            }
-            String connected = LinkMessageParser.connectedPeer(linkFrame);
-            if (connected != null) {
-                runOnEdt(() -> onArqLinkConnected(connected));
-                return;
-            }
-            if (LinkMessageParser.isTimeout(linkFrame)) {
-                runOnEdt(this::onArqLinkTimeout);
-                return;
-            }
-            String disconnected = LinkMessageParser.disconnectedPeer(linkFrame);
-            if (disconnected != null) {
-                runOnEdt(() -> onArqLinkDisconnected(disconnected));
-            }
-            return;
+
+        @Override
+        public void connectFrameHeard(String call, String line) {
+            onEdt(() -> {
+                ConnectionWindow target = inboundTranscriptTarget();
+                if (target == null || target != listenWindow) {
+                    return;
+                }
+                noteConnectFrame(call);
+                if (!config.isSuppressConnectFrames()) {
+                    target.appendConnectFrame(line);
+                }
+            });
         }
-        if (event.type() != HostEvent.Type.INBOUND_DATA) {
-            return;
+
+        @Override
+        public void linkUp(String peer, boolean longPath) {
+            onEdt(() -> onLinkUp(peer + (longPath ? LONGPATH_TITLE_SUFFIX : "")));
         }
-        HostFrameCodec.Frame frame = event.frame();
-        if (frame == null || frame.payload.length == 0) {
-            return;
+
+        @Override
+        public void linkDown(String detail) {
+            onEdt(() -> onLinkDown(detail));
         }
-        String text = new String(frame.payload, StandardCharsets.ISO_8859_1);
-        runOnEdt(() -> {
-            ConnectionWindow target = inboundTranscriptTarget();
-            if (target != null) {
-                target.appendRemoteText(text);
-            } else {
-                debugLog.info("INBOUND_DATA (no active window) CTL=0x"
-                        + String.format("%02X", frame.ctl) + " len=" + frame.payload.length);
+
+        @Override
+        public void callFailed(String detail) {
+            onEdt(() -> showCallNoAnswer(detail));
+        }
+
+        @Override
+        public void stateChanged(LinkState news) {
+            if (!released && news.activity() != null) {
+                // Timed here, before the wait for the EDT.
+                notePdBugActivity(news.activity(), System.nanoTime());
             }
-        });
+            onEdt(() -> showLinkState(news));
+        }
+
+        @Override
+        public void connectionLost(String message) {
+            onEdt(() -> onSerialFailure(message));
+        }
     }
 
     /**
-     * Host reader I/O failure (e.g. USB adapter unplugged). The port is already closed;
+     * The connection to the modem failed (e.g. USB adapter unplugged). It is already closed;
      * treat it as a TNC disconnect. EDT.
      */
     private void onSerialFailure(String message) {
@@ -2465,169 +2452,37 @@ public final class AppController {
                 JOptionPane.ERROR_MESSAGE);
     }
 
-    /**
-     * Drive Status Monitor {@code Mode:} and the active ARQ window from a decoded OPMODE reply.
-     * {@code x} (S/R) drives ISS/IRS. ARQ end is {@code $50 DISCONNECTED:} (and {@code Timeout}
-     * immediately before it). Call no-answer is {@code $50 Timeout} alone while Calling.
-     * OPMODE {@code Pt} / *w*=Standby after a live OPMODE is only a fallback if that
-     * link message is missed.
-     */
-    private void applyOpmodeDecoded(OpmodeParser.Decoded decoded) {
-        if (decoded == null) {
-            return;
+    /** Shows news from the modem on the window it concerns. EDT. */
+    private void showLinkState(LinkState news) {
+        if (news.activity() != null) {
+            lastActivity = news.activity();
+            ConnectionWindow target = activeLinkWindow();
+            if (target != null) {
+                target.showActivity(news.activity());
+            }
+            refreshDisplayMonitor();
         }
-        try {
-            if (statusMonitorWindow != null && statusMonitorWindow.isDisplayable()) {
-                statusMonitorWindow.setModeLine(decoded.statusLine());
-            }
-            ConnectionWindow arq = activeArqWindow;
-            if (arq == null || !arq.isSessionActive()) {
-                applyMainModeFromOpmode(decoded);
-                return;
-            }
-            if (decoded.standby) {
-                String w = decoded.wLabel != null ? decoded.wLabel : "Standby";
-                arq.applyOpmodeLink(decoded.hasDirection() ? decoded.transmit : null, decoded.pactorBaud);
-                if (arq.hasSeenLiveOpmode()) {
-                    markArqDead(arq);
-                    noticeArq(arq, "ARQ ended — OPMODE " + w + " (no $50 DISCONNECTED).");
-                }
-                return;
-            }
-            arq.markOpmodeLive();
-            arq.applyOpmodeLink(decoded.hasDirection() ? decoded.transmit : null, decoded.pactorBaud);
-        } finally {
-            syncIrsIdleOpWatch();
+        ConnectionWindow arq = activeArqWindow;
+        if (arq != null && arq.isSessionActive()) {
+            arq.applyLinkState(news);
+        } else if (news.mode() != null) {
+            showMode(news.mode());
         }
     }
 
-    /** Map a Pactor OPMODE reply onto the main-window Mode label when no ARQ window is live. */
-    private void applyMainModeFromOpmode(OpmodeParser.Decoded decoded) {
-        if (decoded == null || hasActiveArq()) {
-            return;
-        }
-        if (decoded.isPactorArq() && !decoded.standby) {
-            return;
-        }
-        if (decoded.isPactorFec()) {
-            mode = AppMode.UNPROTO;
-        } else if (decoded.isPactorListen()) {
-            mode = AppMode.LISTEN;
-        } else if (decoded.isPactorStandby() || decoded.standby) {
-            mode = AppMode.IDLE;
+    /** The main window's Mode label when no ARQ window is live. EDT. */
+    private void showMode(LinkState.Mode now) {
+        switch (now) {
+            case FEC -> mode = AppMode.UNPROTO;
+            case LISTEN -> mode = AppMode.LISTEN;
+            case STANDBY -> mode = AppMode.IDLE;
+            default -> {
+                return;
+            }
         }
         if (mainWindow != null) {
             mainWindow.refreshModeLabel();
         }
-    }
-
-    /**
-     * UBIT 10 {@code SOH $50 n ETB} is only *w*. Send {@code OP} for ISS/IRS / baud / mode tag.
-     * Overlapping frames queue one follow-up {@code OP} after the in-flight round-trip.
-     */
-    private void requestOpFromUbit10() {
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            return;
-        }
-        ubit10OpFollowup.set(true);
-        boolean started = ubit10OpInFlight.compareAndSet(false, true);
-        if (!started) {
-            return;
-        }
-        Thread worker = new Thread(() -> {
-            try {
-                while (ubit10OpFollowup.compareAndSet(true, false)) {
-                    HostSession s = hostSession;
-                    if (s == null || !s.isOpen()) {
-                        break;
-                    }
-                    try {
-                        // OPMODE replies are not ACK $00; do not use sendHostOk.
-                        s.sendCommand("OP", ARQ_HOST_TIMEOUT_MS);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        debugLog.info("UBIT 10 OP interrupted");
-                        break;
-                    } catch (IOException e) {
-                        String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                        debugLog.info("UBIT 10 OP failed: " + msg);
-                        break;
-                    }
-                }
-            } finally {
-                ubit10OpInFlight.set(false);
-                if (ubit10OpFollowup.get()) {
-                    requestOpFromUbit10();
-                }
-            }
-        }, "ubit10-op");
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-    /**
-     * IRS+Idle changeover watch. EDT. A running timer is left alone so a later
-     * {@code OP} reply or repeated Idle paint does not restart the 200 ms wait.
-     */
-    private void syncIrsIdleOpWatch() {
-        if (!SwingUtilities.isEventDispatchThread()) {
-            runOnEdt(this::syncIrsIdleOpWatch);
-            return;
-        }
-        if (!irsIdleWatchWanted()) {
-            stopIrsIdleOpWatch();
-            return;
-        }
-        if (irsIdleOpTimer != null && irsIdleOpTimer.isRunning()) {
-            return;
-        }
-        int cycle = irsIdleCycleMs();
-        if (irsIdleOpTimer == null) {
-            irsIdleOpTimer = new Timer(cycle, e -> onIrsIdleOpTick());
-            irsIdleOpTimer.setRepeats(true);
-        }
-        irsIdleOpTimer.setDelay(cycle);
-        irsIdleOpTimer.setInitialDelay(IRS_IDLE_ARM_MS + cycle);
-        irsIdleOpTimer.start();
-    }
-
-    private void stopIrsIdleOpWatch() {
-        if (irsIdleOpTimer != null) {
-            irsIdleOpTimer.stop();
-        }
-    }
-
-    private void onIrsIdleOpTick() {
-        if (!irsIdleWatchWanted()) {
-            stopIrsIdleOpWatch();
-            return;
-        }
-        if (isDebugMonitorOpen()) {
-            debugMonitorWindow.appendNote("idle watchdog");
-        }
-        requestOpFromUbit10();
-    }
-
-    /** Active ARQ, IRS, and last *w* Idle. The opening wait and every cycle check use this. */
-    private boolean irsIdleWatchWanted() {
-        ConnectionWindow arq = activeArqWindow;
-        return tncConnected
-                && arq != null
-                && arq.isSessionActive()
-                && !arq.isLinkStatusFrozen()
-                && arq.isLocalIrs()
-                && lastLinkStatusN != null
-                && lastLinkStatusN == LINK_STATUS_IDLE;
-    }
-
-    private int irsIdleCycleMs() {
-        ConnectionWindow arq = activeArqWindow;
-        String title = arq == null ? null : arq.getTitle();
-        if (title != null && title.endsWith(LONGPATH_TITLE_SUFFIX)) {
-            return IRS_IDLE_LONGPATH_CYCLE_MS;
-        }
-        return IRS_IDLE_CYCLE_MS;
     }
 
     /** ARQ active wins; else active Listen window. */
@@ -2650,7 +2505,6 @@ public final class AppController {
             failPdBug("Host session closed.");
         }
         runOnEdt(() -> {
-            syncIrsIdleOpWatch();
             if (mainWindow != null) {
                 mainWindow.refreshConnectionState();
             }
@@ -2686,14 +2540,13 @@ public final class AppController {
         if (mainWindow != null) {
             mainWindow.refreshConnectionState();
         }
-        if (next instanceof Pk232ModemDriver pk232) {
-            pk232.setHostEvents(hostEventListener);
-        }
+        final ModemEvents events = new ModemEvents();
+        modemEvents = events;
 
         Thread worker = new Thread(() -> {
             try {
                 closeModem(retained, false);
-                OpenResult result = next.open(config, modemPrompts);
+                OpenResult result = next.open(config, modemPrompts, events);
                 finishConnect(next, result);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -2838,10 +2691,6 @@ public final class AppController {
             return;
         }
         CallsignLineParser.Hits hits = CallsignLineParser.parse(line);
-        if (hits.connectToken != null) {
-            noteConnectFrame(hits.connectToken);
-            return;
-        }
         boolean changed = false;
         for (String call : hits.heard) {
             changed |= promoteMonitorCall(heardCalls, call);
@@ -3131,23 +2980,21 @@ public final class AppController {
         }
         Thread worker = new Thread(() -> {
             try {
-                OpmodeParser.Decoded decoded = queryOpmode(session);
-                if (decoded != null && decoded.isPactorListen()) {
+                LinkState state = readLinkState();
+                if (state.mode() == LinkState.Mode.LISTEN) {
                     listenHostBusy.set(false);
                     return;
                 }
-                if (decoded != null && decoded.isPactorStandby()) {
+                if (state.mode() == LinkState.Mode.STANDBY) {
                     sendHostOk(session, "PN");
                     listenHostBusy.set(false);
                     return;
                 }
-                String current = decoded == null || decoded.modeName == null
-                        ? "unknown"
-                        : decoded.modeName;
+                String current = modeName(state);
                 runOnEdt(() -> {
                     try {
-                        refuseListenOn("TNC is not in Pactor standby (Pt). Listen was not enabled.\n"
-                                + "Current OPMODE: " + current);
+                        refuseListenOn("TNC is not in Pactor standby. Listen was not enabled.\n"
+                                + "Current mode: " + current);
                     } finally {
                         listenHostBusy.set(false);
                     }
@@ -3226,8 +3073,7 @@ public final class AppController {
         }
         Thread worker = new Thread(() -> {
             try {
-                OpmodeParser.Decoded decoded = queryOpmode(session);
-                if (decoded != null && decoded.isPactorListen()) {
+                if (readLinkState().mode() == LinkState.Mode.LISTEN) {
                     sendHostOk(session, "Pt");
                     debugLog.info("Listen OFF — sent Pt (was PN)");
                 }
@@ -3249,59 +3095,40 @@ public final class AppController {
      * do not move the chip.
      */
     private void seedLinkStatus(ConnectionWindow window) {
-        if (window == null || !tncConnected) {
+        if (window == null || !tncConnected || modem == null) {
             return;
         }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            return;
-        }
-        Integer atStart = lastLinkStatusN;
+        LinkState.Activity atStart = lastActivity;
         Thread worker = new Thread(() -> {
             try {
-                OpmodeParser.Decoded decoded = queryOpmode(session);
-                Integer n = OpmodeParser.wByte(decoded == null ? null : decoded.wLabel);
-                if (n == null) {
+                LinkState.Activity activity = readLinkState().activity();
+                if (activity == null) {
                     return;
                 }
                 runOnEdt(() -> {
-                    if (lastLinkStatusN != atStart) {
+                    if (lastActivity != atStart || window != activeLinkWindow()) {
                         return;
                     }
-                    if (!isActiveLinkWindow(window) || window.isLinkStatusFrozen()) {
-                        return;
-                    }
-                    lastLinkStatusN = n;
-                    window.showLinkByte(n);
-                    syncIrsIdleOpWatch();
+                    lastActivity = activity;
+                    window.showActivity(activity);
                 });
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 debugLog.info("Link-status seed interrupted");
             } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("Link-status seed failed: " + msg);
+                debugLog.info("Link-status seed failed: " + e.getMessage());
             }
         }, "link-status-seed");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /** UBIT 10 *n* paints only the active window. EDT. */
-    private void paintActiveLinkStatus(int n) {
-        ConnectionWindow target = activeLinkWindow();
-        if (target != null) {
-            target.showLinkByte(n);
-        }
-        syncIrsIdleOpWatch();
-    }
-
     private void applyRememberedLinkStatus(ConnectionWindow window) {
         if (window == null) {
             return;
         }
-        if (lastLinkStatusN != null) {
-            window.showLinkByte(lastLinkStatusN);
+        if (lastActivity != null) {
+            window.showActivity(lastActivity);
         } else {
             window.showStandby();
         }
@@ -3322,15 +3149,8 @@ public final class AppController {
         return null;
     }
 
-    private boolean isActiveLinkWindow(ConnectionWindow window) {
-        return window != null && window == activeLinkWindow();
-    }
-
-    /** OPMODE query — replies are not ACK {@code $00}; do not use {@link #sendHostOk}. */
-    private OpmodeParser.Decoded queryOpmode(HostSession session)
-            throws IOException, InterruptedException {
-        HostSession.CommandResponse response = session.sendCommand("OP", ARQ_HOST_TIMEOUT_MS);
-        return OpmodeParser.decode(response.frame);
+    private static String modeName(LinkState state) {
+        return state.modeName() == null ? "an unknown mode" : state.modeName();
     }
 
     private void ensureListenWindow(boolean active) {
@@ -3443,7 +3263,7 @@ public final class AppController {
         stopCallingUi();
         HostSession session = hostSession;
         if (session == null || !session.isOpen()) {
-            pollOpmodeAfterCalling();
+            refreshModemState();
             return;
         }
         Thread worker = new Thread(() -> {
@@ -3463,65 +3283,39 @@ public final class AppController {
             if (aborted) {
                 restoreListenAfterArq();
             } else {
-                pollOpmodeAfterCallingOn(session);
+                refreshModemState();
             }
         }, "arq-call-cancel");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /** {@code $50} CONNECTED — inbound or outbound; one ARQ window-open path. */
-    private void onArqLinkConnected(String peerTitle) {
-        pendingArqLinkTimeout = false;
+    /** Inbound or outbound; one ARQ window-open path. */
+    private void onLinkUp(String peerTitle) {
         stopCallingUi();
         if (hasActiveArq()) {
-            debugLog.info("CONNECTED ignored — ARQ already active: " + peerTitle);
+            debugLog.info("Link up ignored — ARQ already active: " + peerTitle);
             return;
         }
         if (config.isOnlyOneArqWindow()) {
             closeLeftoverArqWindows();
         }
         openArqWindowForLink(peerTitle);
-        pollOpmodeAfterCalling();
+        refreshModemState();
     }
 
-    /**
-     * {@code $50 Timeout}. Linked ARQ: remember it; {@code DISCONNECTED:} follows.
-     * Calling (no ARQ window): call no-answer — same strip as the 60 s fallback;
-     * TNC already stopped, so do not Abort and do not expect {@code DISCONNECTED:}.
-     */
-    private void onArqLinkTimeout() {
-        if (hasActiveArq()) {
-            pendingArqLinkTimeout = true;
-            debugLog.info("Link Timeout");
-            return;
-        }
-        if (calling) {
-            showCallNoAnswer("Call Timeout ($50)");
-            return;
-        }
-        debugLog.info("Timeout ignored — no active ARQ, not calling");
-    }
-
-    /**
-     * {@code $50 DISCONNECTED: <call>}. Marks the ARQ window dead. If a {@code Timeout}
-     * frame preceded it, the notice says Timeout; otherwise a normal disconnect.
-     */
-    private void onArqLinkDisconnected(String peer) {
-        boolean timeout = pendingArqLinkTimeout;
-        pendingArqLinkTimeout = false;
+    /** Marks the ARQ window dead. {@code detail} is the modem's own account of why. */
+    private void onLinkDown(String detail) {
         if (calling) {
             stopCallingUi();
         }
         if (!hasActiveArq()) {
-            debugLog.info("DISCONNECTED ignored — no active ARQ: " + peer);
-            pollOpmodeAfterCalling();
+            debugLog.info("Link down ignored — no active ARQ: " + detail);
+            refreshModemState();
             return;
         }
         ConnectionWindow arq = activeArqWindow;
-        String notice = timeout
-                ? "ARQ ended — Timeout (" + peer + ")."
-                : "ARQ ended — DISCONNECTED: " + peer + ".";
+        String notice = "ARQ ended — " + detail + ".";
         markArqDead(arq);
         noticeArq(arq, notice);
         debugLog.info(notice);
@@ -3565,6 +3359,7 @@ public final class AppController {
      */
     private void showCallNoAnswer(String reason) {
         if (!calling) {
+            debugLog.info(reason + " ignored — not calling");
             return;
         }
         String call = callingCallsign;
@@ -3573,7 +3368,7 @@ public final class AppController {
             mainWindow.setCallNoAnswerDisplay(call);
         }
         debugLog.info(reason + " — " + call + " no answer");
-        pollOpmodeAfterCalling();
+        refreshModemState();
     }
 
     private void onCallingTimeout() {
@@ -3586,29 +3381,24 @@ public final class AppController {
         }
         stopCallingUi();
         showConnectError(message);
-        pollOpmodeAfterCalling();
+        refreshModemState();
     }
 
-    private void pollOpmodeAfterCalling() {
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
+    /** Asks the modem for its state after a call, for the Mode label. The answer comes as an event. */
+    private void refreshModemState() {
+        if (modem == null) {
             return;
         }
-        pollOpmodeAfterCallingOn(session);
-    }
-
-    private void pollOpmodeAfterCallingOn(HostSession session) {
         Thread worker = new Thread(() -> {
             try {
-                session.sendCommand("OP", ARQ_HOST_TIMEOUT_MS);
+                readLinkState();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                debugLog.info("Post-call OP interrupted");
+                debugLog.info("Post-call state check interrupted");
             } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("Post-call OP failed: " + msg);
+                debugLog.info("Post-call state check failed: " + e.getMessage());
             }
-        }, "arq-call-op");
+        }, "arq-call-state");
         worker.setDaemon(true);
         worker.start();
     }
@@ -3768,7 +3558,6 @@ public final class AppController {
         boolean tracked = window == activeArqWindow;
         if (tracked) {
             activeArqWindow = null;
-            syncIrsIdleOpWatch();
         }
         deadArqWindows.remove(window);
         if (tracked || window.restoresFecOnClose() || window.reopensListenOnClose()) {
@@ -3820,7 +3609,6 @@ public final class AppController {
     public void markArqDead(ConnectionWindow window) {
         if (window == activeArqWindow) {
             window.showDead();
-            pendingArqLinkTimeout = false;
             activeArqWindow = null;
             deadArqWindows.add(window);
             window.setSessionActive(false);
@@ -3834,7 +3622,6 @@ public final class AppController {
                 mainWindow.refreshModeLabel();
             }
             restoreListenAfterArq();
-            syncIrsIdleOpWatch();
         }
     }
 
@@ -3925,24 +3712,21 @@ public final class AppController {
     }
 
     /**
-     * Traffic ({@code $34}) starts the clock. The next Idle ({@code $33}) stops it.
+     * Traffic starts the clock. The next Idle stops it.
      * Samples before arm, and Idle before Traffic, are ignored.
      */
-    private void notePdBugUbit(int n, long stampNanos) {
-        if (n != 0x33 && n != 0x34) {
-            return;
-        }
+    private void notePdBugActivity(LinkState.Activity activity, long stampNanos) {
         boolean showTraffic = false;
         boolean finished = false;
         boolean dropped = false;
         long dwellMs = 0;
         synchronized (pdBugLock) {
             if (pdBugCheckBusy.get() && pdBugArmed) {
-                if (n == 0x34 && !pdBugSawTraffic) {
+                if (activity == LinkState.Activity.TRAFFIC && !pdBugSawTraffic) {
                     pdBugSawTraffic = true;
                     pdBugTrafficNanos = stampNanos;
                     showTraffic = !pdBugDropped;
-                } else if (n == 0x33 && pdBugSawTraffic) {
+                } else if (activity == LinkState.Activity.IDLE && pdBugSawTraffic) {
                     dwellMs = Math.round((stampNanos - pdBugTrafficNanos) / 1_000_000.0);
                     dropped = pdBugDropped;
                     pdBugDropped = false;

@@ -2,11 +2,12 @@ package com.pactorratt.alpha.ui;
 
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.app.BuildInfo;
+import com.pactorratt.alpha.app.CallsignLineParser;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.MacroFile;
-import com.pactorratt.alpha.hostmode.CallsignLineParser;
 import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.modem.LinkState;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
@@ -201,13 +202,11 @@ public final class ConnectionWindow extends JFrame {
     private volatile boolean sessionActive = true;
     /** Phase 1 offline default: hold commits in App TX buffer (IRS). */
     private boolean localIsIrs = true;
-    /** Last Pactor OPMODE {@code u} baud (100 or 200); null until a decoded reply. */
-    private Integer opmodeBaud;
-    /** True after a non-Standby OPMODE so later Standby can mark the link dead. */
-    private boolean opmodeWasLive;
+    /** The link's speed, or null until the modem says. */
+    private LinkState.Speed speed;
     /**
      * Set on HO press, before the Host ack. Locks every Controls button except Abort, Seize,
-     * and Save transcript, and holds chat in App TX, until OPMODE shows IRS (the {@code $1A}
+     * and Save transcript, and holds chat in App TX, until the modem shows IRS (the changeover
      * was consumed) then ISS again. Presses happen while ISS, so the next IRS counts.
      */
     private volatile boolean handoverLocked;
@@ -301,18 +300,15 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Apply optional OPMODE {@code x} (ISS/IRS) and optional Pactor {@code u} baud
-     * (100/200) for the ARQ status-bar speed slot.
-     * {@code x} uses the same S=Tx/ISS R=Rx/IRS table for every mode that includes *x*.
-     * IRS→ISS drains App TX to Host ({@link #flushIss}).
+     * Takes the role and speed from the modem's news. Any part it doesn't mention is left as it was.
+     * IRS→ISS drains App TX to the modem ({@link #flushIss}).
      */
-    public void applyOpmodeLink(Boolean transmit, Integer pactorBaud) {
-        if (pactorBaud != null && (pactorBaud == 100 || pactorBaud == 200)) {
-            this.opmodeBaud = pactorBaud;
+    public void applyLinkState(LinkState news) {
+        if (news.speed() != null) {
+            this.speed = news.speed();
         }
-        if (transmit != null && sessionActive && kind == Kind.ARQ) {
-            boolean wantIrs = !transmit;
-            if (wantIrs) {
+        if (news.role() != null && sessionActive && kind == Kind.ARQ) {
+            if (news.role() == LinkState.Role.IRS) {
                 if (handoverLocked && handoverSeenIssSinceLock) {
                     handoverSawIrs = true;
                 }
@@ -331,14 +327,6 @@ public final class ConnectionWindow extends JFrame {
             }
         }
         refreshStatus();
-    }
-
-    public void markOpmodeLive() {
-        this.opmodeWasLive = true;
-    }
-
-    public boolean hasSeenLiveOpmode() {
-        return opmodeWasLive;
     }
 
     public Kind kind() {
@@ -483,7 +471,6 @@ public final class ConnectionWindow extends JFrame {
             return;
         }
         StringBuilder pending = new StringBuilder();
-        int completedLines = 0;
         for (int i = 0; i < normalized.length(); i++) {
             char c = normalized.charAt(i);
             if (c == BACKSPACE) {
@@ -500,7 +487,6 @@ public final class ConnectionWindow extends JFrame {
             } else if (c == '\n') {
                 finishInboundLine();
                 pending.append(c);
-                completedLines++;
             } else {
                 inboundLine.append(c);
                 pending.append(c);
@@ -509,76 +495,13 @@ public final class ConnectionWindow extends JFrame {
         if (pending.length() > 0) {
             appendTranscript(pending.toString(), incomingColor());
         }
-        if (completedLines > 0) {
-            removeNewestConnectLines(completedLines);
-        }
     }
 
     /**
-     * FEC only, and only while Suppress connect frames is on. Checks the lines this
-     * chunk just finished, not lines already in the transcript. A line whose text ends
-     * with {@code <C>} is deleted, including its newline and any timestamp.
-     * The Connect list already heard the raw line in {@link #finishInboundLine}.
+     * Shows a line that isn't text from the other station, so it isn't searched for callsigns. EDT.
      */
-    private void removeNewestConnectLines(int completedLines) {
-        if (completedLines <= 0 || kind != Kind.LISTEN || !app.config().isSuppressConnectFrames()) {
-            return;
-        }
-        StyledDocument doc = transcript.getStyledDocument();
-        int len = doc.getLength();
-        if (len <= 0) {
-            return;
-        }
-        try {
-            String text = doc.getText(0, len);
-            int start = startOfNewestLines(text, completedLines);
-            boolean removed = false;
-            int seen = 0;
-            while (start < text.length() && seen < completedLines) {
-                int nl = text.indexOf('\n', start);
-                if (nl < 0) {
-                    break;
-                }
-                seen++;
-                if (endsWithConnectMark(text.substring(start, nl))) {
-                    doc.remove(start, nl + 1 - start);
-                    removed = true;
-                    text = doc.getText(0, doc.getLength());
-                } else {
-                    start = nl + 1;
-                }
-            }
-            if (removed) {
-                transcript.setCaretPosition(doc.getLength());
-            }
-        } catch (BadLocationException ignored) {
-        }
-    }
-
-    /** Index of the first line among the last {@code completedLines} finished lines. */
-    private static int startOfNewestLines(String text, int completedLines) {
-        int nl = text.length();
-        for (int n = 0; n < completedLines; n++) {
-            int prev = text.lastIndexOf('\n', nl - 1);
-            if (prev < 0) {
-                return 0;
-            }
-            if (n == completedLines - 1) {
-                int before = prev == 0 ? -1 : text.lastIndexOf('\n', prev - 1);
-                return before < 0 ? 0 : before + 1;
-            }
-            nl = prev;
-        }
-        return 0;
-    }
-
-    /** True when {@code line} ends with {@code <C>}, ignoring trailing spaces. */
-    private static boolean endsWithConnectMark(String line) {
-        int end = line.length();
-        while (end > 0 && line.charAt(end - 1) == ' ') {
-            end--;
-        }
-        return end >= 3 && line.startsWith("<C>", end - 3);
+    public void appendConnectFrame(String line) {
+        appendTranscript(line.replace("\r\n", "\n").replace('\r', '\n'), incomingColor());
     }
 
     private void finishInboundLine() {
@@ -2264,17 +2187,10 @@ public final class ConnectionWindow extends JFrame {
         return call.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
     }
 
-    /**
-     * Show OPMODE *w* on the link-status chip. No-op while this window is the demo cycle,
-     * frozen dead, or {@code n} is not {@code $30}–{@code $37}. EDT.
-     */
-    public void showLinkByte(int n) {
-        if (statusPreview || linkStatusFrozen) {
-            return;
-        }
-        TxChip.State state = TxChip.stateForByte(n);
-        if (state != null) {
-            txChip.setState(state);
+    /** Shows the link status chip. Nothing while this window is the demo cycle or dead. EDT. */
+    public void showActivity(LinkState.Activity activity) {
+        if (!statusPreview && !linkStatusFrozen) {
+            txChip.setState(TxChip.stateFor(activity));
         }
     }
 
@@ -2295,7 +2211,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Dead ARQ chip. Later {@link #showLinkByte} and {@link #showInactive} calls do nothing.
+     * Dead ARQ chip. Later {@link #showActivity} and {@link #showInactive} calls do nothing.
      * EDT.
      */
     public void showDead() {
@@ -2411,25 +2327,25 @@ public final class ConnectionWindow extends JFrame {
         applyControlLocks();
         refreshAppTxTitle();
         String role = localIsIrs ? "IRS" : "ISS";
-        String speed = opmodeBaud != null ? String.valueOf(opmodeBaud) : "--";
+        String shownSpeed = speed == null ? "--" : speed.label();
         String tnc = app.isTncConnected() ? "connected" : "offline";
         if (!statusPreview) {
             statusPrefix.setText(String.format(" %s | ", role));
         }
         if (kind == Kind.ARQ && directionArrow != null) {
-            statusBeforeCall.setText(String.format(" | speed %s | ", speed));
+            statusBeforeCall.setText(String.format(" | speed %s | ", shownSpeed));
             mycallLabel.setText(mycallText() + " ");
             peerLabel.setText(" " + peerText());
             statusSuffix.setText(String.format(" | TNC %s", tnc));
             if (!statusPreview) {
-                directionArrow.setStepMillis(DirectionArrow.stepMillisForBaud(opmodeBaud));
+                directionArrow.setStepMillis(DirectionArrow.stepMillis(speed));
                 directionArrow.setTowardLocal(localIsIrs);
                 directionArrow.setRunning(sessionActive && !linkStatusFrozen);
             }
         } else {
             statusSuffix.setText(String.format(
                     " | speed %s | call %s | TNC %s",
-                    speed, titleCall, tnc));
+                    shownSpeed, titleCall, tnc));
         }
     }
 
@@ -2829,17 +2745,16 @@ public final class ConnectionWindow extends JFrame {
             setFont(PLAIN);
         }
 
-        static State stateForByte(int n) {
-            return switch (n) {
-                case 0x30 -> State.STANDBY;
-                case 0x31 -> State.PHASING;
-                case 0x32 -> State.CHO;
-                case 0x33 -> State.IDLE;
-                case 0x34 -> State.TRAFFIC;
-                case 0x35 -> State.ERROR;
-                case 0x36 -> State.RQ;
-                case 0x37 -> State.SYNC;
-                default -> null;
+        static State stateFor(LinkState.Activity activity) {
+            return switch (activity) {
+                case STANDBY -> State.STANDBY;
+                case PHASING -> State.PHASING;
+                case CHANGEOVER -> State.CHO;
+                case IDLE -> State.IDLE;
+                case TRAFFIC -> State.TRAFFIC;
+                case ERROR -> State.ERROR;
+                case REQUEST -> State.RQ;
+                case SYNC -> State.SYNC;
             };
         }
 
@@ -3036,9 +2951,9 @@ public final class ConnectionWindow extends JFrame {
         private int stepMs = STEP_100_MS;
         private Timer timer;
 
-        /** 200 baud steps twice as fast. Unknown speed uses the 100-baud interval. */
-        static int stepMillisForBaud(Integer baud) {
-            return baud != null && baud == 200 ? STEP_200_MS : STEP_100_MS;
+        /** Twice the speed steps twice as fast. An unknown speed steps as at 100. */
+        static int stepMillis(LinkState.Speed speed) {
+            return speed == null ? STEP_100_MS : Math.clamp(25_000L / speed.bitsPerSecond(), 60, STEP_100_MS);
         }
 
         DirectionArrow() {

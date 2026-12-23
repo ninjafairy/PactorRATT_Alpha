@@ -22,6 +22,12 @@ public final class OpmodeParser {
         return p != null && p.length >= 2 && p[0] == 'O' && p[1] == 'P';
     }
 
+    /** The {@code Mode:} line for an {@code OP} reply, or null for any other frame. */
+    public static String describe(HostFrameCodec.Frame frame) {
+        Decoded reply = decode(frame);
+        return reply == null ? null : reply.statusLine();
+    }
+
     /**
      * True when {@code data} is exactly one complete Host block that {@link #isOpmodeFrame} accepts.
      * Used to hide/show whole serial writes (typical {@code sendCommand("OP")} TX).

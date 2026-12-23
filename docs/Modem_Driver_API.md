@@ -32,10 +32,12 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 | Type | What it is |
 |---|---|
-| `ModemDriver` | One connection to one modem: `notReady`, `open`, `isOpen`, `close` |
+| `ModemDriver` | One connection to one modem: `notReady`, `open`, `linkState`, `isOpen`, `close` |
+| `ModemListener` | What a connected modem reports: text, a connect frame heard, link up, link down, call failed, state changed, connection lost |
+| `LinkState` | Mode, ISS or IRS, activity and speed. Any part is null when it isn't known, or when an event has no news of it |
 | `OpenResult` | Connected (model, callsign read back), refused, failed or cancelled |
 | `ModemPrompts` | How a driver talks to the user while connecting. `ModemPromptDialogs` shows them |
-| `DriverContext` | What a driver is given: debug log, config folder, COM ports, and who hears the raw bytes |
+| `DriverContext` | What a driver is given: debug log, config folder, COM ports, who hears the raw bytes, and a way to add a note to the Debug Monitor |
 | `ModemDrivers` | The list of modems |
 
 **Opening.** The driver reaches the modem, checks it, then sets it up. A question to the user comes between the check and the setup, so "no" leaves the modem as it was. After a failed open the connection may stay up, so a monitor window can still show its traffic.
@@ -44,7 +46,11 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 **The `modem` setting.** Missing means `pk232`, since every older file is from a PK-232. A name this version doesn't know is asked about at startup, before anything connects: a guess would send one modem's commands to another. The PK-232 keeps its settings where they always were, so an older version still finds the right port.
 
-**Borrowed for now.** `AppController` still runs most PK-232 flows itself, on the session inside the driver. `Pk232ModemDriver.session()` and `setHostEvents()` exist only for that and go away with the last flow.
+**Events.** The program doesn't decode anything or poll for anything. The driver tells it what happened, whether the modem said so or had to be asked. In the PK-232 driver that is `Pk232Link`. It polls `OP` after each UBIT 10 push, and once a Pactor cycle while this end is IRS and idle, because the TNC doesn't announce a changeover then.
+
+**Connect frames** (`>CALL <C>`) come as their own event, not as text, so the program never has to know what one looks like. The TNC sends each in one piece: all 26 on record did. Other monitor text is split anywhere.
+
+**Borrowed for now.** `AppController` still sends most PK-232 commands itself, on the session inside the driver. `Pk232ModemDriver.session()` exists only for that and goes away with the last flow.
 
 ## Threading
 
@@ -52,7 +58,8 @@ The API grows as code moves, so it never has an action that no driver performs y
 - Interrupting the thread cancels an open.
 - One action at a time. The driver's own polls may run between the steps of one, and abort goes ahead of actions that are waiting.
 - A send returns when the modem has accepted the text, not when it is on the air.
-- Events will arrive one at a time, in order, on a driver thread. The program moves them to the event thread.
+- Events arrive one at a time, in order, on a driver thread. The program moves them to the event thread.
+- After `close`, no more events come.
 
 ## What comes next
 
@@ -60,13 +67,13 @@ The API grows as code moves, so it never has an action that no driver performs y
 |---|---|---|
 | 0 | Test rig and recorded baseline ([Test_Rig.md](Test_Rig.md)) | Done |
 | 1 | Connect, check, setup, close, the `modem` setting | Built, and matches the baseline on two real TNCs |
-| 2 | Decoding what the modem sends, polling, link state, connect frames | |
+| 2 | Decoding what the modem sends, polling, link state, connect frames | Built, and matches the baseline on two real TNCs |
 | 3 | The actions below, one at a time | |
 | 4 | Tool windows, settings, macros, `[INIT]`, tips and wording | |
 | 5 | `hostmode` itself, leaving the allowed list empty | |
 | 6 | A second modem, once its model is chosen and its manual is in the repo | |
 
-Actions still to come: Listen, call, cancel, send text, send then disconnect, send then change over, disconnect now, change over now, seize, FEC, abort, link state, mailbox, and XMIT Inhibit. Listen, FEC and its speeds, long path, seize, mailbox and XMIT Inhibit are optional. The program hides what a modem doesn't have.
+Actions still to come: Listen, call, cancel, send text, send then disconnect, send then change over, disconnect now, change over now, seize, FEC, abort, mailbox, and XMIT Inhibit. Listen, FEC and its speeds, long path, seize, mailbox and XMIT Inhibit are optional. The program hides what a modem doesn't have.
 
 Changes in behavior that come with later steps:
 
@@ -75,7 +82,11 @@ Changes in behavior that come with later steps:
 3. Control characters pasted into text are removed, so a pasted CTRL-D can't disconnect.
 4. COM port and PK-232 settings move into one **Settings → Modem…** window.
 
-One came with step 1: the firmware window that **Display Startup** shows now counts down on its OK button, like the in-testing notice already did.
+Already changed:
+
+- Step 1: the firmware window that **Display Startup** shows counts down on its OK button, like the in-testing notice already did.
+- Step 2: if the TNC's own disconnect message is missed, the link also ends on screen when the TNC is back in Listen. Before, it ended only when the TNC was in standby, and otherwise stayed "linked".
+- Step 2: the message when Listen can't be turned on says "Current mode" instead of "Current OPMODE".
 
 ## PK-232 control map
 

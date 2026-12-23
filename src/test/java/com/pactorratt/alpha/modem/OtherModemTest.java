@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.modem;
 
 import com.pactorratt.alpha.app.AppController;
+import com.pactorratt.alpha.app.AppMode;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.ConfigStore;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,27 @@ class OtherModemTest {
         await(() -> app.isTncConnected() && !app.isTncBusy());
         app.shutdown();
         assertEquals(List.of("made", "open", "close", "made", "open", "close for exit"), calls);
+    }
+
+    /** Whatever the modem, its news reaches the program, until it is let go. */
+    @Test
+    void newsFromTheModemSetsTheMode() throws Exception {
+        answers.countDown();
+        AppController app = controller();
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        ModemListener modem = FakeModemDriver.listener;
+        modem.stateChanged(new LinkState(LinkState.Mode.LISTEN, "Listening", null, null, null));
+        await(() -> app.mode() == AppMode.LISTEN);
+        modem.stateChanged(LinkState.of(LinkState.Activity.TRAFFIC));
+        modem.textReceived("no window is open for this");
+        modem.callFailed("not calling");
+        modem.stateChanged(new LinkState(LinkState.Mode.FEC, "Sending", null, null, null));
+        await(() -> app.mode() == AppMode.UNPROTO);
+        app.disconnectTnc();
+        modem.stateChanged(new LinkState(LinkState.Mode.STANDBY, "Standby", null, null, null));
+        Thread.sleep(200);
+        assertEquals(AppMode.UNPROTO, app.mode());
     }
 
     @Test

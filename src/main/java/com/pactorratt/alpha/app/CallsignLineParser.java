@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.app;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -9,13 +9,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Scan a completed Listen inbound line for Heard ({@code de CALL}), Mentioned (bare CALL),
- * and connect frames ({@code >… <C>}, or {@code ?>… <C>} when the CTL byte is still in the text).
+ * Finds callsigns in a line heard while listening: Heard ({@code de CALL}) and Mentioned (bare CALL).
  * Callsign: 1–2 letters, 1 digit, 1–3 letters, not glued to a letter or digit on either
  * side (space, {@code >}, other punctuation, or end of line are all OK). {@code de} is a
  * whole word (not the end of {@code aside}/{@code made}).
- * {@code <C>} marks a connect/calling beacon, not a complete copy. Those tokens never go
- * to Heard or Mentioned. Promote via {@link #promoteConnect}.
+ *
+ * <p>Also decides when calls heard in connect frames are worth listing ({@link #promoteConnect}). The
+ * modem's driver recognizes those frames, and they never go to Heard or Mentioned.
  */
 public final class CallsignLineParser {
 
@@ -27,14 +27,6 @@ public final class CallsignLineParser {
             "(?i)(?<!" + NOT_ALNUM + ")de (" + CALL_BODY + ")(?!" + NOT_ALNUM + ")");
     private static final Pattern BARE_CALL = Pattern.compile(
             "(?i)(?<!" + NOT_ALNUM + ")(" + CALL_BODY + ")(?!" + NOT_ALNUM + ")");
-    /**
-     * Entire line: optional {@code ?} then {@code >}, raw token, space, {@code <C>}.
-     * Hardware PTL delivers {@code >CALL <C>}; the {@code ?} is Host CTL {@code 0x3F} and is not
-     * in the payload. The debug monitor prints that CTL in front of the payload, so a capture
-     * looks like {@code ?>CALL <C>}. Token may be truncated.
-     */
-    private static final Pattern CONNECT_FRAME = Pattern.compile("^\\??>(.*) <C>$");
-
     public static final int CONNECT_STREAK = 3;
     public static final int CONNECT_WINDOW = 5;
 
@@ -44,25 +36,13 @@ public final class CallsignLineParser {
     public static final class Hits {
         public final List<String> heard;
         public final List<String> mentioned;
-        /**
-         * Raw text between the leading {@code >} and {@code  <C>}, uppercased, or {@code null}
-         * if this line is not a connect frame. Empty string if the wrappers were present
-         * with nothing in the middle.
-         */
-        public final String connectToken;
-
-        Hits(List<String> heard, List<String> mentioned, String connectToken) {
+        Hits(List<String> heard, List<String> mentioned) {
             this.heard = heard;
             this.mentioned = mentioned;
-            this.connectToken = connectToken;
         }
     }
 
     public static Hits parse(String line) {
-        String connect = connectToken(line);
-        if (connect != null) {
-            return new Hits(List.of(), List.of(), connect);
-        }
         List<String> heard = new ArrayList<>();
         Set<Integer> heardStarts = new LinkedHashSet<>();
         if (line != null && !line.isEmpty()) {
@@ -79,25 +59,9 @@ public final class CallsignLineParser {
                 }
                 mentioned.add(bare.group(1).toUpperCase(Locale.ROOT));
             }
-            return new Hits(heard, mentioned, null);
+            return new Hits(heard, mentioned);
         }
-        return new Hits(List.of(), List.of(), null);
-    }
-
-    /**
-     * Raw token inside a connect frame, or {@code null} if the line is not {@code >… <C>}
-     * (optional leading {@code ?}).
-     */
-    public static String connectToken(String line) {
-        if (line == null || line.isEmpty()) {
-            return null;
-        }
-        String trimmed = line.replace("\r", "").trim();
-        Matcher m = CONNECT_FRAME.matcher(trimmed);
-        if (!m.matches()) {
-            return null;
-        }
-        return m.group(1).trim().toUpperCase(Locale.ROOT);
+        return new Hits(List.of(), List.of());
     }
 
     public static boolean isCallsign(String token) {

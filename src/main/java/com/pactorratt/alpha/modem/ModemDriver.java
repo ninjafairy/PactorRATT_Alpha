@@ -2,6 +2,8 @@ package com.pactorratt.alpha.modem;
 
 import com.pactorratt.alpha.config.AppConfig;
 
+import java.io.IOException;
+
 /**
  * One connection to one modem. A new one is made for each connect and is not used again once closed.
  *
@@ -19,9 +21,18 @@ public interface ModemDriver {
      * <p>Unless the result is connected, the connection may still be open, so its raw traffic can be
      * examined. {@link #close} ends that.
      *
+     * @param listener told what the modem reports, from the end of setup until {@link #close}
      * @throws InterruptedException when the user cancelled. The connection is closed.
      */
-    OpenResult open(AppConfig settings, ModemPrompts prompts) throws InterruptedException;
+    OpenResult open(AppConfig settings, ModemPrompts prompts, ModemListener listener)
+            throws InterruptedException;
+
+    /**
+     * Asks the modem what it is doing now. The answer also goes to the listener.
+     *
+     * @return {@link LinkState#UNKNOWN} when it can't be made out
+     */
+    LinkState linkState() throws IOException, InterruptedException;
 
     /** True while the connection to the modem is up, set up or not. Never blocks. */
     boolean isOpen();
