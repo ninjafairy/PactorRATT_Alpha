@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,7 +14,7 @@ import java.util.Set;
  * <p>Mode and status groups are 7445 decoder inputs: at most one lamp in each group is selected.
  * Direct bits (SEND / STA / CON / MULT) are 7406-driven; bit 1 is treated as lit.
  */
-public final class DigitalLedState {
+final class DigitalLedState {
 
     public enum Lamp {
         PKT("PKT", Group.MODE, 0.7208f, 0.6315f),

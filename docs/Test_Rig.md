@@ -88,6 +88,7 @@ A renamed button counts as a difference, because the button press is part of the
 
 ## Limits
 
+- Results are in `target\teststation`, so `mvn clean` deletes them. Copy a run you want to keep. The baselines are in `src\test\resources` and are safe.
 - **The simulated TNCs prove nothing about real ones.** They follow the reply formats in our docs, but the link is made up. They are for checking the rig and catching mistakes early. The runner won't save a baseline from them.
 - Unplugging the USB cable during a link has to be tried by hand.
 - Each station folder is marked with `cable-test-station.txt`. The test jar won't start anywhere else.

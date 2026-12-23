@@ -1,11 +1,6 @@
 package com.pactorratt.alpha.modem.pk232;
 
 import com.pactorratt.alpha.config.AppConfig;
-import com.pactorratt.alpha.hostmode.CompatResult;
-import com.pactorratt.alpha.hostmode.HostCommandIni;
-import com.pactorratt.alpha.hostmode.HostSession;
-import com.pactorratt.alpha.hostmode.OpmodeParser;
-import com.pactorratt.alpha.hostmode.TncInitializer;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.LinkState;

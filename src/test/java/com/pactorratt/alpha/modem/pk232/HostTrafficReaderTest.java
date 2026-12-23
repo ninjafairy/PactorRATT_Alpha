@@ -1,6 +1,5 @@
 package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;

@@ -1,9 +1,5 @@
 package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.hostmode.HostEvent;
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.LinkMessageParser;
-import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.LinkState.Activity;
 import com.pactorratt.alpha.modem.LinkState.Mode;

@@ -1,7 +1,5 @@
 package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.LinkMessageParser;
 import com.pactorratt.alpha.modem.ToolHost;
 
 import javax.swing.JFrame;

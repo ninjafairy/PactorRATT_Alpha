@@ -1,7 +1,7 @@
 package com.pactorratt.alpha.testrig;
 
 import com.pactorratt.alpha.serial.PortSettings;
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
+import com.pactorratt.alpha.modem.pk232.HostFrameCodec;
 
 import java.io.IOException;
 import java.util.ArrayList;

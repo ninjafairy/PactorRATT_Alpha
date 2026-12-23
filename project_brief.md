@@ -254,7 +254,7 @@ Hardware dump:
 → Timeout\r\n then DISCONNECTED: KA4UPI\r\n
 ```
 
-- Parser: [`LinkMessageParser`](src/main/java/com/pactorratt/alpha/hostmode/LinkMessageParser.java) — `CONNECTED to `; `DISCONNECTED: <call>` (colon); exact `Timeout`.
+- Parser: [`LinkMessageParser`](src/main/java/com/pactorratt/alpha/modem/pk232/LinkMessageParser.java) — `CONNECTED to `; `DISCONNECTED: <call>` (colon); exact `Timeout`.
 - **Do not** open the ARQ window on Connect click / `PG` ACK. `PG` ACK `$00` means “TNC started calling,” not linked.
 - Connect / buddy double-click: main-window top strip **Calling \<call\>…** + **Cancel** next to Mode/TNC. Worker sends `PG`+call (no space; `!` from **LP:** or already typed). Another Connect while calling sends another `PG` (TNC switches). Connect stays enabled.
 - `$50` CONNECTED (in or out) → hide Calling, `openArqWindowForLink`, then `OP`. Default: deactivate Listen window (checkbox stays). **Close FEC on ARQ link**: dispose FEC and uncheck Listen, no `Pt`. **Only 1 ARQ window**: dispose leftover ARQ windows first; ignore CONNECTED while a QSO is still active.
@@ -277,7 +277,7 @@ INI (not JSON) at `{jarDir}/config/config.ini`. Created on app start if missing 
 | Bad Host ACK | **abort** TNC Connect; FAILED dialog shows command + `0x` status |
 | `#` comments / blank lines | OK |
 
-Code: [`HostCommandIni`](src/main/java/com/pactorratt/alpha/hostmode/HostCommandIni.java), [`TncInitializer.runUserInit`](src/main/java/com/pactorratt/alpha/hostmode/TncInitializer.java), [`InitWarningUi`](src/main/java/com/pactorratt/alpha/hostmode/InitWarningUi.java) (blocking warn on EDT via `invokeAndWait`). Hand-edit only; no Settings UI yet.
+Code: [`HostCommandIni`](src/main/java/com/pactorratt/alpha/modem/pk232/HostCommandIni.java), [`TncInitializer.runUserInit`](src/main/java/com/pactorratt/alpha/modem/pk232/TncInitializer.java), [`InitWarningUi`](src/main/java/com/pactorratt/alpha/modem/pk232/InitWarningUi.java) (blocking warn on EDT via `invokeAndWait`). Hand-edit only; no Settings UI yet.
 
 ### Phase 1 — Offline UI shell (done)
 
@@ -289,7 +289,7 @@ Code: [`HostCommandIni`](src/main/java/com/pactorratt/alpha/hostmode/HostCommand
 | `modem.pk232` | The PK-232 driver, with its tool windows |
 | `config` | Portable `config/settings.json` + `config/buddies.json` + `config/heard.json` + `config/mentioned.json` + `config/config.ini` |
 | `util` | Per-launch debug log under **`config/`** (when enabled in Program settings) |
-| `hostmode` | Framing, demux, session, compat, init, data send, **OPMODE `PN`/`Pt`/`PG`/`PD`**, **`$50` CONNECTED / DISCONNECTED / Timeout**, Heard/Mentioned/`<C>onnect` parse |
+| `modem.pk232` (was `hostmode`) | Framing, demux, session, compat, init, data send, **OPMODE `PN`/`Pt`/`PG`/`PD`**, **`$50` CONNECTED / DISCONNECTED / Timeout**, Heard/Mentioned/`<C>onnect` parse |
 | `serial` | jSerialComm + byte listeners |
 
 Working offline: Stations `JTree`, Listen/ARQ preview windows, buddies, menus, portable layout.
@@ -334,8 +334,8 @@ Working offline: Stations `JTree`, Listen/ARQ preview windows, buddies, menus, p
 
 #### Host data channel + §4.4 / §4.8 (done)
 
-- [`HostFrameCodec`](src/main/java/com/pactorratt/alpha/hostmode/HostFrameCodec.java): `encodeData` → CTL `0x2x`; `isDataAck`; `isDataStatusError`; `MAX_HOST_TO_TNC_PAYLOAD = 330`.
-- [`HostSession.sendData`](src/main/java/com/pactorratt/alpha/hostmode/HostSession.java): chunks &gt;330; wait data-ack per block; fail-fast on `$5F…W/Y`; timeout clears `statusQueue` before unlock.
+- [`HostFrameCodec`](src/main/java/com/pactorratt/alpha/modem/pk232/HostFrameCodec.java): `encodeData` → CTL `0x2x`; `isDataAck`; `isDataStatusError`; `MAX_HOST_TO_TNC_PAYLOAD = 330`.
+- [`HostSession.sendData`](src/main/java/com/pactorratt/alpha/modem/pk232/HostSession.java): chunks &gt;330; wait data-ack per block; fail-fast on `$5F…W/Y`; timeout clears `statusQueue` before unlock.
 - **`hostIoLock`:** serializes `sendCommand`, `sendData`, `probeOgg`, `readMemoryByte`, Debug F&F writes, **OPPOLL**, Listen `OP`/`PN`/`Pt`.
 - Text → Host bytes: `\n`→`\r`; `toHostDataBytes(text)` appends a trailing CR if missing.
 
@@ -383,7 +383,7 @@ Working offline: Stations `JTree`, Listen/ARQ preview windows, buddies, menus, p
 
 #### OPMODE parser + OPPOLL (done 2026-08-19/20)
 
-- [`OpmodeParser`](src/main/java/com/pactorratt/alpha/hostmode/OpmodeParser.java) — Ch.4 tags plus hardware **`PN` / `Pt` / `PG` / `PD`**. AMTOR `AM`/`AC`/`AL`/`FE` are **not** used as Pactor stand-ins.
+- [`OpmodeParser`](src/main/java/com/pactorratt/alpha/modem/pk232/OpmodeParser.java) — Ch.4 tags plus hardware **`PN` / `Pt` / `PG` / `PD`**. AMTOR `AM`/`AC`/`AL`/`FE` are **not** used as Pactor stand-ins.
 - Program Settings **OPPOLL** 0–10; `opPoll` in `settings.json`.
 - `AppController` scheduler: `OP` at OPPOLL Hz while ARQ linked; apply ISS/IRS + *w*; `Pt` / *w*=Standby after a live OPMODE is **fallback** only if `$50` was missed.
 
@@ -523,7 +523,7 @@ modem/
   ModemDrivers.java         the list of modems
   pk232/Pk232ModemDriver.java  connect, check, setup, close
   pk232/Pk232Link.java      decodes what the TNC sends, polls OP
-hostmode/                   inside the PK-232 driver
+  pk232/ also has:
   HostFrameCodec.java       SOH/CTL/ETB + DLE; encodeData; classifyCtl;
                             MAX_HOST_TO_TNC_PAYLOAD (330); isDataAck / isDataStatusError;
                             FrameParser (reset buffers on ETB)

@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 /**
  * Typed Host Mode events after CTL demux.

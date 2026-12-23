@@ -1,6 +1,5 @@
 package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.hostmode.HostCommandIni;
 import com.pactorratt.alpha.modem.ComPortOptions;
 import com.pactorratt.alpha.modem.CommandBox;
 import com.pactorratt.alpha.modem.DriverContext;

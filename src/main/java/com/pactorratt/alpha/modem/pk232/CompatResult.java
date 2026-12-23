@@ -1,11 +1,11 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 import java.util.Arrays;
 
 /**
  * Outcome of a TNC firmware / hardware compatibility check ({@code $0006..$0009}).
  */
-public final class CompatResult {
+final class CompatResult {
 
     public enum Disposition {
         SUPPORTED,

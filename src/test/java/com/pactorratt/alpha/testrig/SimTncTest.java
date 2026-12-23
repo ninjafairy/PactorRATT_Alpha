@@ -1,9 +1,9 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.hostmode.HostEvent;
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.HostSession;
-import com.pactorratt.alpha.hostmode.LinkMessageParser;
+import com.pactorratt.alpha.modem.pk232.HostEvent;
+import com.pactorratt.alpha.modem.pk232.HostFrameCodec;
+import com.pactorratt.alpha.modem.pk232.HostSession;
+import com.pactorratt.alpha.modem.pk232.LinkMessageParser;
 import com.pactorratt.alpha.util.DebugLog;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

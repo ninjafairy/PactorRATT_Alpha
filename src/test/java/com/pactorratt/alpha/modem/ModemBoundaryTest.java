@@ -3,7 +3,6 @@ package com.pactorratt.alpha.modem;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,79 +15,56 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
- * Modem-specific code stays in that modem's driver. This reads all other source and counts the lines
- * that name a driver's classes, contain its commands, or use its words, comments included.
- *
- * <p>{@code modem-boundary-allowed.txt} lists how many such lines each file still has from before
- * there were drivers. A number may only go down, and has to be lowered when it does. When the file is
- * empty, the move is finished.
+ * Modem-specific code stays in that modem's driver. This reads all other source and fails on any line that
+ * names a driver's classes, contains its commands, or uses its words, comments included.
  */
 class ModemBoundaryTest {
 
     private static final Path SOURCE = Path.of("src/main/java/com/pactorratt/alpha");
-    private static final Path ALLOWED = Path.of("src/test/resources/modem-boundary-allowed.txt");
-    private static final Path ACTUAL = Path.of("target/modem-boundary-actual.txt");
 
-    /** Where a driver's own code lives. {@code hostmode} is the PK-232's until it moves into its driver. */
-    private static final List<String> DRIVER_CODE = List.of("modem/pk232/", "hostmode/");
+    /** Where each driver's own code lives. A new driver adds its package. */
+    private static final List<String> DRIVER_CODE = List.of("modem/pk232/");
     /** The one place outside a driver that names it. */
     private static final String DRIVER_LIST = "modem/ModemDrivers.java";
 
+    /** Commands that can't be taken for anything else, wherever they are in a line. */
     private static final String PK232_COMMANDS =
-            "PG|PN|Pt|PD(?:\\d,\\d)?|TC|RC|AG|OP|TL[NY]?|ML|Mf|XO[NY]?|UB10.*|AE\\d*|MM|IO|HO[NY]|HP[NY]?|GG"
-                    + "|EA[NY]|PB[NY]|PH0|WO[NY]|AA";
+            "PG|PN|Pt|PD(?:\\d,\\d)?|TC|RC|AG|OP|TL[NY]?|ML|Mf|XO[NY]?|UB ?10|HO[NY]|HP[NY]|GG"
+                    + "|EA[NY]|PB[NY]|PH0|WO[NY]";
+    /** Ones that can, so only on their own. */
+    private static final String PK232_COMMANDS_ALONE = "AE\\d*|MM|IO|HP|AA";
 
     /** A new driver adds its own commands and words here. */
     private static final List<Pattern> MODEM_ONLY = List.of(
             // A driver's classes.
-            Pattern.compile("alpha\\.hostmode|alpha\\.modem\\.\\w+\\.|\\bHost(?:Session|FrameCodec|Event|CommandIni)\\b"),
-            // PK-232 commands, as a string or in a comment, and its control bytes and status codes.
-            Pattern.compile("\"(?:" + PK232_COMMANDS + ")\"|\\{@code (?:" + PK232_COMMANDS + ")\\}"),
+            Pattern.compile("alpha\\.modem\\.\\w+\\.|\\bHost(?:Session|FrameCodec|Event|CommandIni)\\b"),
+            // PK-232 commands, and its control bytes and status codes.
+            Pattern.compile("\\b(?:" + PK232_COMMANDS + ")\\b"),
+            Pattern.compile("\"(?:" + PK232_COMMANDS_ALONE + ")\"|\\{@code (?:" + PK232_COMMANDS_ALONE + ")\\}"),
             Pattern.compile("\\$[0-5][0-9A-F]\\b|\\$0009|CTRL-[CDZ]|\\(byte\\) 0x(?:04|1A)|= 0x(?:04|1A);|case 0x3"),
             // Words that only mean something on a PK-232.
-            Pattern.compile("(?i)pk-?232|pk-?900|\\baea\\b|opmode|ubit|tmail|xmitok|mnemonic|tclear|ptsend|ptconn|ptover"),
+            Pattern.compile("(?i)host ?mode|pk-?232|pk-?900|\\baea\\b|opmode|ubit|tmail|xmitok|mnemonic|tclear|ptsend|ptconn|ptover"),
             Pattern.compile("\\bHost\\b|\\bACHG\\b|\\bAA\\b|\\bch0\\b|\\bCTL\\b|<C>|\\[INIT\\]"));
 
     @Test
     void modemCodeIsOnlyInDrivers() throws IOException {
-        Map<String, List<String>> found = found();
-        Map<String, Integer> allowed = allowed();
-        StringBuilder actual = new StringBuilder();
-        found.forEach((file, lines) -> actual.append(lines.size()).append(' ').append(file).append('\n'));
-        Files.createDirectories(ACTUAL.getParent());
-        Files.writeString(ACTUAL, actual, StandardCharsets.UTF_8);
-
         List<String> problems = new ArrayList<>();
-        found.forEach((file, lines) -> {
-            int limit = allowed.getOrDefault(file, 0);
-            if (lines.size() > limit) {
-                problems.add(file + " has " + lines.size() + " modem-specific lines, up from " + limit
-                        + ". Move the new one into the driver:\n  " + String.join("\n  ", lines));
-            }
-        });
-        allowed.forEach((file, limit) -> {
-            int now = found.getOrDefault(file, List.of()).size();
-            if (now < limit) {
-                problems.add(file + " is down from " + limit + " to " + now + ". Lower it in " + ALLOWED
-                        + " (the new list is in " + ACTUAL + ").");
-            }
-        });
-        if (!problems.isEmpty()) {
-            fail(String.join("\n", problems));
-        }
+        found().forEach((file, lines) -> problems.add(file + ":\n  " + String.join("\n  ", lines)));
+        assertTrue(problems.isEmpty(),
+                () -> "Modem-specific lines outside a driver. Move them into it:\n" + String.join("\n", problems));
     }
 
     @Test
     void theCheckSeesEachKindOfLeak() {
         for (String leak : List.of(
-                "import com.pactorratt.alpha.hostmode.OpmodeParser;",
                 "import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;",
                 "session.sendCommand(\"TC\", 2000);",
                 "return \"PD1,1\";",
                 "/** Sends {@code AG}. */",
+                "abort.setToolTipText(\"Stop the outbound ARQ call (TC, then RC)\");",
+                "session.sendCommand(\"MM\", 250);",
                 "private static final byte END = 0x04;",
                 "case 0x33 -> State.IDLE;",
                 "\"TClear (TC) then ch0 CTRL-Z $1A\"",
@@ -100,6 +76,7 @@ class ModemBoundaryTest {
                 "modem.close(programExit);",
                 "tncLabel.setText(\"TNC: connected\");",
                 "static final String HOST = \"127.0.0.1\";",
+                "DateTimeFormatter.ofPattern(\"MM-dd-yy\")",
                 "new Color(0x33, 0x1A, 0x04)")) {
             assertFalse(isModemOnly(fine), fine);
         }
@@ -126,16 +103,5 @@ class ModemBoundaryTest {
             }
         }
         return found;
-    }
-
-    private static Map<String, Integer> allowed() throws IOException {
-        Map<String, Integer> allowed = new TreeMap<>();
-        for (String line : Files.readAllLines(ALLOWED)) {
-            if (!line.isBlank() && !line.startsWith("#")) {
-                String[] part = line.split(" ", 2);
-                allowed.put(part[1], Integer.parseInt(part[0]));
-            }
-        }
-        return allowed;
     }
 }

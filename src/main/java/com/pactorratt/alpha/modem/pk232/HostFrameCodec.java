@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;

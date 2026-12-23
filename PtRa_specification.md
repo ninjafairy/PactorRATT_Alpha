@@ -150,10 +150,9 @@ Compat and unknown-fingerprint dialogs instruct the user to email: **KJ7RBS@gmai
 app        — lifecycle, mode coordinator, window wiring
 ui         — Swing windows/dialogs/status (EDT only)
 modem      — what the program asks of any modem, and the list of modems
-modem.pk232 — the PK-232 driver
-hostmode   — the PK-232 driver's insides: Host framing, commands, events, init, compat, outbound drain
+modem.pk232 — the PK-232 driver: Host framing, commands, events, init, compat, config.ini, tool windows
 serial     — jSerialComm wrapper (used only by drivers)
-config     — `{jarDir}/config/` settings, buddies, heard/mentioned, config.ini
+config     — `{jarDir}/config/` settings, buddies, heard/mentioned, macros
 util       — per-launch debug log under `{jarDir}/config/` (when enabled)
 ```
 

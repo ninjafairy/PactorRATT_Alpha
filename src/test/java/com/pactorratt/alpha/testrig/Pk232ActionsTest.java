@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
+import com.pactorratt.alpha.modem.pk232.HostFrameCodec;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.ModemDriver.AbortProgress;

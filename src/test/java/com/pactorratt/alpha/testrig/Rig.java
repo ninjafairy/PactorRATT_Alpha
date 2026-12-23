@@ -5,7 +5,7 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.config.MacroFile;
-import com.pactorratt.alpha.hostmode.HostCommandIni;
+import com.pactorratt.alpha.modem.pk232.HostCommandIni;
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.OptionValues;

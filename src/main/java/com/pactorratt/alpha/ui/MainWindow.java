@@ -379,7 +379,7 @@ public final class MainWindow extends JFrame {
         callingDialogLongpath.setVisible(false);
 
         JButton abort = new JButton("Abort");
-        abort.setToolTipText("Stop the outbound ARQ call (TC, then RC)");
+        abort.setToolTipText(app.tip("Stop calling", ModemAction.CANCEL_CALL, ""));
         abort.addActionListener(e -> app.cancelOutboundCall());
 
         JPanel text = new JPanel(new GridLayout(0, 1, 0, 6));

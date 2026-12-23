@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 import com.pactorratt.alpha.config.AppConfig;
 
@@ -9,7 +9,7 @@ import java.util.Map;
 /**
  * Applies firmware fingerprint policy from {@code docs/Compat_Memory_Map.md} and PtRa §11.
  */
-public final class CompatChecker {
+final class CompatChecker {
 
     private static final byte[][] HARD_REFUSE = {
             { (byte) 0x86, (byte) 0x09, (byte) 0x15, (byte) 0xC3 },

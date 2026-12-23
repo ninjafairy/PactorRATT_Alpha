@@ -1,11 +1,11 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 /**
  * Presents decoded TNC firmware date and hardware bits after reading {@code $0006..$0009}.
  * Implementations must marshal UI onto the EDT; must not block the caller.
  */
 @FunctionalInterface
-public interface CompatInfoUi {
+interface CompatInfoUi {
 
     /**
      * Show compatibility fingerprint decode (non-blocking). Called from worker

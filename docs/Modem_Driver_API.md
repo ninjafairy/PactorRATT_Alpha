@@ -15,7 +15,7 @@ Everything that is true of only one modem lives in that modem's driver package:
 
 The program never asks which modem is selected. If a new modem needs a change anywhere outside its package, the API is wrong and gets fixed there.
 
-`ModemBoundaryTest` enforces this on every build. It counts lines outside the drivers that name a driver's classes, contain its commands, or use its words. `src/test/resources/modem-boundary-allowed.txt` lists what is left from before there were drivers. Those numbers can only go down. The list is empty now, apart from `hostmode` itself, which the check still counts as driver code until it moves.
+`ModemBoundaryTest` enforces this on every build. It fails on any line outside a driver that names a driver's classes, contains its commands, or uses its words, comments included. There are no exceptions.
 
 A word list can't catch everything, so there is a second guard: `FakeModem`, an invented modem that is nothing like a PK-232. Tests run the real controller and windows with it. One version can do most things. The other can only call and answer, so everything else must be hidden.
 
@@ -24,7 +24,7 @@ A word list can't catch everything, so there is a second guard: `FakeModem`, an 
 1. Put its protocol manual in the repo. Don't guess at a protocol.
 2. In a new package, `com.pactorratt.alpha.modem.<name>`, write a `ModemType` that describes it and a `ModemDriver` that runs one connection, with everything they need. `Pk232Modem` is the example.
 3. Add the type to `ModemDrivers.builtIn`. Its ID goes into users' settings files, so never change it.
-4. Add its commands and words to `ModemBoundaryTest`.
+4. In `ModemBoundaryTest`, add its package to `DRIVER_CODE`, and its commands and words to the patterns.
 
 ## What is there now
 
@@ -106,12 +106,14 @@ An action returns what it did in the modem's own words. The program writes the r
 | Step | What moves into the driver | State |
 |---|---|---|
 | 0 | Test rig and recorded baseline ([Test_Rig.md](Test_Rig.md)) | Done |
-| 1 | Connect, check, setup, close, the `modem` setting | Built, and matches the baseline on two real TNCs |
-| 2 | Decoding what the modem sends, polling, link state, connect frames | Built, and matches the baseline on two real TNCs |
-| 3 | Every action | Done. Two-station run matches the baseline |
-| 4 | Tool windows, settings, macros, `[INIT]`, tips and wording | Done. Two-station run matches the baseline |
-| 5 | `hostmode` itself, so the check has no exception left. Then both manuals | |
+| 1 | Connect, check, setup, close, the `modem` setting | Done |
+| 2 | Decoding what the modem sends, polling, link state, connect frames | Done |
+| 3 | Every action | Done |
+| 4 | Tool windows, settings, macros, `[INIT]`, tips and wording | Done |
+| 5 | `hostmode` itself, so the check has no exception left. Then both manuals | Done |
 | 6 | A second modem, once its model is chosen and its manual is in the repo | |
+
+Every step matched the baseline on two real TNCs, all 43 scenarios, before the next began.
 
 What has changed for the user so far:
 

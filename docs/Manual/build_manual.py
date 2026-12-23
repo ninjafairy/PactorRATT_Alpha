@@ -661,7 +661,7 @@ class ManualDoc(BaseDocTemplate):
 def set_meta(c):
     c.setTitle("PactorRATT Operator Manual")
     c.setAuthor("PactorRATT")
-    c.setSubject("Operator manual for PactorRATT_Alpha 0.0.116, December 2026")
+    c.setSubject("Operator manual for PactorRATT_Alpha 0.0.121, December 2026")
     c.setCreator("PactorRATT operator manual")
     c.setKeywords("PactorRATT, PK-232, Pactor, Host Mode")
     try:
@@ -692,7 +692,7 @@ def draw_cover(c, doc, meta):
     c.drawString(220, 648, "PK-232 Host Mode Pactor chat")
     c.setFillColor(HexColor("#E7B56A"))
     c.setFont(F["sans_b"], 12)
-    c.drawString(220, 616, "Version  " + meta.get("version", "0.0.116"))
+    c.drawString(220, 616, "Version  " + meta.get("version", "0.0.121"))
     c.setFillColor(white)
     c.setFont(F["sans"], 11)
     c.drawString(220, 598, meta.get("date", "December 2026"))
@@ -715,7 +715,7 @@ def draw_cover(c, doc, meta):
 
     rows_src = [
         ("Document", "Operator Manual"),
-        ("Software version", meta.get("version_note", "0.0.116")),
+        ("Software version", meta.get("version_note", "0.0.121")),
         ("Date", meta.get("date", "December 2026")),
         ("Audience", meta.get("audience", "Licensed amateur operator")),
         ("License", meta.get("license", "AGPL-3.0")),
@@ -1271,7 +1271,7 @@ def check_text(path: Path) -> None:
         "Dont break my stuff",
         "Risk it for the Biscuit",
         "Disc. when finished",
-        "0.0.116",
+        "0.0.121",
         "Longpath?",
         "MYCall:",
         "Contents",

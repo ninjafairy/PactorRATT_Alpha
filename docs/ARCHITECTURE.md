@@ -27,13 +27,13 @@ Other Pactor modems used to be on this list. They are now allowed, each behind a
 flowchart TB
   subgraph stationA [Station A]
     UI_A[PactorRATT_Alpha Swing UI]
-    HM_A[hostmode + serial]
+    HM_A[modem.pk232 + serial]
     TNC_A[PK-232 Host Mode]
     UI_A --> HM_A --> TNC_A
   end
   subgraph stationB [Station B]
     TNC_B[PK-232 Host Mode]
-    HM_B[hostmode + serial]
+    HM_B[modem.pk232 + serial]
     UI_B[PactorRATT_Alpha Swing UI]
     TNC_B --> HM_B --> UI_B
   end
@@ -53,8 +53,7 @@ One JVM process. Layered packages (no Spring):
 | `app` | Lifecycle, mode coordinator, window orchestration |
 | `ui` | Main / Listen / ARQ windows, dialogs, status bar (EDT only) |
 | `modem` | What the program asks of any modem, and the list of modems. See [`Modem_Driver_API.md`](Modem_Driver_API.md) |
-| `modem.pk232` | The PK-232 driver: every command, decoding and polling, its options and wording, and its tool windows (Status Monitor, UBIT 10, PD bug check, Display) |
-| `hostmode` | The PK-232 driver's insides: frame codec, command send, event demux, init/compat, `config.ini`. Moves into `modem.pk232` next |
+| `modem.pk232` | Everything PK-232: Host Mode framing and sessions, connect, check and setup, every command, decoding and polling, `config.ini`, its options and wording, and its tool windows (Status Monitor, UBIT 10, PD bug check, Display) |
 | `serial` | jSerialComm port open/read/write (used only by drivers) |
 | `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, macros. Each modem's options come from its `ModemType` |
 | `radio` | Dial frequency parsing, display, and ham bands. No I/O and no link to the TNC |
@@ -64,7 +63,7 @@ One JVM process. Layered packages (no Spring):
 **Threading**
 
 - Serial reader thread: bytes → Host frame parser → events.
-- `hostmode` may use a small worker for command round-trips / timeouts.
+- A driver has threads of its own for polling and waiting. The program calls it off the UI thread.
 - UI updates only via `SwingUtilities.invokeLater`.
 - Never call Swing from the serial thread.
 
@@ -184,13 +183,13 @@ Reference: [`docs/PK232_HostMode_Reference.md`](docs/PK232_HostMode_Reference.md
 - Demux by CTL: data `0x3x`, monitor `0x3F`, echo `0x2F`, link status `0x4x`, link msg `0x5x`, status/error `0x5F`, command rsp `0x4F`.
 - **Mnemonics are case-sensitive** (see HostCommands header).
 
-### Suggested `hostmode` types (sketch)
+### Main types in `modem.pk232`
 
-- `HostFrameCodec` â€” encode/decode blocks
-- `HostSession` â€” port lifecycle, reader loop, send command/data with timeouts
-- `PactorController` â€” mode changes, connect/listen/unproto, control actions
-- `CompatChecker` â€” read `$0006..$0009`, apply fingerprint policy
-- `HostEvent` â€” typed events to `app`/`ui`
+- `Pk232Modem`: what the program knows about it without a connection
+- `Pk232ModemDriver`: one connection, and every action
+- `Pk232Link`: follows what the TNC reports, and polls it
+- `HostSession`, `HostFrameCodec`: port lifecycle, reader loop, blocks, command and data round trips
+- `TncInitializer`, `CompatChecker`: reach the TNC, check `$0006..$0009`, set it up
 
 ---
 

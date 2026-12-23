@@ -1,2 +1,0 @@
-# Modem-specific lines still outside a driver, by file. ModemBoundaryTest counts them.
-# A number may only go down. The work is finished when this file is empty.

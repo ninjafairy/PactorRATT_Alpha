@@ -1,14 +1,10 @@
 package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.hostmode.HostSession;
-import com.pactorratt.alpha.hostmode.TncInitializer;
 import com.pactorratt.alpha.modem.ToolHost;
 import com.pactorratt.alpha.modem.TrafficLine;
 import com.pactorratt.alpha.ui.UiColors;
 import java.io.IOException;
 import java.util.function.Consumer;
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.LinkMessageParser;
 
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;

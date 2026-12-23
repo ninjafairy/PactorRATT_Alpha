@@ -3,8 +3,6 @@ package com.pactorratt.alpha.modem.pk232;
 import com.pactorratt.alpha.modem.ToolHost;
 import com.pactorratt.alpha.modem.TrafficLine;
 import com.pactorratt.alpha.ui.UiColors;
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.OpmodeParser;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;

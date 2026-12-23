@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 /**
  * Host {@code OP} (OPMODE) detect + decode per {@code docs/OPmodeResponse.md}.

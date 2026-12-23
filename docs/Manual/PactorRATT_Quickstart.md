@@ -49,11 +49,11 @@ The first window is **PactorRATT_Alpha — Warning**. Read it. The close box doe
 
 ## COM port and your callsign
 
-A missing settings file does not ask questions. It starts blank: no callsign, no COM port, 9600 8N1, and flow control NONE. Autoconnect is on, so the program tries **TNC → Connect** as soon as the main window opens. With no port saved, it stops and tells you to select a COM port under **Settings → COM Port** before connecting.
+A missing settings file does not ask questions. It starts blank: no callsign, no COM port, 9600 8N1, and flow control NONE. Autoconnect is on, so the program tries **TNC → Connect** as soon as the main window opens. With no port saved, it stops and tells you to select a COM port under **Settings → Modem** before connecting.
 
 The main window title is **PactorRATT_Alpha** and the version. A packaged jar shows **{{version}}**. If this run did not come from a jar, the same place shows **dev**.
 
-1. Open **Settings → COM Port…** The dialog is **Settings — COM Port**. It already shows 9600 baud, 8 data bits, parity NONE, 1 stop bit, and flow control NONE. Choose the port. If the list is empty, type the port name. Click **Save**.
+1. Open **Settings → Modem…** The dialog is **Settings — Modem**. It already shows the PK-232, 9600 baud, 8 data bits, 1 stop bit, parity NONE, and flow control NONE. Choose the **COM port**. If the list is empty, type the port name. Click **Save**.
 2. Open **Settings → Program…** The dialog is **Settings — Program**. In **Local callsign**, type your callsign. Click **Save**.
 
 **Save** stores the callsign next to the program. The TNC receives it on the next **TNC → Connect** (the program sends it with the rest of the connect), not at the moment you click **Save**.
@@ -105,7 +105,7 @@ If the canned CQ text and the footer are both empty, **CQ** sends nothing.
 
 # People you call
 
-**Stations** has four groups: **Buddies**, **Heard**, **Mentioned**, and **<C>onnect**. Double-click a callsign to fill **Callsign:** and start **Begin ARQ**. That places an on-air call. Do it only when you mean to call.
+**Stations** has four groups: **Buddies**, **Heard**, **Mentioned**, and **Connect**. Double-click a callsign to fill **Callsign:** and start **Begin ARQ**. That places an on-air call. Do it only when you mean to call.
 
 ## Buddies
 
@@ -120,17 +120,17 @@ Right-click a buddy:
 
 Right-click the **Buddies** heading and choose **Add buddy** to add one that is not already in the list.
 
-## Heard, Mentioned, and <C>onnect
+## Heard, Mentioned, and Connect
 
 These lists fill while **PtR FEC** is monitoring.
 
 - **Heard** is the station that sent the line: the word `de`, then the callsign.
 - **Mentioned** is another callsign on that same line.
-- **<C>onnect** is a connect beacon, a line of the form `>CALL <C>`. A call is added after the beacon repeats.
+- **Connect** is a station being called: a connect beacon, a line of the form `>CALL <C>`. A call is added after the beacon repeats.
 
-**Heard** and **Mentioned** are saved and come back next time. **<C>onnect** is this session only.
+**Heard** and **Mentioned** are saved and come back next time. **Connect** is this session only.
 
-Right-click a call under **Heard** or **Mentioned** for **Move to buddies** or **Clear**. Under **<C>onnect** the choices are **Add buddy** and **Clear**. Right-click the group name and choose **Clear** to empty that list.
+Right-click a call under **Heard** or **Mentioned** for **Move to buddies** or **Clear**. Under **Connect** the choices are **Add buddy** and **Clear**. Right-click the group name and choose **Clear** to empty that list.
 
 # An ARQ contact
 
@@ -158,6 +158,8 @@ A station that connects to you opens the ARQ window immediately. There is no con
 ## IRS and ISS
 
 The status line shows **IRS** or **ISS**.
+
+On a new link it shows **checking** for a moment, until the TNC says which.
 
 - **IRS** means you are receiving. Text you commit waits in **App TX buffer (IRS hold)** until you are **ISS**. The buttons in the **Changeover** and **Disconnect** boxes are off.
 - **ISS** means you are sending. Enter or **Send** puts the committed text on the air.

@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.PortSettings;
@@ -17,7 +17,7 @@ import java.util.function.Supplier;
  * Does not show disposition dialogs; {@link com.pactorratt.alpha.app.AppController} presents
  * compat fingerprint info, startup text, and warn/refuse dialogs on the EDT.
  */
-public final class TncInitializer {
+final class TncInitializer {
 
     private static final long PROBE_TIMEOUT_MS = 250;
     private static final long COMMAND_TIMEOUT_MS = 250;

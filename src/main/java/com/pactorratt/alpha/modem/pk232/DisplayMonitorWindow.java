@@ -1,12 +1,8 @@
 package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.HostSession;
-import com.pactorratt.alpha.hostmode.LinkMessageParser;
 import com.pactorratt.alpha.modem.ToolHost;
 import com.pactorratt.alpha.ui.UiColors;
-import com.pactorratt.alpha.hostmode.DigitalLedState;
-import com.pactorratt.alpha.hostmode.DigitalLedState.Lamp;
+import com.pactorratt.alpha.modem.pk232.DigitalLedState.Lamp;
 
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;

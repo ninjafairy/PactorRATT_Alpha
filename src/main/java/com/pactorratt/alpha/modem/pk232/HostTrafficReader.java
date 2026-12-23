@@ -1,7 +1,5 @@
 package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.modem.TrafficReader;
 
 import java.io.ByteArrayOutputStream;

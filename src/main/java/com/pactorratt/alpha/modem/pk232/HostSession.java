@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.hostmode;
+package com.pactorratt.alpha.modem.pk232;
 
 import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.PortSettings;

@@ -1,7 +1,7 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.OpmodeParser;
+import com.pactorratt.alpha.modem.pk232.HostFrameCodec;
+import com.pactorratt.alpha.modem.pk232.OpmodeParser;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
