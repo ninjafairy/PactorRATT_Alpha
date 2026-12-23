@@ -4,6 +4,9 @@
 #   .\testStations.ps1 -Show <capture file>             print a capture as readable steps
 #   .\testStations.ps1 -Sim                              try the rig with simulated TNCs
 #   .\testStations.ps1 -Port1 COM5 -Port2 COM6 -Cable    two real PK-232s joined by an audio cable
+#   .\testStations.ps1 -Sim -Modem ptc2                  the same with PTC-IIs. -Modem2 is for station B
+#
+#   .\testStations.ps1 -CheckPtc2 COM13 -NoRadio         one real PTC-II by itself. Without -NoRadio nothing is transmitted
 #
 # -Cable says that no radio is connected to either TNC. The test jar stays in target\teststation. It never
 # goes in Builds, because Run.txt starts the newest jar there.
@@ -16,9 +19,15 @@ param(
     [string]$Port1,
     [string]$Port2,
     [switch]$Cable,
+    [string]$CheckPtc2,
+    [switch]$NoRadio,
     [string]$Call1,
     [string]$Call2,
-    [int]$Baud = 9600,
+    [ValidateSet("pk232", "ptc2")]
+    [string]$Modem,
+    [ValidateSet("pk232", "ptc2")]
+    [string]$Modem2,
+    [int]$Baud,
     [string[]]$Only,
     [string]$Compare,
     [string]$SaveBaseline,
@@ -49,6 +58,9 @@ if (-not $NoBuild -or -not (Test-Path $testJar)) {
                 [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $class.FullName, "$package/$($class.Name)")
             }
         }
+        # What the simulated PTC-II says at its prompt.
+        $recording = "ptc2-first-contact/settings-from-terminal.log"
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $PSScriptRoot "target\test-classes\$recording"), $recording)
         foreach ($edit in @(
                 @("META-INF/MANIFEST.MF", "(?m)^Main-Class: .*?(\r?)$", 'Main-Class: com.pactorratt.alpha.testrig.StationMain$1'),
                 @("build-info.properties", "(?m)^experimentalId=.*?(\r?)$", 'experimentalId=multimodem-test$1'))) {
@@ -69,6 +81,14 @@ if (-not $NoBuild -or -not (Test-Path $testJar)) {
     }
 }
 
+if ($CheckPtc2) {
+    $out = Join-Path $station ("ptc2-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+    $check = @($CheckPtc2.ToUpper(), $out)
+    if ($NoRadio) { $check += "--no-radio" }
+    & java --enable-native-access=ALL-UNNAMED -cp $testJar com.pactorratt.alpha.testrig.Ptc2Check @check
+    exit $LASTEXITCODE
+}
+
 $options = @()
 if ($List) { $options += "--list" }
 if ($Show) { $options += "--show", $Show }
@@ -78,13 +98,16 @@ if ($SimPatched) { $options += "--sim-patched" }
 if ($Cable) { $options += "--cable" }
 if ($Port1) { $options += "--port1", $Port1.ToUpper() }
 if ($Port2) { $options += "--port2", $Port2.ToUpper() }
+if ($Modem) { $options += "--modem", $Modem }
+if ($Modem2) { $options += "--modem2", $Modem2 }
+if ($Baud) { $options += "--baud", $Baud }
 if ($Call1) { $options += "--call1", $Call1.ToUpper() }
 if ($Call2) { $options += "--call2", $Call2.ToUpper() }
 if ($Only) { $options += "--only", ($Only -join ",") }
 if ($Compare) { $options += "--compare", $Compare }
 if ($SaveBaseline) { $options += "--save-baseline", $SaveBaseline }
 if (-not $List -and -not $Show) {
-    $options += "--baud", $Baud, "--out", (Join-Path $station ("run-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-$PID"))
+    $options += "--out", (Join-Path $station ("run-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-$PID"))
 }
 & java --enable-native-access=ALL-UNNAMED -cp $testJar com.pactorratt.alpha.testrig.RunnerMain @options
 exit $LASTEXITCODE

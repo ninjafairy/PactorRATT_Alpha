@@ -1,0 +1,870 @@
+package com.pactorratt.alpha.testrig;
+
+import com.pactorratt.alpha.serial.PortSettings;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * A simulated PTC-II, to try its driver without a modem. It proves nothing about a real one.
+ *
+ * <p>Known from the real one, and copied: its answers at the prompt (byte for byte, from the recording), its
+ * replies in Hostmode, the status during FEC, that {@code #} commands never fail, that both numbers of
+ * {@code #U 1*2} in one command are ignored, the message about the last station after FEC, that a call that
+ * isn't answered yet shows as standby with the sending bit, what is said when a link starts and ends, that the
+ * end is said a moment before it stops sending, and that a call heard by others is never mentioned in Hostmode.
+ *
+ * <p>It has its own framing and CRC, so a mistake in the driver's can't cancel out here. It uses the same
+ * messages on the air as {@link SimTnc}, so the two can be linked too.
+ */
+final class SimPtc2 extends TestLink {
+
+    /** What can go wrong with one packet. */
+    enum Fault {
+        /** The modem never gets the packet. */
+        LOST,
+        /** It does, but its answer is lost. */
+        ANSWER_LOST,
+        ANSWER_DAMAGED,
+        /** The packet arrives damaged, so the modem wants it again. */
+        ASKED_AGAIN
+    }
+
+    private static final int TICK_MS = 50;
+    private static final int SEND_EVERY_MS = 200;
+    private static final int CALL_TIMEOUT_MS = 6_000;
+    /** The real one says that a call is over 2.2 s before it stops. */
+    private static final int CALL_ENDING_MS = 2_200;
+    /** The same after a link. */
+    private static final int LINK_ENDING_MS = 1_200;
+    private static final int LINK_TIMEOUT_MS = 4_000;
+    private static final int CHARS_PER_SEND = 60;
+    private static final int PACTOR = 31;
+
+    private static final String RECORDING = "/ptc2-first-contact/settings-from-terminal.log";
+    private static final String PROMPT = "\u0004 \rcmd: \u0001";
+    /** Of a real PTC-IIe in terminal mode 0. */
+    private static final String SIMPLE_PROMPT = "\rcmd: ";
+    private static final String SIGN_ON = "\rPTC-II System  SIMULATED, not a real modem\r";
+
+    // The status byte.
+    private static final int STANDBY = 0;
+    private static final int ARQ = 2;
+    private static final int FEC = 4;
+    private static final int LISTEN = 6;
+    private static final int TRAFFIC = 2;
+    private static final int IDLE = 3;
+    private static final int OVER = 4;
+    private static final int NOTHING = 7;
+
+    static final String CONNECT_TEXT = "THE MODEM'S OWN CONNECT TEXT\r";
+
+    /** Markers in the transmit buffer. */
+    private static final String CHANGEOVER = "%Q";
+    private static final String DISCONNECT = "D";
+
+    private final SimAir air;
+    private final LinkedBlockingQueue<byte[]> toHost = new LinkedBlockingQueue<>();
+    private final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "sim-ptc2");
+        t.setDaemon(true);
+        return t;
+    });
+
+    // ---- what a test can look at
+
+    /** Every line typed at the prompt. */
+    final List<String> typed = new CopyOnWriteArrayList<>();
+    /** Every command in Hostmode, except polls, and {@code text N} for text. In the order they were carried out. */
+    final List<String> commands = new CopyOnWriteArrayList<>();
+    /** Anything a driver must never do. */
+    final List<String> wrong = new CopyOnWriteArrayList<>();
+    private final Deque<Fault> faults = new ArrayDeque<>();
+
+    // ---- the modem
+
+    private volatile boolean open;
+    private byte[] unread = new byte[0];
+    private boolean on = true;
+    private boolean fresh;
+    private boolean elsewhere;
+    private boolean hostmode;
+    private boolean licensed;
+    private String prompt = PROMPT;
+    private boolean reportsStatus;
+    private int answerMs;
+    private final Map<String, String> answers = new HashMap<>();
+    private final Map<String, String> settings = new HashMap<>();
+    private final StringBuilder line = new StringBuilder();
+
+    private final ByteArrayOutputStream packet = new ByteArrayOutputStream();
+    private int headers;
+    private boolean escaped;
+    private int lastCounter = -1;
+    private byte[] lastReply = {};
+    private final Deque<byte[]> news = new ArrayDeque<>();
+
+    private int mode = STANDBY;
+    private int activity = NOTHING;
+    private boolean sending;
+    private int level;
+    private int fecMode;
+    private int fecCount = 2;
+    private long fecTraffic;
+    private String calling;
+    private boolean longPath;
+    private long callEnds;
+    private boolean callEnding;
+    private String peer;
+    private String lastPeer = "N0ZZZ";
+    private boolean seize;
+    private long linkEnds;
+    private long lastHeard;
+    private long nextSend;
+    private final List<Object> tx = new ArrayList<>();
+
+    SimPtc2(SimAir air) {
+        this.air = air;
+        readRecording();
+        air.listen(this::heard);
+        clock.scheduleAtFixedRate(this::tick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+    }
+
+    // ---- set up by a test
+
+    synchronized SimPtc2 licensed() {
+        licensed = true;
+        settings.put("MYLEVEL", "3");
+        return this;
+    }
+
+    /** @param letter as the first property of {@code VERSION #} has it */
+    synchronized SimPtc2 model(String letter) {
+        answers.put("VERSION #", answers.get("VERSION #").replace("#0:A", "#0:" + letter));
+        return this;
+    }
+
+    /** As the terminal mode it has when new, where nothing follows the prompt. */
+    synchronized SimPtc2 simpleTerminal() {
+        answers.replaceAll((command, answer) -> answer.replace(PROMPT, SIMPLE_PROMPT));
+        prompt = SIMPLE_PROMPT;
+        return this;
+    }
+
+    /** Takes as long as a real one to answer at its prompt. */
+    synchronized SimPtc2 atRealSpeed() {
+        answerMs = 20;
+        return this;
+    }
+
+    /** Reports its status by itself, as with {@code STATUS 2}: behind an answer, and in the middle of one. */
+    synchronized SimPtc2 reportsStatus() {
+        reportsStatus = true;
+        return this;
+    }
+
+    /** As if another program had left it there. */
+    synchronized SimPtc2 inHostmode() {
+        hostmode = true;
+        return this;
+    }
+
+    /** Just switched on, so it doesn't know yet how fast the other end talks. */
+    synchronized SimPtc2 fresh() {
+        fresh = true;
+        return this;
+    }
+
+    synchronized void switchOff() {
+        on = false;
+    }
+
+    /** In another menu, where a command would mean something else. */
+    synchronized SimPtc2 elsewhere() {
+        elsewhere = true;
+        return this;
+    }
+
+    synchronized void set(String setting, String value) {
+        settings.put(setting, value);
+    }
+
+    synchronized String get(String setting) {
+        return settings.get(setting);
+    }
+
+    synchronized Map<String, String> settings() {
+        return new HashMap<>(settings);
+    }
+
+    synchronized boolean isInHostmode() {
+        return hostmode;
+    }
+
+    synchronized boolean onTheAir() {
+        return mode == ARQ || mode == FEC || now() < linkEnds;
+    }
+
+    synchronized void startFec() {
+        fecMode = 1;
+        begin(FEC);
+    }
+
+    synchronized void faults(Fault... next) {
+        faults.addAll(List.of(next));
+    }
+
+    /** What the modem says at its prompt, from the recording of the real one. */
+    private void readRecording() {
+        try (InputStream in = SimPtc2.class.getResourceAsStream(RECORDING)) {
+            Map<String, StringBuilder> recorded = new HashMap<>();
+            StringBuilder answer = null;
+            for (String event : new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList()) {
+                String[] part = event.split(" ", 3);
+                if (part.length < 3 || !part[2].matches("[0-9A-F]{2}( [0-9A-F]{2})*")) {
+                    continue;
+                }
+                String bytes = new String(HexFormat.ofDelimiter(" ").parseHex(part[2]), StandardCharsets.ISO_8859_1);
+                if (part[1].equals("TX")) {
+                    if (bytes.startsWith("JHOST")) {
+                        break;
+                    }
+                    answer = new StringBuilder();
+                    recorded.put(bytes.strip(), answer);
+                } else if (answer != null) {
+                    answer.append(bytes);
+                }
+            }
+            recorded.forEach((command, shown) -> answers.put(command, shown.toString()));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        // Not recorded, because it could be personal.
+        answers.put("CTEXT", "\r*** CONNECT TEXT: none" + PROMPT);
+        for (String known : List.of("LOCK", "MYLEVEL", "PSKAMPL", "FSKAMPL", "BOX", "REMOTE", "CMSG", "HCR",
+                "PDUPLEX", "LISTEN")) {
+            settings.put(known, answers.get(known).replaceFirst("(?s)^\\r?[^\\r]*: *(\\d+).*", "$1"));
+        }
+        settings.put("MYCALL", answers.get("MYCALL").replaceFirst("(?s).*>(.*)<.*", "$1"));
+    }
+
+    // ---- the serial side
+
+    @Override
+    public void open(PortSettings where) {
+        toHost.clear();
+        unread = new byte[0];
+        open = true;
+    }
+
+    @Override
+    public void close() {
+        open = false;
+    }
+
+    @Override
+    public boolean isOpen() {
+        return open;
+    }
+
+    @Override
+    public String portName() {
+        return "SIM";
+    }
+
+    @Override
+    public void write(byte[] data) throws IOException {
+        if (!open) {
+            throw new IOException("Not open");
+        }
+        tell(true, data, data.length);
+        synchronized (this) {
+            for (int i = 0; i < data.length && on; i++) {
+                if (hostmode) {
+                    packetByte(data[i] & 0xFF);
+                } else {
+                    typedByte((char) (data[i] & 0xFF));
+                }
+            }
+        }
+    }
+
+    /** Not cut short by an interrupt, as a real port isn't. */
+    @Override
+    public int read(byte[] buf) {
+        if (!open) {
+            return -1;
+        }
+        if (unread.length == 0) {
+            byte[] next = toHost.poll();
+            if (next == null) {
+                boolean interrupted = Thread.interrupted();
+                try {
+                    next = toHost.poll(20, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (next == null) {
+                return 0;
+            }
+            unread = next;
+        }
+        // In pieces, as a real port gives them.
+        int n = Math.min(Math.min(buf.length, 5), unread.length);
+        System.arraycopy(unread, 0, buf, 0, n);
+        unread = Arrays.copyOfRange(unread, n, unread.length);
+        tell(false, buf, n);
+        return n;
+    }
+
+    private void show(String text) {
+        toHost.add(text.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    // ---- at the prompt
+
+    private void typedByte(char c) {
+        if (c == 0x1E && !fresh) {
+            show("\u001E" + (char) status());
+            return;
+        }
+        if (onTheAir()) {
+            wrong.add("typed into a call or a link");
+            return;
+        }
+        if (c != '\r') {
+            line.append(c);
+            return;
+        }
+        String command = line.toString();
+        line.setLength(0);
+        typed.add(command);
+        if (elsewhere) {
+            if (!command.isEmpty()) {
+                wrong.add("typed in another menu: " + command);
+            }
+            show("\u0004 \rpac: \u0001");
+            return;
+        }
+        if (fresh) {
+            fresh = false;
+            show(SIGN_ON);
+            clock.schedule(() -> show(prompt), 900, TimeUnit.MILLISECONDS);
+            return;
+        }
+        if (command.isEmpty()) {
+            show(prompt);
+        } else if (command.equals("JHOST4")) {
+            hostmode = true;
+            headers = 0;
+            lastCounter = -1;
+        } else if (answers.containsKey(command)) {
+            String answer = answer(command);
+            String news = "\u001E" + (char) status();
+            String shown = !reportsStatus ? answer : typed.size() % 2 == 0 ? answer + news
+                    : answer.substring(0, answer.length() / 2) + news + answer.substring(answer.length() / 2);
+            if (answerMs == 0) {
+                show(shown);
+            } else {
+                clock.schedule(() -> show(shown), answerMs, TimeUnit.MILLISECONDS);
+            }
+        } else {
+            wrong.add("typed at the prompt: " + command);
+            show("\r*** ?" + prompt);
+        }
+    }
+
+    private String answer(String command) {
+        String answer = answers.get(command);
+        String now = settings.get(command);
+        return command.equals("VERSION #") ? answer.replace("#5:N", licensed ? "#5:V" : "#5:N")
+                : now == null ? answer
+                : command.equals("MYCALL") ? answer.replaceFirst(">.*<", ">" + now + "<")
+                // The number after the first line's last colon.
+                : answer.replaceFirst("(?s)^(\\r?[^\\r]*: *)\\d+", "$1" + now);
+    }
+
+    // ---- Hostmode: the packets
+
+    private void packetByte(int b) {
+        if (headers < 2) {
+            headers = b == 0xAA ? headers + 1 : 0;
+            packet.reset();
+            escaped = false;
+            return;
+        }
+        if (escaped) {
+            escaped = false;
+            if (b != 0) {
+                headers = 0;
+                return;
+            }
+        } else if (b == 0xAA) {
+            escaped = true;
+            packet.write(b);
+            if (isWhole()) {
+                // The zero after it still comes, and is no header.
+                take();
+            }
+            return;
+        } else {
+            packet.write(b);
+        }
+        if (isWhole()) {
+            take();
+        }
+    }
+
+    /** Channel, code, length less one, the data, two bytes of CRC. */
+    private boolean isWhole() {
+        byte[] got = packet.toByteArray();
+        return got.length > 2 && got.length == (got[2] & 0xFF) + 6;
+    }
+
+    private void take() {
+        headers = 0;
+        byte[] got = packet.toByteArray();
+        Fault fault = faults.poll();
+        if (fault == Fault.LOST) {
+            return;
+        }
+        int end = got.length - 2;
+        if (fault == Fault.ASKED_AGAIN || crc(got, end) != ((got[end] & 0xFF) | (got[end + 1] & 0xFF) << 8)) {
+            toHost.add(new byte[] {(byte) 0xAA, (byte) 0xAA, (byte) 0xAA, 0x55});
+            return;
+        }
+        int counter = got[1] & 0x80;
+        if (counter != lastCounter || (got[1] & 0x40) != 0) {
+            lastCounter = counter;
+            byte[] data = Arrays.copyOfRange(got, 3, end);
+            int channel = got[0] & 0xFF;
+            lastReply = (got[1] & 1) == 0 ? text(channel, data)
+                    : command(channel, new String(data, StandardCharsets.US_ASCII));
+        }
+        if (fault == Fault.ANSWER_LOST) {
+            return;
+        }
+        byte[] reply = lastReply.clone();
+        if (fault == Fault.ANSWER_DAMAGED) {
+            reply[reply.length - 1] ^= 0x01;
+        }
+        toHost.add(reply);
+    }
+
+    /** The CRC with a table, as the manual does it. */
+    private static final int[] CRC = new int[256];
+
+    static {
+        for (int i = 0; i < 256; i++) {
+            int accu = 0;
+            int data = i;
+            for (int bit = 0; bit < 8; bit++) {
+                accu = ((data ^ accu) & 1) != 0 ? accu >> 1 ^ 0x8408 : accu >> 1;
+                data >>= 1;
+            }
+            CRC[i] = accu;
+        }
+    }
+
+    private static int crc(byte[] data, int length) {
+        int crc = 0xFFFF;
+        for (int i = 0; i < length; i++) {
+            crc = crc >> 8 & 0xFF ^ CRC[(crc ^ data[i]) & 0xFF];
+        }
+        return ~crc & 0xFFFF;
+    }
+
+    private static byte[] reply(int channel, int code, byte[] data) {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(channel);
+        body.write(code);
+        if (code >= 6) {
+            body.write(data.length - 1);
+        }
+        body.writeBytes(data);
+        if (code >= 1 && code <= 5) {
+            body.write(0);
+        }
+        int crc = crc(body.toByteArray(), body.size());
+        body.write(crc);
+        body.write(crc >> 8);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(0xAA);
+        out.write(0xAA);
+        for (byte b : body.toByteArray()) {
+            out.write(b);
+            if (b == (byte) 0xAA) {
+                out.write(0);
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] ok(int channel) {
+        return reply(channel, 0, new byte[0]);
+    }
+
+    private static byte[] says(int channel, int code, String text) {
+        return reply(channel, code, text.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    // ---- Hostmode: what they do
+
+    private int status() {
+        return now() < linkEnds ? 0x80 | ARQ << 4 | 8 | TRAFFIC : calling != null ? 0x8F : 0x80 | mode << 4 | (sending ? 8 : 0) | activity;
+    }
+
+    private byte[] text(int channel, byte[] data) {
+        commands.add("text " + data.length);
+        if (channel != PACTOR) {
+            wrong.add("text to channel " + channel + ", which would go out as Packet");
+        } else if (peer != null || mode == FEC) {
+            tx.add(new String(data, StandardCharsets.ISO_8859_1));
+        }
+        return ok(channel);
+    }
+
+    private byte[] command(int channel, String command) {
+        if (channel == 255) {
+            return reply(255, 1, news.isEmpty() ? new byte[0] : new byte[] {PACTOR + 1});
+        }
+        if (channel == 254) {
+            return reply(254, 7, new byte[] {(byte) status(), (byte) level,
+                    (byte) (level == 0 ? 1 : 0), (byte) 0x80});
+        }
+        if (command.equals("G")) {
+            return channel == PACTOR && !news.isEmpty() ? news.poll() : ok(channel);
+        }
+        if (command.equals("%T")) {
+            return channel == PACTOR ? says(channel, 1, "0") : ok(channel);
+        }
+        commands.add(command);
+        if (channel != PACTOR) {
+            wrong.add(command + " on channel " + channel);
+            return ok(channel);
+        }
+        if (command.startsWith("#")) {
+            menuCommand(command.substring(1).toUpperCase(Locale.ROOT));
+            return ok(channel);
+        }
+        String[] part = command.split(" ", 2);
+        switch (part[0]) {
+            case "I" -> {
+                if (part.length == 1) {
+                    return says(channel, 1, settings.get("MYCALL"));
+                }
+                settings.put("MYCALL", part[1]);
+            }
+            case "%V" -> {
+                return says(channel, 1, "4.0   2.08 T");
+            }
+            case "%L" -> {
+                if (part.length == 1) {
+                    return says(channel, 1, settings.get("LISTEN"));
+                }
+                settings.put("LISTEN", part[1]);
+                rest();
+            }
+            case "C" -> {
+                if (calling != null) {
+                    // As the real one does. The first call goes on.
+                    return says(channel, 1, calling);
+                }
+                longPath = part[1].startsWith("!");
+                calling = part[1].replace("!", "").toUpperCase(Locale.ROOT);
+                callEnds = now() + CALL_TIMEOUT_MS;
+                callEnding = false;
+                lastPeer = calling;
+                begin(ARQ);
+            }
+            case "D" -> {
+                if (peer == null) {
+                    // With the code for an ordinary answer, as the real one does during FEC.
+                    return says(channel, 1, "CHANNEL NOT CONNECTED");
+                }
+                if (tx.contains(DISCONNECT)) {
+                    dirtyDisconnect();
+                } else {
+                    tx.add(DISCONNECT);
+                }
+            }
+            case "%Q" -> {
+                if (sending) {
+                    tx.add(CHANGEOVER);
+                }
+            }
+            case "%I" -> seize = peer != null && !sending;
+            case "%C" -> tx.clear();
+            case "JHOST0" -> {
+                hostmode = false;
+                line.setLength(0);
+                if (onTheAir()) {
+                    wrong.add("left Hostmode while on the air");
+                }
+                news.clear();
+            }
+            default -> {
+                return says(channel, 2, "INVALID COMMAND");
+            }
+        }
+        return ok(channel);
+    }
+
+    /** A mistake is never reported. */
+    private void menuCommand(String command) {
+        String[] part = command.split(" ", 2);
+        String value = part.length > 1 ? part[1] : "";
+        if (part[0].equals("DD")) {
+            dirtyDisconnect();
+        } else if (part[0].equals("D")) {
+            if (mode == FEC || peer != null) {
+                tx.add(DISCONNECT);
+            }
+        } else if (part[0].equals("U")) {
+            if (value.matches("\\*[1-5]")) {
+                fecCount = value.charAt(1) - '0';
+            } else if (value.matches("\\d+")) {
+                fecMode = Integer.parseInt(value);
+                if (fecMode <= 10 || licensed && fecMode >= 30 && fecMode <= 41) {
+                    begin(FEC);
+                }
+            }
+        } else if (settings.containsKey(part[0]) && value.matches("\\d+")) {
+            if (part[0].equals("LOCK") || part[0].equals("LISTEN") || settings.get("LOCK").equals("0")) {
+                settings.put(part[0], value);
+            }
+        }
+    }
+
+    private void linkNews(String text) {
+        news.add(says(PACTOR, 3, "(" + PACTOR + ") " + text));
+    }
+
+    // ---- on the air
+
+    private void begin(int next) {
+        mode = next;
+        activity = IDLE;
+        sending = true;
+        nextSend = now() + SEND_EVERY_MS;
+        tx.clear();
+    }
+
+    /** Back to doing nothing, or listening. */
+    private void rest() {
+        if (mode != ARQ && mode != FEC) {
+            mode = settings.get("LISTEN").equals("0") ? STANDBY : LISTEN;
+            activity = NOTHING;
+        }
+    }
+
+    private void stop() {
+        mode = STANDBY;
+        sending = false;
+        level = 0;
+        peer = null;
+        calling = null;
+        seize = false;
+        tx.clear();
+        rest();
+    }
+
+    private void dirtyDisconnect() {
+        linkEnds = 0;
+        if (onTheAir()) {
+            if (calling == null) {
+                linkNews("DISCONNECTED fm " + lastPeer);
+            }
+            stop();
+        }
+    }
+
+    private synchronized void tick() {
+        long now = now();
+        if (calling != null && now >= callEnds) {
+            if (!callEnding) {
+                callEnding = true;
+                callEnds = now + CALL_ENDING_MS;
+                linkNews("DISCONNECTED fm " + calling);
+            } else {
+                stop();
+            }
+        }
+        if (peer != null && now - lastHeard > LINK_TIMEOUT_MS) {
+            linkNews("DISCONNECTED fm " + peer);
+            stop();
+        }
+        if (now < nextSend) {
+            return;
+        }
+        nextSend = now + SEND_EVERY_MS;
+        if (calling != null) {
+            say("CALL", calling, longPath ? "1" : "0");
+        } else if (peer != null) {
+            linkTurn();
+        } else if (mode == FEC) {
+            fecTurn();
+        }
+    }
+
+    private void linkTurn() {
+        if (seize) {
+            seize = false;
+            sending = true;
+            activity = OVER;
+            say("SEIZE", peer, "");
+            return;
+        }
+        if (!sending || tx.isEmpty()) {
+            say("HERE", peer, "");
+            activity = sending ? IDLE : activity == OVER ? IDLE : activity;
+            return;
+        }
+        Object next = tx.getFirst();
+        if (next.equals(CHANGEOVER)) {
+            tx.removeFirst();
+            sending = false;
+            activity = OVER;
+            say("OVER", peer, "");
+        } else if (next.equals(DISCONNECT)) {
+            say("DISC", peer, "");
+            linkNews("DISCONNECTED fm " + peer);
+            stop();
+            linkEnds = now() + LINK_ENDING_MS;
+        } else {
+            activity = TRAFFIC;
+            say("DATA", peer, hex(piece((String) next)));
+        }
+    }
+
+    private void fecTurn() {
+        if (now() < fecTraffic) {
+            return;
+        }
+        Object next = tx.isEmpty() ? null : tx.getFirst();
+        if (next == null) {
+            activity = IDLE;
+        } else if (next.equals(DISCONNECT)) {
+            // It names the last station, though there was no link.
+            linkNews("DISCONNECTED fm " + lastPeer);
+            stop();
+        } else {
+            activity = TRAFFIC;
+            fecTraffic = now() + (long) SEND_EVERY_MS * fecCount;
+            say("FEC", "*", hex(piece((String) next)));
+        }
+    }
+
+    private String piece(String text) {
+        int n = Math.min(CHARS_PER_SEND, text.length());
+        if (n == text.length()) {
+            tx.removeFirst();
+        } else {
+            tx.set(0, text.substring(n));
+        }
+        return text.substring(0, n);
+    }
+
+    private static String hex(String text) {
+        return HexFormat.of().formatHex(text.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    private void say(String what, String to, String body) {
+        air.send(what + "\t" + settings.get("MYCALL") + "\t" + to + "\t" + body + "\t" + settings.get("MYLEVEL"));
+    }
+
+    private void received(String body) {
+        news.add(reply(PACTOR, 7, HexFormat.of().parseHex(body)));
+    }
+
+    private synchronized void heard(String message) {
+        String[] part = message.split("\t", -1);
+        String what = part[0];
+        String from = part[1];
+        String to = part[2];
+        String body = part[3];
+        int theirLevel = part.length > 4 ? Integer.parseInt(part[4]) : 1;
+        if (!on || !hostmode) {
+            return;
+        }
+        if (mode == LISTEN && what.equals("FEC")) {
+            received(body);
+        }
+        if (!to.equals(settings.get("MYCALL"))) {
+            return;
+        }
+        if (what.equals("CALL")) {
+            if (peer == null && !onTheAir()) {
+                longPath = body.equals("1");
+                link(from, false, theirLevel);
+            }
+            if (from.equals(peer)) {
+                say("ANSWER", from, "");
+            }
+        } else if (what.equals("ANSWER") && from.equals(calling)) {
+            calling = null;
+            link(from, true, theirLevel);
+        } else if (from.equals(peer)) {
+            lastHeard = now();
+            switch (what) {
+                case "DATA" -> {
+                    activity = TRAFFIC;
+                    received(body);
+                }
+                case "OVER" -> {
+                    sending = true;
+                    activity = OVER;
+                }
+                case "SEIZE" -> {
+                    sending = false;
+                    activity = OVER;
+                }
+                case "DISC" -> {
+                    linkNews("DISCONNECTED fm " + peer);
+                    stop();
+                }
+                default -> activity = !sending && activity == TRAFFIC ? IDLE : activity;
+            }
+        }
+    }
+
+    private void link(String with, boolean caller, int theirLevel) {
+        begin(ARQ);
+        peer = with;
+        lastPeer = with;
+        sending = caller;
+        level = Math.min(theirLevel, Integer.parseInt(settings.get("MYLEVEL")));
+        lastHeard = now();
+        linkNews("CONNECTED to " + with);
+        if (!caller && !settings.get("CMSG").equals("0")) {
+            // From the manual: it switches to sending at once.
+            seize = true;
+            tx.add(CONNECT_TEXT);
+        }
+    }
+
+    private static long now() {
+        return System.nanoTime() / 1_000_000;
+    }
+}

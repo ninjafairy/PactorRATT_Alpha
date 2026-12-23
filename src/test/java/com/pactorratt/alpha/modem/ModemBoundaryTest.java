@@ -25,7 +25,7 @@ class ModemBoundaryTest {
     private static final Path SOURCE = Path.of("src/main/java/com/pactorratt/alpha");
 
     /** Where each driver's own code lives. A new driver adds its package. */
-    private static final List<String> DRIVER_CODE = List.of("modem/pk232/");
+    private static final List<String> DRIVER_CODE = List.of("modem/pk232/", "modem/ptc2/");
     /** The one place outside a driver that names it. */
     private static final String DRIVER_LIST = "modem/ModemDrivers.java";
 
@@ -35,6 +35,10 @@ class ModemBoundaryTest {
                     + "|EA[NY]|PB[NY]|PH0|WO[NY]";
     /** Ones that can, so only on their own. */
     private static final String PK232_COMMANDS_ALONE = "AE\\d*|MM|IO|HP|AA";
+
+    /** PTC-II commands. The {@code %} ones only at the start of a string or tag, because of format strings. */
+    private static final String PTC2_COMMANDS = "(?:\"|\\{@code )%[A-Z]\\b|#(?:DD?|U)\\b|\\bJHOST\\d?\\b"
+            + "|\\b(?:PSKA|FSKA|PSKAMPL|FSKAMPL|MYLEVEL|MAXERR|PTCHN)\\b";
 
     /** A new driver adds its own commands and words here. */
     private static final List<Pattern> MODEM_ONLY = List.of(
@@ -46,6 +50,9 @@ class ModemBoundaryTest {
             Pattern.compile("\\$[0-5][0-9A-F]\\b|\\$0009|CTRL-[CDZ]|\\(byte\\) 0x(?:04|1A)|= 0x(?:04|1A);|case 0x3"),
             // Words that only mean something on a PK-232.
             Pattern.compile("(?i)host ?mode|pk-?232|pk-?900|\\baea\\b|opmode|ubit|tmail|xmitok|mnemonic|tclear|ptsend|ptconn|ptover"),
+            // The same for the PTC-II. Its Hostmode is caught by the words above.
+            Pattern.compile(PTC2_COMMANDS),
+            Pattern.compile("\\bSCS\\b|(?i)\\bptc|connect-frame:|dirty ?disconnect"),
             Pattern.compile("\\bHost\\b|\\bACHG\\b|\\bAA\\b|\\bch0\\b|\\bCTL\\b|<C>|\\[INIT\\]"));
 
     @Test
@@ -68,7 +75,15 @@ class ModemBoundaryTest {
                 "private static final byte END = 0x04;",
                 "case 0x33 -> State.IDLE;",
                 "\"TClear (TC) then ch0 CTRL-Z $1A\"",
-                "// OPMODE says ISS")) {
+                "// OPMODE says ISS",
+                "import com.pactorratt.alpha.modem.ptc2.HostLink;",
+                "link.command(31, \"%Q\");",
+                "return \"#DD\";",
+                "/** Sends {@code %I}. */",
+                "port.write(\"JHOST4\\r\");",
+                "String level = \"PSKAMPL\";",
+                "if (model.equals(\"PTC-II\")) {",
+                "// The SCS modem says it in words.")) {
             assertTrue(isModemOnly(leak), leak);
         }
         for (String fine : List.of(
@@ -76,6 +91,8 @@ class ModemBoundaryTest {
                 "modem.close(programExit);",
                 "tncLabel.setText(\"TNC: connected\");",
                 "static final String HOST = \"127.0.0.1\";",
+                "String.format(\"%d of %S\", a, b);",
+                "Color.decode(\"#1A2B3C\")",
                 "DateTimeFormatter.ofPattern(\"MM-dd-yy\")",
                 "new Color(0x33, 0x1A, 0x04)")) {
             assertFalse(isModemOnly(fine), fine);

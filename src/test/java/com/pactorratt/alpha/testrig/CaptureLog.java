@@ -45,7 +45,7 @@ final class CaptureLog implements AutoCloseable {
     }
 
     void sent(byte[] data) {
-        if (!OpmodeParser.isCompleteOpmodeBlock(data)) {
+        if (!OpmodeParser.isCompleteOpmodeBlock(data) && !CaptureScript.isPtc2Poll(data)) {
             lastCommandNanos = System.nanoTime();
         }
         line(TX, HostFrameCodec.toHex(data));
@@ -63,7 +63,7 @@ final class CaptureLog implements AutoCloseable {
         line(UI, text);
     }
 
-    /** How long since the program last sent anything other than an {@code OP} poll. */
+    /** How long since the program last sent anything other than a poll. */
     long quietMillis() {
         return (System.nanoTime() - lastCommandNanos) / 1_000_000;
     }

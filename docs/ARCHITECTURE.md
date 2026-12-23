@@ -54,6 +54,7 @@ One JVM process. Layered packages (no Spring):
 | `ui` | Main / Listen / ARQ windows, dialogs, status bar (EDT only) |
 | `modem` | What the program asks of any modem, and the list of modems. See [`Modem_Driver_API.md`](Modem_Driver_API.md) |
 | `modem.pk232` | Everything PK-232: Host Mode framing and sessions, connect, check and setup, every command, decoding and polling, `config.ini`, its options and wording, and its tool windows (Status Monitor, UBIT 10, PD bug check, Display) |
+| `modem.ptc2` | Everything SCS PTC-II: CRC-Hostmode, reading its settings at the prompt, changing and restoring them, every command, polling, its options and wording |
 | `serial` | jSerialComm port open/read/write (used only by drivers) |
 | `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, macros. Each modem's options come from its `ModemType` |
 | `radio` | Dial frequency parsing, display, and ham bands. No I/O and no link to the TNC |
@@ -89,6 +90,7 @@ Copying the jar (typical testbed: Downloads, or `Builds/`) creates `config/` **b
     mentioned.json                     Listen inbound; cap 12; most recent first
     config.ini                         Host-command groups; [INIT] after coded init (hand-edit)
     pk232-pd-check.txt                 which PK-232 firmware has the PD bug; written by the driver
+    ptc2-restore.txt                   the PTC-II's own values of what was changed on it; only there while connected
     debug-YYYYMMDD-HHMMSS.log          optional; one file per launch when Program debug log is on; newest 10 kept
   docs/                                optional in a release zip; not written by the app
 ```
@@ -229,7 +231,7 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 
 | Settings submenu | Alpha |
 |---|---|
-| **Modem** | Which modem, and that modem's own options. For the PK-232: port (default **9600 8N1**), wrap, XMIT enable on launch, Display Startup |
+| **Modem** | Which modem, and that modem's own options. For the PK-232: port (default **9600 8N1**), wrap, XMIT enable on launch, Display Startup. For the PTC-II: port (default **9600 8N1**), highest Pactor level, audio levels |
 | **Program** | Line/Message commit, listen-on-start, debug log on/off, canned with-text strings, canned CQ + CQ repeat, FEC 200/Retries, OPPOLL |
 
 **Files**
@@ -241,6 +243,7 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 | `frequencies.txt` | Favorite frequencies (CRLF), always in kHz. Created when one is added |
 | `heard.json` / `mentioned.json` | Listen inbound lists, cap 12 |
 | `config.ini` | The PK-232's only. Created on app start if missing. **Re-read every TNC Connect.** `[INIT]` runs after coded init. Unknown sections ignored. Settings UI later |
+| `ptc2-restore.txt` | The PTC-II's only. The settings the driver changed, with the modem's own values. Written before the first change and deleted once they are back. After a crash the next connect uses it |
 | `pk232-pd-check.txt` | The PK-232's only. What the PD bug check found for each firmware fingerprint. Written at the first connect to each |
 | `debug-YYYYMMDD-HHMMSS.log` | Toggleable; new file each launch; no size limit/rotate; written only when enabled |
 

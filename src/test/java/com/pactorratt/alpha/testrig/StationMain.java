@@ -34,6 +34,9 @@ public final class StationMain {
     /** One whose firmware uses the PD repeat count. */
     static final String SIM_PATCHED = "SIM-PATCHED";
 
+    /** A simulated PTC-II. */
+    static final String SIM_PTC2 = "SIM-PTC2";
+
     static final int EXIT_NOT_A_STATION = 2;
 
     private StationMain() {
@@ -80,6 +83,9 @@ public final class StationMain {
     private static ByteLink simulate(String port) {
         try {
             SimAir air = SimAir.connect(Integer.getInteger(AIR_PORT));
+            if (port.startsWith(SIM_PTC2)) {
+                return new SimPtc2(air).atRealSpeed();
+            }
             SimTnc tnc = new SimTnc(air, port.startsWith(SIM_NEW_FIRMWARE));
             return port.startsWith(SIM_PATCHED) ? tnc.patched() : tnc;
         } catch (IOException e) {

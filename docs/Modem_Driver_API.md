@@ -1,6 +1,6 @@
 # Modem driver API
 
-PactorRATT talks to a modem only through a driver. The program asks for what it wants by name, and the driver does it its own way. The PK-232 is the first driver.
+PactorRATT talks to a modem only through a driver. The program asks for what it wants by name, and the driver does it its own way. There are two: the AEA PK-232 and the SCS PTC-II.
 
 **Scope:** Pactor modems, over any connection (COM port, USB, network). One modem is connected at a time. Modems that don't speak Pactor, such as VARA and ARDOP, are out of scope. There is no plugin loader: every driver is built into the one jar.
 
@@ -60,7 +60,7 @@ The API grows as code moves, so it never has an action that no driver performs y
 | `askedWhenMissing` | A wrong value could change what goes on the air, so the user is asked at startup when it is missing or unreadable |
 | `ofConnection` | How the modem is reached. Changing it disconnects. The rest take effect at the next connect |
 
-`ModemOption.leftToModem` is for a number that the modem keeps itself until the user sets one. The settings window shows what the modem has (`ModemType.modemsOwn`), and that isn't saved as the user's choice.
+`ModemOption.leftToModem` is for a number that the modem keeps itself until the user sets one, such as the PTC-II's audio levels. The settings window shows what the modem has (`ModemType.modemsOwn`), and that isn't saved as the user's choice.
 
 **Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
 
@@ -116,7 +116,7 @@ An action returns what it did in the modem's own words. The program writes the r
 | 3 | Every action | Done |
 | 4 | Tool windows, settings, macros, `[INIT]`, tips and wording | Done |
 | 5 | `hostmode` itself, so the check has no exception left. Then both manuals | Done |
-| 6 | A second modem, once its model is chosen and its manual is in the repo | |
+| 6 | A second modem, the SCS PTC-II ([PTC-II_Plan.md](PTC-II_Plan.md)). The FEC rework comes first, for both modems | Done, except for the manuals |
 
 Every step matched the baseline on two real TNCs, all 43 scenarios, before the next began. So did the FEC rework after them, which added a 44th, `connect-first-time`.
 
@@ -139,6 +139,27 @@ What has changed for the user so far:
 
 - FEC rework: the first connect to a TNC with new firmware runs the PD bug check, after a message. The result decides the FEC choices: Fast, Normal and 200 baud, or Normal and Custom.
 - FEC rework: a CQ goes out the way the CQ editor says, not the way the FEC window has selected.
+
+- The PTC-II can be picked under **Settings → Modem**. Nothing changes for a PK-232.
+
+## PTC-II control map
+
+What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All of it goes to the Pactor channel in CRC-Hostmode. Those with `#` are commands from the modem's main menu. The polls, `G` on channel 255 and `G3` on 254 ten times a second, are left out.
+
+| Action | Sent |
+|---|---|
+| Connect | At the prompt: return, 63 settings read, `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `#LOCK 0` `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `%L 0`, then `I` to read back |
+| Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed, `JHOST0`, then those are read at the prompt |
+| Listen on / off | `%L 1` / `%L 0`. The modem goes back to listening by itself after a link or FEC |
+| Call | `C CALL`, with `!` in front for long path |
+| Cancel a call, Abort | `#DD` |
+| Send text | Text packets of up to 256 characters, CR line ends |
+| CHO after traffic, Canned CHO | The text if any, `%Q` |
+| Dump traffic & CHO NOW! | `%C`, `%Q` |
+| Disc. when finished, Canned text disc. | The text if any, `D` |
+| Disconnect now, Emergency Disconnect, close or exit during a link | `%I` if IRS, `%C`, the sign-off if any, `D` |
+| Seize | `%I` |
+| FEC and CQ | `#U *times`, `#U mode`, the text once the status shows FEC, `#D` |
 
 ## PK-232 control map
 

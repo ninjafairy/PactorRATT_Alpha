@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.testrig;
 
 import com.fazecast.jSerialComm.SerialPort;
+import com.pactorratt.alpha.testrig.Rig.Kind;
 import com.pactorratt.alpha.testrig.Scenarios.Scenario;
 
 import java.io.IOException;
@@ -24,7 +25,8 @@ public final class RunnerMain {
 
     private static final Set<String> SWITCHES = Set.of("sim", "sim-new-firmware", "sim-patched", "cable", "list");
     private static final Set<String> VALUES =
-            Set.of("port1", "port2", "call1", "call2", "baud", "only", "compare", "save-baseline", "out", "show");
+            Set.of("port1", "port2", "call1", "call2", "baud", "only", "compare", "save-baseline", "out", "show",
+                    "modem", "modem2");
 
     /** Which firmware each station had, kept with a baseline so its recordings all come from one arrangement. */
     private static final String STATIONS = "stations.txt";
@@ -77,13 +79,15 @@ public final class RunnerMain {
     }
 
     private int run() throws Exception {
-        List<Scenario> chosen = choose(options.get("only"));
+        Kind modemA = Kind.of(options.getOrDefault("modem", Kind.PK232.id));
+        Kind modemB = Kind.of(options.getOrDefault("modem2", modemA.id));
+        List<Scenario> chosen = choose(options.get("only"), modemA, modemB);
         if (options.containsKey("list")) {
-            for (Scenario s : Scenarios.ALL) {
+            for (Scenario s : Scenarios.all(modemA, modemB)) {
                 System.out.printf("%-26s %s%n", s.name(), s.about());
             }
             System.out.println("Only when named:");
-            for (Scenario s : Scenarios.EXTRA) {
+            for (Scenario s : Scenarios.extra(modemA)) {
                 System.out.printf("%-26s %s%n", s.name(), s.about());
             }
             return 0;
@@ -95,8 +99,8 @@ public final class RunnerMain {
         boolean real = options.containsKey("port1");
         String simPort = options.containsKey("sim-patched") ? StationMain.SIM_PATCHED
                 : options.containsKey("sim-new-firmware") ? StationMain.SIM_NEW_FIRMWARE : StationMain.SIM_PREFIX;
-        String port1 = options.getOrDefault("port1", simPort);
-        String port2 = options.getOrDefault("port2", simPort);
+        String port1 = options.getOrDefault("port1", modemA == Kind.PTC2 ? StationMain.SIM_PTC2 : simPort);
+        String port2 = options.getOrDefault("port2", modemB == Kind.PTC2 ? StationMain.SIM_PTC2 : simPort);
         if (real) {
             requirePorts(port1, port2);
         }
@@ -111,8 +115,11 @@ public final class RunnerMain {
                 a.stopByForce();
                 b.stopByForce();
             }));
-            Rig rig = new Rig(a, b, port1, port2, Integer.parseInt(options.getOrDefault("baud", "9600")), real);
-            say((real ? "Real TNCs on " + port1 + " and " + port2 : "SIMULATED TNCs, which prove nothing about real ones")
+            Rig rig = new Rig(a, b, port1, port2, modemA, modemB,
+                    Integer.parseInt(options.getOrDefault("baud", "0")), real);
+            String modems = modemA == modemB && modemA == Kind.PK232 ? "TNCs" : modemA.id + " and " + modemB.id;
+            say((real ? "Real " + modems + " on " + port1 + " and " + port2
+                    : "SIMULATED " + modems + ", which prove nothing about real ones")
                     + ", " + chosen.size() + " scenarios, results in " + out);
             int failed = 0;
             for (Scenario scenario : chosen) {
@@ -245,13 +252,13 @@ public final class RunnerMain {
         return true;
     }
 
-    private static List<Scenario> choose(String only) {
+    private static List<Scenario> choose(String only, Kind modemA, Kind modemB) {
         if (only == null) {
-            return Scenarios.ALL;
+            return Scenarios.all(modemA, modemB);
         }
         List<Scenario> out = new ArrayList<>();
         for (String name : only.split(",")) {
-            out.add(Stream.concat(Scenarios.ALL.stream(), Scenarios.EXTRA.stream()).filter(s -> s.name().equals(name.trim())).findFirst()
+            out.add(Stream.concat(Scenarios.all(modemA, modemB).stream(), Scenarios.extra(modemA).stream()).filter(s -> s.name().equals(name.trim())).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("No scenario named " + name)));
         }
         return out;

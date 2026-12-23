@@ -8,15 +8,18 @@ import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.modem.pk232.HostCommandIni;
 import com.pactorratt.alpha.modem.pk232.PdBugResults;
 import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.modem.ComPortOptions;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
+import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.List;
 
 /** The two stations, and the moves every scenario is built from. */
@@ -24,6 +27,31 @@ final class Rig {
 
     static final String MACRO = "rig-macro";
     private static final String NO_SUCH_PORT = "COM254";
+
+    /** A modem the rig can test. */
+    enum Kind {
+        PK232(Pk232Modem.ID, 9600, "<C>", "XO Y"),
+        /** The macro's command only asks for the version, because the rig doesn't put back what a macro changes. */
+        PTC2(Ptc2Modem.ID, 9600, null, "%V");
+
+        final String id;
+        final int baud;
+        /** What marks a call it hears in the transcript. Null for one that doesn't report them. */
+        final String connectFrame;
+        private final String macroCommand;
+
+        Kind(String id, int baud, String connectFrame, String macroCommand) {
+            this.id = id;
+            this.baud = baud;
+            this.connectFrame = connectFrame;
+            this.macroCommand = macroCommand;
+        }
+
+        static Kind of(String id) {
+            return Arrays.stream(values()).filter(kind -> kind.id.equals(id)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("No modem named " + id));
+        }
+    }
 
     /**
      * How station A is set up for a scenario. B always has the plain setup.
@@ -40,11 +68,16 @@ final class Rig {
     final Station b;
     private final String portA;
     private final String portB;
+    final Kind modemA;
+    final Kind modemB;
+    /** For both, or 0 for the usual speed of each. */
     private final int baud;
     private final boolean real;
     private Setup current;
 
-    Rig(Station a, Station b, String portA, String portB, int baud, boolean real) {
+    Rig(Station a, Station b, String portA, String portB, Kind modemA, Kind modemB, int baud, boolean real) {
+        this.modemA = modemA;
+        this.modemB = modemB;
         this.a = a;
         this.b = b;
         this.portA = portA;
@@ -100,10 +133,15 @@ final class Rig {
         ConfigStore store = new ConfigStore(s.folder, ModemDrivers.builtIn(() -> null));
         AppConfig config = new AppConfig();
         config.setCallsign(s.call);
-        OptionValues modem = config.modemOptions(Pk232Modem.ID);
-        modem.set(Pk232Modem.PORT.port, setup.badPort() ? NO_SUCH_PORT : port);
-        modem.set(Pk232Modem.PORT.baud, baud);
-        modem.set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, setup.xmitEnable());
+        Kind kind = s == a ? modemA : modemB;
+        config.setModem(kind.id);
+        OptionValues modem = config.modemOptions(kind.id);
+        ComPortOptions where = kind == Kind.PK232 ? Pk232Modem.PORT : Ptc2Modem.PORT;
+        modem.set(where.port, setup.badPort() ? NO_SUCH_PORT : port);
+        modem.set(where.baud, baud == 0 ? kind.baud : baud);
+        if (kind == Kind.PK232) {
+            modem.set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, setup.xmitEnable());
+        }
         config.setCommitMode(CommitMode.LINE);
         config.setListenOnStart(false);
         config.setAutoConnectTnc(false);
@@ -132,7 +170,8 @@ final class Rig {
         MacroFile macros = new MacroFile(store.configDir(), "");
         Files.deleteIfExists(macros.file());
         macros.ensureFile();
-        macros.add(MACRO, List.of("typed by macro", ">sent by macro", ">>literal arrow", "\\XO Y"));
+        macros.add(MACRO, List.of("typed by macro", ">sent by macro", ">>literal arrow",
+                "\\" + kind.macroCommand));
     }
 
     /** As if every TNC had been checked for the PD bug and has it, so connecting is the same for each. */

@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.modem;
 
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
+import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
 import com.pactorratt.alpha.serial.ByteLink;
 
 import java.util.List;
@@ -20,7 +21,7 @@ public final class ModemDrivers {
 
     /** @param comPorts makes an unopened COM port */
     public static ModemDrivers builtIn(Supplier<ByteLink> comPorts) {
-        return new ModemDrivers(List.of(new Pk232Modem()), comPorts);
+        return new ModemDrivers(List.of(new Pk232Modem(), new Ptc2Modem()), comPorts);
     }
 
     public ModemDrivers(List<ModemType> types, Supplier<ByteLink> comPorts) {

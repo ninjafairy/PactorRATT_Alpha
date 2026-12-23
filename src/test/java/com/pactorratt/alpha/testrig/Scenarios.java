@@ -1,11 +1,14 @@
 package com.pactorratt.alpha.testrig;
 
 import com.pactorratt.alpha.config.ConfigStore;
+import com.pactorratt.alpha.testrig.Rig.Kind;
 import com.pactorratt.alpha.testrig.Rig.Setup;
 import com.pactorratt.alpha.testrig.Rig.Steps;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Everything the program does with a modem that a later change must not break. The first list was made for the PK-232. Each starts with both stations
@@ -95,7 +98,7 @@ final class Scenarios {
                 r.listen(r.b, true);
                 r.startCall(r.a, NOBODY);
                 r.b.waitFor("a connect frame", r.secs(10, 60),
-                        s -> s.field("fec", "transcript").contains("<C>"));
+                        s -> s.field("fec", "transcript").contains(r.modemB.connectFrame));
                 Station.sleep(r.secs(1000, 8000));
                 r.a.press("dialog:Calling", "Abort");
                 r.a.waitFor("Calling window closed", 10, s -> !s.dialogs().contains("Calling"));
@@ -336,6 +339,50 @@ final class Scenarios {
             })
     );
 
+    /** What only a PK-232 has. The rest is about the program's buttons, so it is for every modem. */
+    private static final Set<String> PK232_ONLY = Set.of("connect-init-lines", "connect-first-time", "fec-fast",
+            "fec-200", "xmit-inhibit", "mailbox", "tool-debug-command", "tool-ubit10", "tool-display",
+            "tool-pd-bug-check");
+
+    /** What only a PTC-II has. */
+    private static final List<Scenario> PTC2_ONLY = List.of(
+            new Scenario("fec-custom", "Custom FEC: Pactor-II at 400 baud, long cycle, 3 times", r -> {
+                r.listen(r.a, true);
+                r.listen(r.b, true);
+                r.a.press("fec", "Change\u2026");
+                r.a.type("dialog:Custom FEC", "level", "Pactor-II");
+                r.a.type("dialog:Custom FEC", "speed", "400 baud");
+                r.a.type("dialog:Custom FEC", "cycle", "Long");
+                r.a.type("dialog:Custom FEC", "times", "3 times");
+                r.a.press("dialog:Custom FEC", "OK");
+                r.a.expect("the custom FEC beside its button",
+                        s -> s.button("fec", "Custom: P-II 400, long, x3").contains("selected"));
+                r.send(r.a, "fec", "three at 400");
+                r.a.press("fec", "Send FEC");
+                r.waitForText(r.b, "fec", "three at 400");
+                fecDone(r);
+            }),
+            new Scenario("tool-debug-command", "A command typed into the Debug Monitor", r -> {
+                r.a.menu("TNC", "Dev Tools", "Debug Monitor\u2026");
+                r.a.type("other:Debug Monitor", "command", "%V");
+                r.a.press("other:Debug Monitor", "Send");
+                r.settle(r.a);
+                r.a.close("other:Debug Monitor");
+            })
+    );
+
+    /** A normal run. */
+    static List<Scenario> all(Kind modemA, Kind modemB) {
+        List<Scenario> all = modemA == Kind.PK232 ? ALL
+                : Stream.concat(ALL.stream().filter(s -> !PK232_ONLY.contains(s.name())), PTC2_ONLY.stream()).toList();
+        return all.stream().filter(s -> modemB.connectFrame != null || !s.name().equals("call-heard")).toList();
+    }
+
+    /** Run only when named. */
+    static List<Scenario> extra(Kind modem) {
+        return modem == Kind.PK232 ? EXTRA : List.of();
+    }
+
     /** Fewer for a quick try. */
     private static final int REPEATS = Integer.getInteger("ptr.testrig.repeats", 60);
 
@@ -371,7 +418,7 @@ final class Scenarios {
         r.startCall(r.a, NOBODY);
         r.a.waitFor("\"no answer\"", r.secs(15, 90),
                 s -> s.field("main", "calling").contains("no answer"));
-        if (listening) {
+        if (listening && r.modemA == Kind.PK232) {
             // The TNC gives up a moment after the program does, and is then in standby. The screen says
             // Listen all along, so only the command shows that it is true again.
             r.a.waitForCommand("PN", before, 20);

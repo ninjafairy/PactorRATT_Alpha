@@ -1,6 +1,6 @@
 # Two-station test rig
 
-Runs two copies of PactorRATT, one per PK-232, and works them by script: it presses the real buttons, records every byte to and from each TNC, and checks what each window shows. It was made to prove that moving the PK-232 code into a driver changes nothing.
+Runs two copies of PactorRATT, one per PK-232, and works them by script: it presses the real buttons, records every byte to and from each TNC, and checks what each window shows. It was made to prove that moving the PK-232 code into a driver changes nothing. It works with the PTC-II too.
 
 The rig is test code in `src/test/java/com/pactorratt/alpha/testrig`. It is never in a normal jar, and `buildAndPackage.ps1` stops if it ever finds it there.
 
@@ -58,6 +58,33 @@ Leave both sets of windows alone while it runs. They open, close and take the fo
 
 Other options: `-Only a,b` runs some scenarios, `-Baud` sets the port speed (9600), `-Call1` and `-Call2` set the callsigns (N0AAA and N0BBB), `-NoBuild` reuses the last test jar, `-SimNewFirmware` simulates firmware that returns to Listen after FEC, and `-SimPatched` firmware without the PD bug.
 
+## PTC-II
+
+`-Modem ptc2` runs the scenarios with PTC-IIs, and `-Modem2` sets another modem for station B. Those that are about something only a PK-232 has are left out, which leaves 35.
+
+| Folder in `src\test\resources` | Station A (`-Port1`) | Station B (`-Port2`) |
+|---|---|---|
+| `ptc2-baseline` | PTC-II, 4.1r | PTC-IIe, 4.1r |
+| `ptc2-baseline-swapped` | PTC-IIe, 4.1r | PTC-II, 4.1r |
+
+What is sent at connect and disconnect depends on the modem's own settings, because only what isn't right already is changed. So compare each modem with its own baseline. Before recording: both modems need `TXDELAY` and `CSDELAY` near the factory values (4 and 5), or a normal call can't work.
+
+**Recordings hold the modem's own callsign and connect text.** Take them out before they go into the project.
+
+```powershell
+.\testStations.ps1 -Sim -Modem ptc2 -Compare src\test\resources\ptc2-baseline
+```
+
+```powershell
+.\testStations.ps1 -Sim -Modem ptc2 -Modem2 pk232 -Only call-answered,text-both-ways
+```
+
+One real PTC-II can be tried by itself, with no cable. FEC and calls transmit, so they are only tried with `-NoRadio`, which is your word that no radio is connected. Without it, only connecting and settings are tried:
+
+```powershell
+.\testStations.ps1 -CheckPtc2 COM13 -NoRadio
+```
+
 ## What you get
 
 Each run has its own folder in `target\teststation`:
@@ -74,7 +101,7 @@ Print a capture as readable steps:
 
 ## How runs are compared
 
-Two correct runs never match byte for byte, so the comparison uses the commands and text each action sent, in order. Three things are left out: `OP` polls, which depend on timing; repeated `TC`, `RC` rounds in one abort; and the random text of the PD bug check. Callsigns don't have to match.
+Two correct runs never match byte for byte, so the comparison uses the commands and text each action sent, in order. Three things are left out: polls (`OP`, and a PTC-II's `G`), which depend on timing; repeated `TC`, `RC` rounds in one abort; and the random text of the PD bug check. Callsigns don't have to match.
 
 A renamed button counts as a difference, because the button press is part of the script. Record the scenario again when a change is on purpose, in both baselines: `-Only <scenario> -SaveBaseline <folder>`.
 
