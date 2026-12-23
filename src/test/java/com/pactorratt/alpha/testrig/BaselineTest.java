@@ -7,10 +7,15 @@ import com.pactorratt.alpha.hostmode.HostEvent;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.hostmode.LinkMessageParser;
 import com.pactorratt.alpha.hostmode.OpmodeParser;
-import com.pactorratt.alpha.hostmode.TncInitializer;
+import com.pactorratt.alpha.modem.DriverContext;
+import com.pactorratt.alpha.modem.OpenResult;
+import com.pactorratt.alpha.modem.RecordingPrompts;
+import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
 import com.pactorratt.alpha.util.DebugLog;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The code against what two real PK-232s did. A was v7.0a and B v7.2 in {@code pk232-baseline}, and the
  * other way round in {@code pk232-baseline-swapped}. Both were sent the same commands.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class BaselineTest {
 
     private static final Path RESOURCES = Path.of("src/test/resources");
@@ -65,15 +71,14 @@ class BaselineTest {
         ini.ensureFile();
         Files.writeString(ini.file(), initLines, StandardOpenOption.APPEND);
 
-        TncInitializer.InitResult result = new TncInitializer(new DebugLog(folder), () -> tnc,
-                null, null, null, null, null, folder).connect(config);
-        assertEquals(TncInitializer.Outcome.SUCCESS, result.outcome, result.message);
-        assertEquals(firmware, result.firmwareLabel);
-        // The program asks these two itself once setup is done.
-        assertTrue(text(result.session.sendCommand("ML", 1000).frame).contains("N0AAA"));
-        assertTrue(text(result.session.sendCommand("XO", 1000).frame).length() > 2);
-        result.session.close();
+        Pk232ModemDriver driver = new Pk232ModemDriver(
+                new DriverContext(new DebugLog(folder), folder, () -> tnc, null));
+        OpenResult result = driver.open(config, new RecordingPrompts(false));
+        assertEquals(OpenResult.connected(firmware, "N0AAA"), result);
+        // The controller asks this itself, until XMIT Inhibit moves into the driver.
+        assertFalse(driver.session().sendCommand("XO", 1000).text().isEmpty());
         assertEquals(List.of(), tnc.notSent());
+        driver.session().close();
     }
 
     @Test

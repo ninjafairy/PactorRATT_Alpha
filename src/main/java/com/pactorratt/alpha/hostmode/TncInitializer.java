@@ -7,7 +7,6 @@ import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.util.DebugLog;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -317,7 +316,7 @@ public final class TncInitializer {
     private void enableUbit10(HostSession session) throws IOException, InterruptedException {
         checkInterrupted();
         HostSession.CommandResponse response = session.sendCommand("UB10 ON", COMMAND_TIMEOUT_MS);
-        Boolean parsed = parseUbitEnabled(ubitQueryValue(response));
+        Boolean parsed = parseUbitEnabled(response.text());
         boolean ok = response.ok() || Boolean.TRUE.equals(parsed);
         if (!ok) {
             throw new IOException("Host command failed: UB10 ON (status=0x"
@@ -333,7 +332,7 @@ public final class TncInitializer {
         }
         try {
             HostSession.CommandResponse response = session.sendCommand("UB10 N", LEAVE_HOST_TIMEOUT_MS);
-            Boolean parsed = parseUbitEnabled(ubitQueryValue(response));
+            Boolean parsed = parseUbitEnabled(response.text());
             boolean ok = response.ok() || Boolean.FALSE.equals(parsed);
             if (ok) {
                 debugLog.info("Exit UB10 N");
@@ -347,27 +346,6 @@ public final class TncInitializer {
             String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
             debugLog.info("Exit UB10 N failed: " + msg);
         }
-    }
-
-    private static String ubitQueryValue(HostSession.CommandResponse response) {
-        if (response == null || response.frame == null || response.frame.payload == null) {
-            return "";
-        }
-        byte[] payload = response.frame.payload;
-        if (payload.length < 3) {
-            return "";
-        }
-        int start = 2;
-        if (payload[start] == 0x00) {
-            start++;
-        }
-        if (start >= payload.length) {
-            return "";
-        }
-        return new String(payload, start, payload.length - start, StandardCharsets.US_ASCII)
-                .replace("\r", "")
-                .replace("\n", "")
-                .trim();
     }
 
     private static Boolean parseUbitEnabled(String raw) {

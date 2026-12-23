@@ -47,6 +47,19 @@ public final class HostSession implements AutoCloseable {
         public boolean ok() {
             return statusCode == 0x00;
         }
+
+        /**
+         * A query's value: the ASCII after the two-letter mnemonic. Query replies have no status byte,
+         * but a leading {@code $00} is skipped if the firmware still sends one.
+         */
+        public String text() {
+            if (frame == null || frame.payload.length < 3) {
+                return "";
+            }
+            int start = frame.payload[2] == 0x00 ? 3 : 2;
+            return new String(frame.payload, start, frame.payload.length - start, StandardCharsets.US_ASCII)
+                    .replace("\r", "").replace("\n", "").trim();
+        }
     }
 
     private final ByteLink serial;

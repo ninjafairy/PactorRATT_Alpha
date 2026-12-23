@@ -34,7 +34,7 @@ final class SimTnc extends TestLink {
     private static final int CHARS_PER_SEND = 60;
     private static final String SIGN_ON = "\r\nSIMULATED PK-232, not a real TNC\r\nRelease 13.SEP.95\r\ncmd:";
     /** Supported v7.1 in {@code CompatChecker}. */
-    private static final int[] FINGERPRINT = {0x95, 0x09, 0x13, 0xC2};
+    private static final int[] V7_1 = {0x95, 0x09, 0x13, 0xC2};
 
     private enum Mode {
         STANDBY("Pt"), LISTEN("PN"), ARQ("PG"), FEC("PD");
@@ -48,6 +48,7 @@ final class SimTnc extends TestLink {
 
     private final SimAir air;
     private final boolean listenAfterFec;
+    private final int[] fingerprint;
     private final LinkedBlockingQueue<byte[]> toHost = new LinkedBlockingQueue<>();
     private final HostFrameCodec.FrameParser parser = new HostFrameCodec.FrameParser();
     private final StringBuilder commandLine = new StringBuilder();
@@ -85,6 +86,12 @@ final class SimTnc extends TestLink {
 
     /** @param listenAfterFec true to act like newer firmware, which returns to Listen after FEC */
     SimTnc(SimAir air, boolean listenAfterFec) {
+        this(air, listenAfterFec, V7_1);
+    }
+
+    /** @param fingerprint the four bytes the program identifies the firmware by */
+    SimTnc(SimAir air, boolean listenAfterFec, int[] fingerprint) {
+        this.fingerprint = fingerprint;
         this.air = air;
         this.listenAfterFec = listenAfterFec;
         air.listen(this::heard);
@@ -203,7 +210,7 @@ final class SimTnc extends TestLink {
             }
             case "MM" -> {
                 int i = address++ - 6;
-                reply(String.format("MM$%02X", i >= 0 && i < FINGERPRINT.length ? FINGERPRINT[i] : 0));
+                reply(String.format("MM$%02X", i >= 0 && i < fingerprint.length ? fingerprint[i] : 0));
             }
             case "IO" -> reply("IO$00");
             case "ML" -> {

@@ -1,0 +1,40 @@
+package com.pactorratt.alpha.modem;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Answers a driver's questions in a test, and keeps what it said. */
+public final class RecordingPrompts implements ModemPrompts {
+
+    private final boolean answer;
+    public final List<String> said = new ArrayList<>();
+    /** Run when a question is asked, before it is answered. */
+    public Runnable onQuestion = () -> {
+    };
+
+    public RecordingPrompts(boolean answer) {
+        this.answer = answer;
+    }
+
+    @Override
+    public void tell(String title, String message) {
+        said.add("tell " + title);
+    }
+
+    @Override
+    public void warn(String title, String message) {
+        said.add("warn " + title);
+    }
+
+    @Override
+    public void notice(String title, String message, int seconds) {
+        said.add("notice " + title);
+    }
+
+    @Override
+    public boolean confirm(String title, String intro, String copyable, String question) {
+        said.add("confirm " + title + ": " + copyable);
+        onQuestion.run();
+        return answer;
+    }
+}

@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.config;
 
 import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 
@@ -38,6 +39,8 @@ public final class AppConfig {
     // PactorRATT talks to the TNC) or SILENT (the default is taken quietly when it is missing).
 
     private String callsign = "";
+    /** Which modem to connect to, by its ID in {@link ModemDrivers}. Read at each connect. */
+    private String modem = ModemDrivers.DEFAULT_ID;
     private String comPort = "";
     private int baudRate = DEFAULT_BAUD_RATE;
     private int dataBits = DEFAULT_DATA_BITS;
@@ -121,8 +124,16 @@ public final class AppConfig {
         this.callsign = callsign == null ? "" : callsign.trim().toUpperCase(Locale.ROOT);
     }
 
+    public String getModem() {
+        return modem;
+    }
+
     public String getComPort() {
         return comPort;
+    }
+
+    public void setModem(String modem) {
+        this.modem = modem == null || modem.isBlank() ? ModemDrivers.DEFAULT_ID : modem.trim();
     }
 
     public void setComPort(String comPort) {

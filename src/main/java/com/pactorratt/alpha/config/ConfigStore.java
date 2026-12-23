@@ -70,7 +70,7 @@ public final class ConfigStore {
 
     /**
      * @param config   the settings to start with: what the file held, and defaults for the rest
-     * @param toPrompt {@link KnownSettings.Kind#PROMPT} settings that were missing or unreadable;
+     * @param toPrompt settings that were missing or unreadable and that the user must be asked for;
      *                 empty unless {@code state} is {@code LOADED}
      * @param notes    lines for the debug log, such as silent defaults
      * @param strict   false when the file wasn't strict JSON in UTF-8, so startup saves it once
@@ -248,7 +248,8 @@ public final class ConfigStore {
             String what = read == KnownSettings.Read.MISSING
                     ? "missing"
                     : "unreadable (" + settings.get(setting.key()) + ")";
-            if (setting.kind() == KnownSettings.Kind.PROMPT) {
+            KnownSettings.Kind kind = read == KnownSettings.Read.MISSING ? setting.kind() : setting.whenUnreadable();
+            if (kind == KnownSettings.Kind.PROMPT) {
                 toPrompt.add(setting);
                 notes.add(SETTINGS_FILE + ": " + setting.key() + " is " + what + "; asking at startup");
             } else {

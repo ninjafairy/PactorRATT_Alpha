@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 
@@ -31,6 +32,10 @@ import java.util.function.Function;
  *     line in the debug log.
  * </ul>
  *
+ * <p>Missing and unreadable are treated the same, except for {@code modem}. Missing means a file from
+ * before there was a choice, so the default is right. A name this build doesn't know means another
+ * modem is connected, and guessing would send it the wrong commands, so the user is asked.
+ *
  * <p><b>Adding a setting:</b> add its field and default to {@link AppConfig}, then an entry here,
  * marked {@code PROMPT} or {@code SILENT}. Keys this build doesn't list are kept as they are.
  */
@@ -44,7 +49,7 @@ public final class KnownSettings {
     /** The editor the startup prompt uses for a {@link Kind#PROMPT} setting. */
     public enum Editor {
         TEXT, MULTILINE, COM_PORT, BAUD_RATE, DATA_BITS, STOP_BITS, PARITY, FLOW_CONTROL,
-        COMMIT_MODE, CHECKBOX, CQ_REPEAT, NUMBER, NONE
+        COMMIT_MODE, CHECKBOX, CQ_REPEAT, NUMBER, MODEM, NONE
     }
 
     public static final Set<String> PARITIES = Set.of("NONE", "EVEN", "ODD");
@@ -62,10 +67,19 @@ public final class KnownSettings {
         private final Function<AppConfig, JsonElement> writer;
         private final Function<AppConfig, Object> getter;
         private final BiConsumer<AppConfig, Object> setter;
+        private final Kind whenUnreadable;
 
         private Setting(String key, String alias, Kind kind, String label, Editor editor, Reader reader,
                         Function<AppConfig, JsonElement> writer,
                         Function<AppConfig, Object> getter, BiConsumer<AppConfig, Object> setter) {
+            this(key, alias, kind, label, editor, reader, writer, getter, setter, kind);
+        }
+
+        private Setting(String key, String alias, Kind kind, String label, Editor editor, Reader reader,
+                        Function<AppConfig, JsonElement> writer,
+                        Function<AppConfig, Object> getter, BiConsumer<AppConfig, Object> setter,
+                        Kind whenUnreadable) {
+            this.whenUnreadable = whenUnreadable;
             this.key = key;
             this.alias = alias;
             this.kind = kind;
@@ -83,6 +97,11 @@ public final class KnownSettings {
 
         public Kind kind() {
             return kind;
+        }
+
+        /** What to do about a value that is there but can't be used. */
+        public Kind whenUnreadable() {
+            return whenUnreadable;
         }
 
         public String label() {
@@ -142,6 +161,18 @@ public final class KnownSettings {
     public static final List<Setting> ALL = List.of(
             text("callsign", Kind.PROMPT, "Local callsign", Editor.TEXT,
                     AppConfig::getCallsign, AppConfig::setCallsign),
+            new Setting("modem", null, Kind.SILENT, "Modem (this version doesn't have the saved one)",
+                    Editor.MODEM,
+                    (c, v) -> {
+                        if (!isString(v) || !ModemDrivers.names().containsKey(v.getAsString())) {
+                            return false;
+                        }
+                        c.setModem(v.getAsString());
+                        return true;
+                    },
+                    c -> new JsonPrimitive(c.getModem()),
+                    AppConfig::getModem, (c, v) -> c.setModem((String) v),
+                    Kind.PROMPT),
             text("comPort", Kind.PROMPT, "COM port", Editor.COM_PORT,
                     AppConfig::getComPort, AppConfig::setComPort),
             integer("baudRate", Kind.PROMPT, "Baud", Editor.BAUD_RATE,

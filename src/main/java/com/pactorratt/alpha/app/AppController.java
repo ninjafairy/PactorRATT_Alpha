@@ -7,47 +7,39 @@ import com.pactorratt.alpha.config.HostCommandIni;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.config.SavedFrequency;
 import com.pactorratt.alpha.hostmode.CallsignLineParser;
-import com.pactorratt.alpha.hostmode.CompatResult;
 import com.pactorratt.alpha.hostmode.DigitalLedState;
 import com.pactorratt.alpha.hostmode.HostEvent;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.hostmode.HostSession;
 import com.pactorratt.alpha.hostmode.LinkMessageParser;
 import com.pactorratt.alpha.hostmode.OpmodeParser;
-import com.pactorratt.alpha.hostmode.TncInitializer;
+import com.pactorratt.alpha.modem.DriverContext;
+import com.pactorratt.alpha.modem.ModemDriver;
+import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.ModemPrompts;
+import com.pactorratt.alpha.modem.OpenResult;
+import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
 import com.pactorratt.alpha.radio.Frequency;
-import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.SerialByteListener;
-import com.pactorratt.alpha.ui.CompatNotifyDialog;
-import com.pactorratt.alpha.ui.CompatWarningDialog;
 import com.pactorratt.alpha.ui.ConnectionWindow;
 import com.pactorratt.alpha.ui.DebugMonitorWindow;
 import com.pactorratt.alpha.ui.DebugSettingsDialog;
 import com.pactorratt.alpha.ui.DisplayMonitorWindow;
 import com.pactorratt.alpha.ui.MainWindow;
+import com.pactorratt.alpha.ui.ModemPromptDialogs;
 import com.pactorratt.alpha.ui.PdBugCheckWindow;
 import com.pactorratt.alpha.ui.ProgramSettingsDialog;
 import com.pactorratt.alpha.ui.StatusMonitorWindow;
 import com.pactorratt.alpha.ui.Ubit10MonitorWindow;
-import com.pactorratt.alpha.ui.UiColors;
 import com.pactorratt.alpha.ui.WindowPlacement;
 import com.pactorratt.alpha.util.DebugLog;
 
-import javax.swing.BorderFactory;
-import javax.swing.JButton;
-import javax.swing.JDialog;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
-import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Rectangle;
 import java.awt.Window;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -117,7 +109,9 @@ public final class AppController {
     private final ConfigStore configStore;
     private final AppConfig config;
     private final DebugLog debugLog;
-    private final TncInitializer tncInitializer;
+    private final ModemDrivers modemDrivers;
+    private final DriverContext driverContext;
+    private final ModemPrompts modemPrompts;
     private final CopyOnWriteArrayList<SerialByteListener> serialTaps = new CopyOnWriteArrayList<>();
     private final SerialByteListener serialTapFanout = (tx, data, off, len) -> {
         for (SerialByteListener listener : serialTaps) {
@@ -141,6 +135,9 @@ public final class AppController {
     private DisplayMonitorWindow displayMonitorWindow;
     private final List<ConnectionWindow> deadArqWindows = new ArrayList<>();
 
+    /** The connected modem, or null. */
+    private volatile ModemDriver modem;
+    /** The PK-232 session inside {@link #modem}, for the flows that haven't moved into its driver yet. */
     private volatile HostSession hostSession;
     /** ARQ ch0 text and text+control sends run here in FIFO order so they cannot overtake each other. */
     private final ExecutorService arqTxExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -158,7 +155,8 @@ public final class AppController {
     private final MacroFile macroFile;
     private volatile Thread connectThread;
     private final AtomicBoolean connectCancelled = new AtomicBoolean(false);
-    private volatile HostSession pendingSession;
+    /** A modem that didn't connect, its port left open for a monitor window. */
+    private volatile ModemDriver retainedModem;
 
     private volatile boolean tncConnected;
     /** Listen-on-start for this launch. Consumed by the first successful TNC connect. */
@@ -225,19 +223,20 @@ public final class AppController {
      * @param configStore the store startup read {@code settings.json} through, so saves keep the
      *                    settings this build doesn't know
      * @param config      the settings startup loaded, after any prompt for missing ones
-     * @param links       makes the unopened link each TNC connect uses
+     * @param modemDrivers the modems to choose from
      */
     public AppController(Path portableRoot, ConfigStore configStore, AppConfig config,
-                         Supplier<ByteLink> links) {
+                         ModemDrivers modemDrivers) {
         this.portableRoot = Objects.requireNonNull(portableRoot);
         this.configStore = Objects.requireNonNull(configStore);
         this.macroFile = new MacroFile(configStore.configDir());
         this.config = Objects.requireNonNull(config);
         this.debugLog = new DebugLog(portableRoot);
         this.debugLog.setEnabled(config.isDebugLogEnabled());
-        this.tncInitializer = new TncInitializer(
-                debugLog, links, serialTapFanout, this::showStartupMessageOnEdt, this::showCompatInfoOnEdt,
-                this::showCompatNotifyOnEdt, this::showInitWarningOnEdt, configStore.configDir());
+        this.modemDrivers = Objects.requireNonNull(modemDrivers);
+        this.driverContext = new DriverContext(debugLog, configStore.configDir(), modemDrivers.comPorts(),
+                serialTapFanout);
+        this.modemPrompts = new ModemPromptDialogs(this::mainWindow);
         this.tncConnected = false;
         frequencySaveTimer.setRepeats(false);
         loadMonitorLists();
@@ -685,36 +684,46 @@ public final class AppController {
                 || isDisplayMonitorOpen();
     }
 
-    /**
-     * On connect failure: keep the serial session if Debug or Status Monitor is open; otherwise close it.
-     */
-    private void retainOrCloseOnFailure(HostSession session) {
-        if (session == null || !session.isOpen()) {
+    /** After a failed connect: keep the port open if a monitor window is up, otherwise let the modem go. */
+    private void retainOrClose(ModemDriver failed) {
+        if (!failed.isOpen()) {
             return;
         }
         if (isAnyMonitorOpen()) {
-            pendingSession = session;
+            retainedModem = failed;
             debugLog.info("Keeping serial session open for monitor after connect failure");
         } else {
-            tncInitializer.abort(session);
-            if (pendingSession == session) {
-                pendingSession = null;
-            }
+            failed.close(false);
         }
     }
 
     private void closeRetainedDebugSession() {
-        HostSession pending = pendingSession;
-        pendingSession = null;
+        ModemDriver retained = retainedModem;
+        retainedModem = null;
+        closeModem(retained, false);
         if (!tncConnected) {
-            HostSession connected = hostSession;
-            hostSession = null;
-            tncInitializer.abort(pending);
-            tncInitializer.abort(connected);
+            closeModem(releaseModem(), false);
             debugLog.info("Closed serial session after Debug Monitor closed");
-        } else {
-            tncInitializer.abort(pending);
         }
+    }
+
+    private static void closeModem(ModemDriver closing, boolean programExit) {
+        if (closing != null) {
+            closing.close(programExit);
+        }
+    }
+
+    /** Forgets the connected modem and stops hearing it. The caller closes it, off the EDT. */
+    private ModemDriver releaseModem() {
+        ModemDriver released = modem;
+        detachHostEventListener(hostSession);
+        modem = null;
+        hostSession = null;
+        return released;
+    }
+
+    private static HostSession sessionOf(ModemDriver driver) {
+        return driver instanceof Pk232ModemDriver pk232 ? pk232.session() : null;
     }
 
     public Path portableRoot() {
@@ -755,17 +764,14 @@ public final class AppController {
         return hostSession;
     }
 
-    /** Prefer connected session; else open pending session (mid-init). */
+    /** The connected session, else one left open for a monitor after a failed connect. */
     public HostSession openHostSessionOrNull() {
         HostSession s = hostSession;
         if (s != null && s.isOpen()) {
             return s;
         }
-        s = pendingSession;
-        if (s != null && s.isOpen()) {
-            return s;
-        }
-        return null;
+        s = sessionOf(retainedModem);
+        return s != null && s.isOpen() ? s : null;
     }
 
     /**
@@ -810,7 +816,7 @@ public final class AppController {
             Boolean enabled = null;
             try {
                 HostSession.CommandResponse response = session.sendCommand("UB10", ARQ_HOST_TIMEOUT_MS);
-                enabled = parseUbitEnabled(hostQueryValue(response));
+                enabled = parseUbitEnabled(response.text());
                 debugLog.info("UBIT 10 query: " + (enabled == null ? "(unknown)" : enabled));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -896,7 +902,7 @@ public final class AppController {
             String error = null;
             try {
                 HostSession.CommandResponse response = session.sendCommand(cmd, ARQ_HOST_TIMEOUT_MS);
-                Boolean parsed = parseUbitEnabled(hostQueryValue(response));
+                Boolean parsed = parseUbitEnabled(response.text());
                 if (!response.ok() && parsed == null) {
                     error = cmd + " failed, status=0x" + Integer.toHexString(response.statusCode);
                 } else if (parsed != null && parsed != enabled) {
@@ -939,7 +945,7 @@ public final class AppController {
             String error = null;
             try {
                 HostSession.CommandResponse response = session.sendCommand(cmd, ARQ_HOST_TIMEOUT_MS);
-                Boolean xmitOk = parseXmitOk(hostQueryValue(response));
+                Boolean xmitOk = parseXmitOk(response.text());
                 if (!response.ok() && xmitOk == null) {
                     error = cmd + " failed, status=0x" + Integer.toHexString(response.statusCode);
                 } else if (xmitOk != null && xmitOk == inhibit) {
@@ -990,7 +996,7 @@ public final class AppController {
             Boolean enabled = null;
             try {
                 HostSession.CommandResponse response = session.sendCommand("TL", ARQ_HOST_TIMEOUT_MS);
-                enabled = parseTmailEnabled(hostQueryValue(response));
+                enabled = parseTmailEnabled(response.text());
                 debugLog.info("TMail query: " + (enabled == null ? "(unknown)" : enabled));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -1021,7 +1027,7 @@ public final class AppController {
             String error = null;
             try {
                 HostSession.CommandResponse response = session.sendCommand("TLN", ARQ_HOST_TIMEOUT_MS);
-                Boolean parsed = parseTmailEnabled(hostQueryValue(response));
+                Boolean parsed = parseTmailEnabled(response.text());
                 if (!response.ok() && parsed == null) {
                     error = "TLN failed, status=0x" + Integer.toHexString(response.statusCode);
                 } else if (parsed != null && parsed) {
@@ -2164,30 +2170,6 @@ public final class AppController {
     }
 
     /**
-     * Host {@code ML} query (Ch. 4 §4.3.1): reply is {@code ML} + verbose value, not ACK {@code $00}.
-     * Empty on timeout or a blank payload — does not fail TNC Connect.
-     */
-    private String queryMycall(HostSession session) {
-        if (session == null || !session.isOpen()) {
-            return "";
-        }
-        try {
-            HostSession.CommandResponse response = session.sendCommand("ML", ARQ_HOST_TIMEOUT_MS);
-            String value = hostQueryValue(response);
-            debugLog.info("ML query: " + (value.isEmpty() ? "(empty)" : value));
-            return value;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            debugLog.info("ML query interrupted");
-            return "";
-        } catch (IOException e) {
-            String msg = e.getMessage() == null ? "failed" : e.getMessage();
-            debugLog.info("ML query failed: " + msg);
-            return "";
-        }
-    }
-
-    /**
      * Host {@code XO} query after setup (and user {@code [INIT]}). The PK-232 keeps XMITOK
      * across power cycles and {@code RESTART}, so the menu checkbox follows the TNC.
      * Unknown reply or I/O failure: false (not inhibited), logged.
@@ -2198,7 +2180,7 @@ public final class AppController {
         }
         try {
             HostSession.CommandResponse response = session.sendCommand("XO", ARQ_HOST_TIMEOUT_MS);
-            String value = hostQueryValue(response);
+            String value = response.text();
             Boolean xmitOk = parseXmitOk(value);
             debugLog.info("XO query: " + (value.isEmpty() ? "(empty)" : value)
                     + (xmitOk == null ? " (unknown, assuming XMITOK ON)" : ""));
@@ -2212,35 +2194,6 @@ public final class AppController {
             debugLog.info("XO query failed: " + msg);
             return false;
         }
-    }
-
-    /**
-     * ASCII after the two-letter mnemonic. Query replies have no status byte; skip a leading
-     * {@code $00} if firmware still sends one. Strip a verbose {@code MYcall} prefix.
-     */
-    static String hostQueryValue(HostSession.CommandResponse response) {
-        if (response == null || response.frame == null || response.frame.payload == null) {
-            return "";
-        }
-        byte[] payload = response.frame.payload;
-        if (payload.length < 3) {
-            return "";
-        }
-        int start = 2;
-        if (payload[start] == 0x00) {
-            start++;
-        }
-        if (start >= payload.length) {
-            return "";
-        }
-        String raw = new String(payload, start, payload.length - start, StandardCharsets.US_ASCII)
-                .replace("\r", "")
-                .replace("\n", "")
-                .trim();
-        if (raw.length() >= 6 && raw.regionMatches(true, 0, "mycall", 0, 6)) {
-            raw = raw.substring(6).trim();
-        }
-        return raw;
     }
 
     private void sendHostOk(HostSession session, String mnemonic)
@@ -2417,12 +2370,6 @@ public final class AppController {
         debugLog.info((window != null ? window.kind() : "HOST") + ": " + text);
     }
 
-    private void attachHostEventListener(HostSession session) {
-        if (session != null) {
-            session.addListener(hostEventListener);
-        }
-    }
-
     private void detachHostEventListener(HostSession session) {
         if (session != null) {
             session.removeListener(hostEventListener);
@@ -2496,12 +2443,10 @@ public final class AppController {
      * treat it as a TNC disconnect. EDT.
      */
     private void onSerialFailure(String message) {
-        HostSession s = hostSession;
-        if (s == null) {
+        if (modem == null) {
             return;
         }
-        detachHostEventListener(s);
-        hostSession = null;
+        ModemDriver lost = releaseModem();
         String detail = message == null || message.isBlank() ? "serial read failed" : message;
         debugLog.info("TNC serial connection lost: " + detail);
         ConnectionWindow arq = activeArqWindow;
@@ -2511,7 +2456,7 @@ public final class AppController {
         }
         stopCallingUi();
         setTncConnected(false);
-        Thread closer = new Thread(() -> tncInitializer.abort(s), "tnc-serial-lost");
+        Thread closer = new Thread(() -> closeModem(lost, false), "tnc-serial-lost");
         closer.setDaemon(true);
         closer.start();
         JOptionPane.showMessageDialog(mainWindow,
@@ -2714,8 +2659,8 @@ public final class AppController {
     }
 
     /**
-     * TNC menu Connect: open COM, enter Host Mode, compat gate, coded init.
-     * Runs off the EDT. Main-window Connect issues Host PTConn ({@link #requestConnect}).
+     * TNC menu Connect: reach the selected modem, check it, and set it up. Runs off the EDT.
+     * Begin ARQ calls a station ({@link #requestConnect}).
      */
     public void connectTnc() {
         if (tncConnected) {
@@ -2725,10 +2670,10 @@ public final class AppController {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        if (config.getComPort() == null || config.getComPort().isBlank()) {
-            JOptionPane.showMessageDialog(mainWindow,
-                    "Select a COM port under Settings → COM Port before connecting.",
-                    "PactorRATT_Alpha",
+        ModemDriver next = modemDrivers.create(config.getModem(), driverContext);
+        String notReady = next.notReady(config);
+        if (notReady != null) {
+            JOptionPane.showMessageDialog(mainWindow, notReady, "PactorRATT_Alpha",
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
@@ -2736,44 +2681,24 @@ public final class AppController {
             return;
         }
         connectCancelled.set(false);
-        final HostSession retained = pendingSession;
-        pendingSession = null;
+        final ModemDriver retained = retainedModem;
+        retainedModem = null;
         if (mainWindow != null) {
             mainWindow.refreshConnectionState();
         }
+        if (next instanceof Pk232ModemDriver pk232) {
+            pk232.setHostEvents(hostEventListener);
+        }
 
         Thread worker = new Thread(() -> {
-            HostSession localPending = null;
             try {
-                tncInitializer.abort(retained);
-                TncInitializer.InitResult result = tncInitializer.connect(config);
-                if (result.session != null) {
-                    localPending = result.session;
-                    pendingSession = result.session;
-                }
-                if (connectCancelled.get()) {
-                    // Explicit disconnect/cancel — always close.
-                    tncInitializer.abort(result.session != null ? result.session : localPending);
-                    pendingSession = null;
-                    return;
-                }
-                result = handleInitResult(result);
-                if (connectCancelled.get()) {
-                    tncInitializer.abort(result.session != null ? result.session : localPending);
-                    pendingSession = null;
-                    return;
-                }
-                finishConnect(result);
+                closeModem(retained, false);
+                OpenResult result = next.open(config, modemPrompts);
+                finishConnect(next, result);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                HostSession toHandle = pendingSession != null ? pendingSession : hostSession;
-                if (connectCancelled.get()) {
-                    tncInitializer.abort(toHandle);
-                    pendingSession = null;
-                    hostSession = null;
-                } else {
-                    retainOrCloseOnFailure(toHandle);
-                    hostSession = null;
+                closeModem(next, false);
+                if (!connectCancelled.get()) {
                     runOnEdt(() -> {
                         setTncConnected(false);
                         JOptionPane.showMessageDialog(mainWindow,
@@ -2782,8 +2707,11 @@ public final class AppController {
                                 JOptionPane.INFORMATION_MESSAGE);
                     });
                 }
+            } catch (RuntimeException e) {
+                debugLog.info("The modem driver failed: " + e);
+                closeModem(next, false);
+                finishConnect(next, OpenResult.failed("The modem driver failed: " + e.getMessage()));
             } finally {
-                // Do not clear pendingSession here — may be retained for Debug Monitor.
                 tncBusy.set(false);
                 connectThread = null;
                 runOnEdt(() -> {
@@ -2798,65 +2726,30 @@ public final class AppController {
         worker.start();
     }
 
-    private TncInitializer.InitResult handleInitResult(TncInitializer.InitResult result)
-            throws InterruptedException {
-        if (result.outcome != TncInitializer.Outcome.WARN_NEEDS_CONFIRM) {
-            return result;
-        }
-        pendingSession = result.session;
-        int choice = showCompatWarningOnEdt(result.compat);
-        if (connectCancelled.get() || Thread.interrupted()) {
-            if (connectCancelled.get()) {
-                tncInitializer.abort(result.session);
-                pendingSession = null;
-            } else {
-                retainOrCloseOnFailure(result.session);
-            }
-            throw new InterruptedException("TNC connection cancelled");
-        }
-        if (choice == JOptionPane.YES_OPTION) {
-            return tncInitializer.continueAfterWarn(result.session, config, result.compat);
-        }
-        // User declined warn — still retain session for Debug Monitor if open.
-        return new TncInitializer.InitResult(
-                TncInitializer.Outcome.CANCELLED,
-                result.compat,
-                "Connection cancelled after compatibility warning.",
-                result.session,
-                result.firmwareLabel);
-    }
-
-    private void finishConnect(TncInitializer.InitResult result) {
+    private void finishConnect(ModemDriver opened, OpenResult result) {
         if (connectCancelled.get()) {
-            tncInitializer.abort(result.session);
-            pendingSession = null;
+            closeModem(opened, false);
             return;
         }
-        if (result.outcome == TncInitializer.Outcome.SUCCESS && result.session != null) {
-            // Publish session on worker thread before EDT update so disconnect can see it.
-            hostSession = result.session;
-            pendingSession = null;
-            attachHostEventListener(result.session);
-            tncMycall = queryMycall(result.session);
-            xmitInhibited = queryXmitInhibited(result.session);
-        } else if (result.session != null && result.session.isOpen()) {
-            retainOrCloseOnFailure(result.session);
+        if (result.connected()) {
+            // Publish on the worker thread before the EDT update so disconnect can see it.
+            modem = opened;
+            hostSession = sessionOf(opened);
+            tncMycall = result.callsign();
+            xmitInhibited = queryXmitInhibited(hostSession);
+        } else {
+            retainOrClose(opened);
         }
         runOnEdt(() -> {
             if (connectCancelled.get()) {
-                HostSession s = hostSession;
-                detachHostEventListener(s);
-                hostSession = null;
-                pendingSession = null;
-                tncInitializer.abort(s);
+                closeModem(releaseModem(), false);
                 setTncConnected(false);
                 return;
             }
-            switch (result.outcome) {
-                case SUCCESS -> {
+            switch (result.outcome()) {
+                case CONNECTED -> {
                     setTncConnected(true);
-                    String label = result.firmwareLabel == null ? "" : result.firmwareLabel;
-                    debugLog.info("TNC connected" + (label.isEmpty() ? "" : " (" + label + ")"));
+                    debugLog.info("TNC connected" + (result.model().isEmpty() ? "" : " (" + result.model() + ")"));
                     if (ubit10MonitorWindow != null && ubit10MonitorWindow.isDisplayable()) {
                         ubit10MonitorWindow.refreshUbit10FromTnc();
                     }
@@ -2867,58 +2760,44 @@ public final class AppController {
                         enterListenHostThenUi();
                     }
                 }
-                case HARD_REFUSE -> {
-                    hostSession = null;
+                case REFUSED -> {
                     setTncConnected(false);
-                    JOptionPane.showMessageDialog(mainWindow,
-                            result.message,
-                            "Unsupported TNC",
+                    JOptionPane.showMessageDialog(mainWindow, result.message(), "Unsupported TNC",
                             JOptionPane.ERROR_MESSAGE);
                 }
                 case FAILED -> {
-                    hostSession = null;
                     setTncConnected(false);
                     JOptionPane.showMessageDialog(mainWindow,
-                            result.message == null || result.message.isBlank()
-                                    ? "TNC connection failed."
-                                    : result.message,
+                            result.message().isBlank() ? "TNC connection failed." : result.message(),
                             "TNC connection failed",
                             JOptionPane.ERROR_MESSAGE);
                 }
                 case CANCELLED -> {
-                    hostSession = null;
                     setTncConnected(false);
                     debugLog.info("TNC connection cancelled by user");
-                }
-                case WARN_NEEDS_CONFIRM -> {
-                    hostSession = null;
-                    setTncConnected(false);
                 }
             }
         });
     }
 
-    /** TNC menu Disconnect: leave Host Mode, close the session, and clear connected flag. */
+    /** TNC menu Disconnect: let the modem go and clear the connected flag. */
     public void disconnectTnc() {
         disconnectTnc(false);
     }
 
     /**
-     * @param waitForClose if true, block until {@code HON} and port close finish (program exit).
+     * @param programExit if true, block until the modem is closed.
      */
-    private void disconnectTnc(boolean waitForClose) {
+    private void disconnectTnc(boolean programExit) {
         connectCancelled.set(true);
         Thread worker = connectThread;
         if (worker != null && worker.isAlive()) {
             worker.interrupt();
         }
 
-        final HostSession session = hostSession;
-        final HostSession pending = pendingSession;
-        detachHostEventListener(session);
-        detachHostEventListener(pending);
-        hostSession = null;
-        pendingSession = null;
+        final ModemDriver connected = releaseModem();
+        final ModemDriver retained = retainedModem;
+        retainedModem = null;
         setTncConnected(false);
         tncBusy.set(false);
         stopCallingUi();
@@ -2928,177 +2807,18 @@ public final class AppController {
         debugLog.info("TNC disconnect requested");
 
         Thread closer = new Thread(() -> {
-            tncInitializer.abort(session, waitForClose);
-            tncInitializer.abort(pending, waitForClose);
+            closeModem(connected, programExit);
+            closeModem(retained, programExit);
         }, "tnc-disconnect");
-        closer.setDaemon(!waitForClose);
+        closer.setDaemon(!programExit);
         closer.start();
-        if (waitForClose) {
+        if (programExit) {
             try {
                 closer.join(6000);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
-    }
-
-    private void showStartupMessageOnEdt(String message) throws InterruptedException {
-        if (!config.isDisplayStartup()) {
-            return;
-        }
-        if (SwingUtilities.isEventDispatchThread()) {
-            showStartupMessageDialog(message);
-            return;
-        }
-        try {
-            SwingUtilities.invokeAndWait(() -> showStartupMessageDialog(message));
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            throw new InterruptedException("Startup message dialog failed: " + e.getMessage());
-        }
-    }
-
-    private void showStartupMessageDialog(String message) {
-        String body = message == null ? "" : message.replace("\r\n", "\n").replace('\r', '\n');
-        String html = "<html><div style='text-align:center'>"
-                + escapeHtml(body).replace("\n", "<br>")
-                + "</div></html>";
-        JLabel label = new JLabel(html, SwingConstants.CENTER);
-        label.setOpaque(true);
-        label.setBackground(UiColors.PANEL_BG);
-        label.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 20));
-        JOptionPane.showMessageDialog(
-                mainWindow,
-                label,
-                "PK-232 Startup Message",
-                JOptionPane.INFORMATION_MESSAGE);
-    }
-
-    private void showInitWarningOnEdt(String title, String message) throws InterruptedException {
-        if (SwingUtilities.isEventDispatchThread()) {
-            showInitWarningDialog(title, message);
-            return;
-        }
-        try {
-            SwingUtilities.invokeAndWait(() -> showInitWarningDialog(title, message));
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            throw new InterruptedException("INIT warning dialog failed: " + e.getMessage());
-        }
-    }
-
-    private void showInitWarningDialog(String title, String message) {
-        String body = message == null ? "" : message.replace("\r\n", "\n").replace('\r', '\n');
-        JOptionPane.showMessageDialog(
-                mainWindow,
-                body,
-                title == null || title.isBlank() ? "INIT" : title,
-                JOptionPane.WARNING_MESSAGE);
-    }
-
-    private void showCompatInfoOnEdt(String message) {
-        if (!config.isDisplayStartup()) {
-            return;
-        }
-        if (SwingUtilities.isEventDispatchThread()) {
-            showCompatInfoDialog(message);
-            return;
-        }
-        SwingUtilities.invokeLater(() -> showCompatInfoDialog(message));
-    }
-
-    private void showCompatNotifyOnEdt(String starredLabel) {
-        if (SwingUtilities.isEventDispatchThread()) {
-            CompatNotifyDialog.show(mainWindow, starredLabel);
-            return;
-        }
-        SwingUtilities.invokeLater(() -> CompatNotifyDialog.show(mainWindow, starredLabel));
-    }
-
-    private void showCompatInfoDialog(String message) {
-        String body = message == null ? "" : message.replace("\r\n", "\n").replace('\r', '\n');
-        String html = "<html><div style='text-align:center'>"
-                + escapeHtml(body).replace("\n", "<br>")
-                + "</div></html>";
-
-        JDialog dialog = new JDialog(mainWindow, "TNC Firmware / Hardware", false);
-        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
-
-        JLabel label = new JLabel(html, SwingConstants.CENTER);
-        label.setOpaque(true);
-        label.setBackground(UiColors.PANEL_BG);
-        label.setBorder(BorderFactory.createEmptyBorder(12, 20, 8, 20));
-
-        JButton ok = new JButton("OK");
-        JPanel buttonPanel = new JPanel();
-        buttonPanel.setBackground(UiColors.PANEL_BG);
-        buttonPanel.add(ok);
-
-        JPanel content = new JPanel(new BorderLayout());
-        content.setBackground(UiColors.PANEL_BG);
-        content.add(label, BorderLayout.CENTER);
-        content.add(buttonPanel, BorderLayout.SOUTH);
-        content.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
-
-        dialog.getContentPane().add(content);
-        dialog.getContentPane().setBackground(UiColors.PANEL_BG);
-
-        Timer timer = new Timer(4000, e -> dialog.dispose());
-        timer.setRepeats(false);
-        dialog.addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowOpened(WindowEvent e) {
-                timer.start();
-            }
-
-            @Override
-            public void windowClosed(WindowEvent e) {
-                timer.stop();
-            }
-        });
-        ok.addActionListener(e -> {
-            timer.stop();
-            dialog.dispose();
-        });
-
-        dialog.pack();
-        dialog.setLocationRelativeTo(mainWindow);
-        dialog.setVisible(true);
-    }
-
-    private static String escapeHtml(String text) {
-        return text
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;");
-    }
-
-    private int showCompatWarningOnEdt(CompatResult compat) throws InterruptedException {
-        if (SwingUtilities.isEventDispatchThread()) {
-            return CompatWarningDialog.show(mainWindow, compat);
-        }
-        final int[] choice = {JOptionPane.CLOSED_OPTION};
-        try {
-            SwingUtilities.invokeAndWait(() ->
-                    choice[0] = CompatWarningDialog.show(mainWindow, compat));
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            throw new InterruptedException("Compat warning dialog failed: " + e.getMessage());
-        }
-        return choice[0];
-    }
-
-    private int showConfirmOnEdt(String message, String title, int optionType, int messageType)
-            throws InterruptedException {
-        if (SwingUtilities.isEventDispatchThread()) {
-            return JOptionPane.showConfirmDialog(mainWindow, message, title, optionType, messageType);
-        }
-        final int[] choice = {JOptionPane.CLOSED_OPTION};
-        try {
-            SwingUtilities.invokeAndWait(() ->
-                    choice[0] = JOptionPane.showConfirmDialog(
-                            mainWindow, message, title, optionType, messageType));
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            throw new InterruptedException("Confirm dialog failed: " + e.getMessage());
-        }
-        return choice[0];
     }
 
     public AppMode mode() {
@@ -4027,9 +3747,9 @@ public final class AppController {
         deadArqWindows.add(preview);
     }
 
-    /** Dev Tools: same non-blocking *in testing* notify used on Connect for {@code 93 03 05 E3}. */
+    /** Dev Tools: the notice a connect shows for firmware that is still in testing. */
     public void previewInTestingNotify() {
-        runOnEdt(() -> CompatNotifyDialog.show(mainWindow, CompatNotifyDialog.PREVIEW_STARRED_LABEL));
+        modemPrompts.notice("TNC compatibility", "in testing PK-900  Bugs may be present", 5);
     }
 
     public void onConnectionWindowClosed(ConnectionWindow window) {

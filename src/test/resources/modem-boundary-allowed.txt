@@ -1,0 +1,20 @@
+# Modem-specific lines still outside a driver, by file. ModemBoundaryTest counts them.
+# A number may only go down. The work is finished when this file is empty.
+421 app/AppController.java
+6 config/AppConfig.java
+2 config/CommitMode.java
+20 config/HostCommandIni.java
+1 config/KnownSettings.java
+1 config/MacroFile.java
+2 serial/SerialPortService.java
+1 ui/AboutDialog.java
+75 ui/ConnectionWindow.java
+11 ui/DebugMonitorWindow.java
+1 ui/DebugSettingsDialog.java
+6 ui/DisplayMonitorWindow.java
+11 ui/MainWindow.java
+3 ui/PdBugCheckWindow.java
+3 ui/ProgramSettingsDialog.java
+1 ui/StartupWarningDialog.java
+10 ui/StatusMonitorWindow.java
+21 ui/Ubit10MonitorWindow.java

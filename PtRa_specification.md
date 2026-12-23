@@ -37,9 +37,9 @@ Station A and Station B each run PactorRATT_Alpha on a supported PK-232. A confi
 
 | Area | Requirement |
 |---|---|
-| Hardware | One PK-232-class TNC with Pactor firmware, user-selected COM port |
+| Hardware | One Pactor modem at a time, through its driver. The PK-232 with Pactor firmware, on a user-selected COM port, is the only one so far |
 | Air mode | Pactor only (ARQ, Listen/`PTList`, Unproto/`PTSend`) |
-| Host protocol | PK-232 Host Mode framing and commands |
+| Host protocol | Whatever the modem's driver uses. PK-232: Host Mode framing and commands |
 | UI | Swing, AIM 3.x spirit, main + connection windows |
 | Chat | ARQ App TX + Send + Flush ISS (Line/Message commit); Listen App TX + FEC; combined transcript |
 | Identity | One configured callsign written to both `MYCALL` and `MYPTCALL` |
@@ -56,7 +56,8 @@ Station A and Station B each run PactorRATT_Alpha on a supported PK-232. A confi
 - Encryption / obfuscation of content
 - Logging to an online service. Sending a contact to a logging program on the same PC is in scope (`docs/DXKeeper_Logging_Integration.md`)
 - Mobile apps
-- Non-PK-232 TNCs / generic TNC abstraction layer
+- Modems that don't speak Pactor, such as VARA and ARDOP
+- Loading modem drivers from outside the jar
 - EAS-driven per-character color confirmation (Alpha uses EAS off)
 - Grey→green / TX-empty confirm coloring (local outbound stays grey)
 - Morse-ID disconnect (`CTRL-F`)
@@ -148,8 +149,10 @@ Compat and unknown-fingerprint dialogs instruct the user to email: **KJ7RBS@gmai
 ```text
 app        — lifecycle, mode coordinator, window wiring
 ui         — Swing windows/dialogs/status (EDT only)
-hostmode   — Host framing, commands, events, init, compat, outbound drain
-serial     — jSerialComm wrapper (used only by hostmode)
+modem      — what the program asks of any modem, and the list of modems
+modem.pk232 — the PK-232 driver
+hostmode   — the PK-232 driver's insides: Host framing, commands, events, init, compat, outbound drain
+serial     — jSerialComm wrapper (used only by drivers)
 config     — `{jarDir}/config/` settings, buddies, heard/mentioned, config.ini
 util       — per-launch debug log under `{jarDir}/config/` (when enabled)
 ```
@@ -158,8 +161,7 @@ Rules:
 
 - `ui` must not open the serial port.
 - `ui` talks to `app` / controller APIs, not raw Host bytes.
-- `hostmode` owns the TNC session.
-- No generic “any TNC” interface; PK-232 Host Mode only.
+- The modem's driver owns the session. Nothing outside a driver may contain code that is true of only one modem (`docs/Modem_Driver_API.md`).
 
 ### 5.2 Threading
 
@@ -448,6 +450,7 @@ Parse command response code `c` for errors (`0x00` ack, `0x0A` need MYCALL, etc.
 
 ## 10. Pactor control map (UI → Host)
 
+What each control sends, from recordings: `docs/Modem_Driver_API.md`, PK-232 control map  
 Command encyclopedia: `docs/HostCommands - Trimmed.md`  
 Operator flows: `docs/Pactor_Chapter.md`
 
@@ -463,9 +466,9 @@ Operator flows: `docs/Pactor_Chapter.md`
 | Handover with text | Send Program canned handover text as data, then `PTOver` |
 | Seize link | `AG` / `ACHG` (confirmed to work in Pactor despite older AMTOR-centric wording) |
 | Disconnect after clearing TX | Embed `<CTRL-D>` so link ends after TNC TX empty (clean; Ch.11) |
-| Disconnect immediately | **Stub** — do not call `RC`/`Rcve` until confirmed on hardware |
+| Disconnect immediately | `TC`, then `<CTRL-D>` |
 | Disconnect with text | Send Program canned disconnect text, then clean `<CTRL-D>` path |
-| Abort | Listen enabled → `PN`; else → `Pt` |
+| Abort | `TC`, then `RC`, up to 10 rounds until `OP` shows the link or FEC is down. Then `PN` if Listen is on |
 | Clear TNC TX | `TC` / `TCLEAR` |
 | Save chat | Write transcript to file |
 

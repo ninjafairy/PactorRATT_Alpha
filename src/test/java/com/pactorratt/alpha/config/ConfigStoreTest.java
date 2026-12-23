@@ -177,6 +177,27 @@ class ConfigStoreTest {
         assertTrue(loaded.notes().stream().anyMatch(n -> n.contains("outgoingText is unreadable")));
     }
 
+    /** As in every file written before there was a choice of modem. */
+    @Test
+    void missingModemIsThePk232WithoutAsking() throws IOException {
+        JsonObject settings = complete();
+        settings.remove("modem");
+        ConfigStore.LoadResult loaded = read(settings);
+        assertTrue(loaded.toPrompt().isEmpty(), () -> "prompted for " + keys(loaded.toPrompt()));
+        assertEquals("pk232", loaded.config().getModem());
+    }
+
+    /** As after rolling back from a build that had another modem. A guess would send it PK-232 commands. */
+    @Test
+    void unknownModemIsAskedForAndNeverGuessed() throws IOException {
+        for (JsonPrimitive other : List.of(new JsonPrimitive("someday"), new JsonPrimitive(""),
+                new JsonPrimitive(232))) {
+            JsonObject settings = complete();
+            settings.add("modem", other);
+            assertEquals(List.of("modem"), keys(read(settings).toPrompt()), () -> "for " + other);
+        }
+    }
+
     @Test
     void clampsAndWholeDecimalsAreReadable() throws IOException {
         JsonObject settings = complete();

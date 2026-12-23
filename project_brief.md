@@ -119,7 +119,8 @@ Packaged **Build 46** (ARQ live Compose revert). Launch the newest jar in `Build
 | Stations tree menus | Double-click a callsign → fill field + Connect. Right-click **Heard/Mentioned/`<C>onnect` folder** → Clear (empty that list; Connect Clear also drops the in-memory streak window). Right-click **Heard/Mentioned/`<C>onnect` call** → Add buddy (insert at top of Buddies if new) + Clear (remove from this list only). Right-click **Buddies call** → Move to top + Remove. Placeholders `(…)` have no menu. |
 | ARQ Compose | **App TX + Compose + Send + Flush ISS.** Program **Line / Message** commit. **LINE:** Enter commits the current line (Shift+Enter = newline). **MESSAGE:** Enter = newline; Send commits all non-empty lines. **IRS:** commits queue in App TX. **ISS:** commits go to Host ch0 + grey transcript (`toHostDataBytes` appends trailing CR). **IRS→ISS** (OPMODE or Flush ISS): drain App TX to Host. A pending CHO hold queues commits the same way, without flipping the status role. While that hold is pending and status still says ISS, the App TX title is **queued until next ISS**. Disc. when finished still drains App TX then `$04`. CHO after traffic does not. |
 | Listen Compose | Same Line/Message commit. Send → App TX. **FEC / End TX** = `PD` + data + CTRL-D. **CQ:** canned CQ × CQ repeat on that FEC path; does not use App TX. |
-| Out of scope | File xfer, BBS, Winlink, encryption, mobile, Morse-ID disconnect, auto-AAB, other TNCs, **grey→green / TX-empty confirm coloring** |
+| Other modems | Pactor modems only, each behind a driver. The PK-232 is the first. [`docs/Modem_Driver_API.md`](docs/Modem_Driver_API.md) |
+| Out of scope | File xfer, BBS, Winlink, encryption, mobile, Morse-ID disconnect, auto-AAB, modems that don't speak Pactor, **grey→green / TX-empty confirm coloring** |
 
 ### Session 2026-09-10 → 2026-09-14 (detailed)
 
@@ -515,7 +516,11 @@ app/
                             HostEvent INBOUND_DATA + COMMAND_RESPONSE (OPMODE) + LINK_MESSAGE,
                             debug/status/compat/startup dialogs, session retain,
                             ensure config.ini on start
-hostmode/
+modem/
+  ModemDriver.java          what the program asks of any modem
+  ModemDrivers.java         the list of modems
+  pk232/Pk232ModemDriver.java  connect, check, setup, close
+hostmode/                   inside the PK-232 driver
   HostFrameCodec.java       SOH/CTL/ETB + DLE; encodeData; classifyCtl;
                             MAX_HOST_TO_TNC_PAYLOAD (330); isDataAck / isDataStatusError;
                             FrameParser (reset buffers on ETB)
@@ -567,7 +572,7 @@ Run.txt                     launch the newest jar in Builds
 
 ## Explicit non-goals (reminder)
 
-File transfer, multi-user, store-and-forward, BBS, Winlink, encryption, logging to an online service (a logging program on the same PC is allowed), mobile apps, non-PK-232 TNCs, EAS/per-char confirm coloring, **grey→green / TX-empty confirm coloring**, Morse-ID disconnect, auto-`AAB`, Spring/DI frameworks, generic TNC abstraction layers.
+File transfer, multi-user, store-and-forward, BBS, Winlink, encryption, logging to an online service (a logging program on the same PC is allowed), mobile apps, modems that don't speak Pactor, EAS/per-char confirm coloring, **grey→green / TX-empty confirm coloring**, Morse-ID disconnect, auto-`AAB`, Spring/DI frameworks, loading modem drivers from outside the jar.
 
 ---
 

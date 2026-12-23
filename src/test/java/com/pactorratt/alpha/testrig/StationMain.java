@@ -3,6 +3,7 @@ package com.pactorratt.alpha.testrig;
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.app.BuildInfo;
 import com.pactorratt.alpha.app.PactorRattAlphaApp;
+import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.SerialPortService;
 
@@ -52,10 +53,10 @@ public final class StationMain {
 
         Map<String, ByteLink> simulated = new ConcurrentHashMap<>();
         PactorRattAlphaApp.run(
-                () -> new RigLink(port -> port.startsWith(SIM_PREFIX)
+                ModemDrivers.builtIn(() -> new RigLink(port -> port.startsWith(SIM_PREFIX)
                         // Kept between connects, as a real TNC keeps its settings.
                         ? simulated.computeIfAbsent(port, StationMain::simulate)
-                        : new SerialPortService(), capture),
+                        : new SerialPortService(), capture)),
                 controller::set);
     }
 

@@ -15,7 +15,9 @@ In-repo copy of the Cursor architecture plan. Normative product rules also live 
 
 ### Explicit non-goals
 
-File transfer, multi-user, store-and-forward, BBS, Winlink, encryption, logging to an online service (a logging program on the same PC is allowed), mobile apps, non-PK-232 TNCs, EAS/per-char confirm coloring, grey→green / TX-empty confirm coloring, Morse-ID disconnect (`CTRL-F`), auto-`AAB`, Spring/DI frameworks, generic TNC abstraction layers.
+File transfer, multi-user, store-and-forward, BBS, Winlink, encryption, logging to an online service (a logging program on the same PC is allowed), mobile apps, modems that don't speak Pactor, EAS/per-char confirm coloring, grey→green / TX-empty confirm coloring, Morse-ID disconnect (`CTRL-F`), auto-`AAB`, Spring/DI frameworks, loading modem drivers from outside the jar.
+
+Other Pactor modems used to be on this list. They are now allowed, each behind a driver: see [`Modem_Driver_API.md`](Modem_Driver_API.md).
 
 ---
 
@@ -50,8 +52,10 @@ One JVM process. Layered packages (no Spring):
 |---|---|
 | `app` | Lifecycle, mode coordinator, window orchestration |
 | `ui` | Main / Listen / ARQ windows, dialogs, status bar (EDT only) |
-| `hostmode` | Frame codec, command send, event demux, init/compat, outbound drain |
-| `serial` | jSerialComm port open/read/write (used only by `hostmode`) |
+| `modem` | What the program asks of any modem, and the list of modems. See [`Modem_Driver_API.md`](Modem_Driver_API.md) |
+| `modem.pk232` | The PK-232 driver. Connects, checks, sets up and closes. The rest is moving in |
+| `hostmode` | The PK-232 driver's insides: frame codec, command send, event demux, init/compat, outbound drain |
+| `serial` | jSerialComm port open/read/write (used only by drivers) |
 | `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, `config.ini` |
 | `radio` | Dial frequency parsing, display, and ham bands. No I/O and no link to the TNC |
 | `logging` | Logging program choice, one contact, and the DXKeeper message and sender. No link to the TNC |
@@ -192,21 +196,7 @@ Reference: [`docs/PK232_HostMode_Reference.md`](docs/PK232_HostMode_Reference.md
 
 ## 7. Control map (UI â†’ TNC)
 
-| UI action | Host / data action |
-|---|---|
-| Set callsign | `ML` (`MYCALL`) **and** `Mf` (`MYPTCALL`) from one config value |
-| Listen on/off | `PN` / return to `Pt` |
-| Connect | `PG` + callsign (`LP:` prefixes `!` unless already present; `!CALL` still allowed manually) |
-| FEC send (UI) | `PD` (`PTSend`); end with `<CTRL-D>` (RECEIVE char) |
-| Handover | Append `PTOver` char (`PV`, default `<CTRL-Z>`) |
-| Handover with text | Canned text â†’ `PTOver` |
-| Disconnect after TX clear | Embed `<CTRL-D>` in outbound data |
-| Disconnect immediately | **Stub** â€” no `RC` until manually confirmed |
-| Abort | Listen enabled â†’ `PN`; else â†’ `Pt` |
-| Seize | `AG` (`ACHG`) while IRS |
-| Disconnect with text | Canned text â†’ clean `<CTRL-D>` |
-| Clear TNC TX | `TC` (`TCLEAR`) |
-| Save chat | Local file dump of transcript |
+What each control sends to the PK-232 is in [`Modem_Driver_API.md`](Modem_Driver_API.md#pk-232-control-map), taken from recordings of two real TNCs. This section used to have its own table, which no longer matched the code.
 
 **Alpha init defaults after Host open + compat:** `EAS OFF`, `PT200 ON`, `PTHUFF OFF`, `WORDOUT OFF`, `HPOLL OFF`, enter `Pt`, set calls, mirror wrap (`AA` / `ACRDisp`) as configured.
 

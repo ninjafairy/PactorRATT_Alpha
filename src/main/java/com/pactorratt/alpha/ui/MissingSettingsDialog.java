@@ -5,6 +5,7 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.config.KnownSettings;
+import com.pactorratt.alpha.modem.ModemDrivers;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -214,6 +215,13 @@ public final class MissingSettingsDialog extends JDialog {
                 combo.setSelectedItem(value);
                 editor = combo;
                 read = combo::getSelectedItem;
+            }
+            case MODEM -> {
+                List<String> ids = List.copyOf(ModemDrivers.names().keySet());
+                JComboBox<String> combo = new JComboBox<>(ModemDrivers.names().values().toArray(new String[0]));
+                combo.setSelectedIndex(Math.max(0, ids.indexOf(value)));
+                editor = combo;
+                read = () -> ids.get(combo.getSelectedIndex());
             }
             case COMMIT_MODE -> {
                 JComboBox<String> combo = new JComboBox<>(COMMIT_LABELS);
