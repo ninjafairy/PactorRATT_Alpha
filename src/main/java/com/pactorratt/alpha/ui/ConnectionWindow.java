@@ -1,5 +1,7 @@
 package com.pactorratt.alpha.ui;
 
+import com.pactorratt.alpha.modem.Feature;
+import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.app.BuildInfo;
 import com.pactorratt.alpha.app.CallsignLineParser;
@@ -105,7 +107,6 @@ public final class ConnectionWindow extends JFrame {
     }
 
     private static final char BACKSPACE = 0x08;
-    private static final String SEND_FEC_TIP = "FEC mode command → buffer → CTRL-D end";
     private static final String CQ_TIP =
             "Canned CQ block × CQ repeat, then CQ Footer. Right-click to edit.";
     private static final Color MAILBOX_RED = Color.RED;
@@ -164,7 +165,7 @@ public final class ConnectionWindow extends JFrame {
     private final TxChip txChip = new TxChip();
     private final JLabel noticeLabel = new JLabel(" ");
     private final JButton sendButton = new JButton("Send");
-    /** ARQ only: TMail warning under Send. Null on Listen windows. */
+    /** ARQ only: warns under Send when the modem's mailbox is on. Null on Listen windows. */
     private JButton mailboxButton;
     private Timer mailboxFlashTimer;
     private Timer mailboxHideTimer;
@@ -194,6 +195,9 @@ public final class ConnectionWindow extends JFrame {
     private Instant linkEndedAt;
     /** Listen only. Chosen on the window; not saved. */
     private final Map<JRadioButton, FecMode> fecButtons = new LinkedHashMap<>();
+    private final JPanel fecModeBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    /** Set the tips that say how the modem does something. */
+    private final List<Runnable> modemTips = new ArrayList<>();
     private JPanel macroPanel;
     private JSplitPane contentSplit;
     private JPanel bottomPane;
@@ -206,14 +210,14 @@ public final class ConnectionWindow extends JFrame {
     /** The link's speed, or null until the modem says. */
     private LinkState.Speed speed;
     /**
-     * Set on HO press, before the Host ack. Locks every Controls button except Abort, Seize,
+     * Set on HO press, before the modem has it. Locks every Controls button except Abort, Seize,
      * and Save transcript, and holds chat in App TX, until the modem shows IRS (the changeover
      * was consumed) then ISS again. Presses happen while ISS, so the next IRS counts.
      */
     private volatile boolean handoverLocked;
     private boolean handoverSawIrs;
     private boolean handoverSeenIssSinceLock;
-    /** Current inbound line (after {@code $08}); Listen newline scan for Heard/Mentioned/Connect. */
+    /** Current inbound line, after backspaces; Listen newline scan for Heard/Mentioned/Connect. */
     private final StringBuilder inboundLine = new StringBuilder();
     private Consumer<String> inboundLineListener;
     /** Demo ARQ window: cycles every link-status chip state. Ignores live updates. */
@@ -251,6 +255,7 @@ public final class ConnectionWindow extends JFrame {
         statusPrefix.setName("role");
         txChip.setName("linkStatus");
         buildUi();
+        applyModem();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(enterKeyDispatcher);
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -402,12 +407,28 @@ public final class ConnectionWindow extends JFrame {
                 b.setEnabled(sessionActive);
             } else if (b == sendFecButton || b == cqButton) {
                 b.setEnabled(sessionActive && !xmitInhibited);
-                String tip = b == cqButton ? CQ_TIP : SEND_FEC_TIP;
-                b.setToolTipText(xmitInhibited ? MainWindow.XMIT_INHIBIT_TIP : tip);
+                b.setToolTipText(xmitInhibited ? MainWindow.XMIT_INHIBIT_TIP : b == cqButton ? CQ_TIP
+                        : app.tip("Send what is in App TX to anyone listening", ModemAction.SEND_FEC, ""));
             } else {
                 b.setEnabled(sessionActive && !holdControls);
             }
         }
+    }
+
+    /** Shows what the selected modem can do and how it does it, and hides what it can't. EDT. */
+    public void applyModem() {
+        modemTips.forEach(Runnable::run);
+        if (kind == Kind.ARQ) {
+            seizeButton.setVisible(app.hasFeature(Feature.SEIZE));
+        } else {
+            boolean fec = app.hasFec();
+            sendFecButton.setVisible(fec);
+            cqButton.setVisible(fec);
+            abortButton.setVisible(fec);
+            fillFecModeBox(app.fecModes());
+        }
+        applyControlLocks();
+        scheduleFitButtonAreas();
     }
 
     /** EDT. Re-apply the control locks after a FEC send starts or ends, or XMIT Inhibit changes. */
@@ -450,12 +471,12 @@ public final class ConnectionWindow extends JFrame {
         noticeLabel.setText(text == null || text.isBlank() ? " " : text);
     }
 
-    /** Listen only: completed inbound lines (no trailing newline), after {@code $08}. */
+    /** Listen only: completed inbound lines (no trailing newline), after backspaces. */
     public void setInboundLineListener(Consumer<String> listener) {
         this.inboundLineListener = listener;
     }
 
-    /** Append remote (inbound Host) text to the transcript. EDT-safe. */
+    /** Append text from the other station to the transcript. EDT-safe. */
     public void appendRemoteText(String text) {
         if (text == null || text.isEmpty()) {
             return;
@@ -470,7 +491,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Inbound only: print text, interpret {@code $08} as backspace on the current line.
+     * Inbound only: print text, with a backspace erasing on the current line.
      * Does not delete a newline or walk onto the previous line; extra BS is consumed.
      */
     private void applyInboundTranscript(String normalized) {
@@ -778,23 +799,23 @@ public final class ConnectionWindow extends JFrame {
             disconnect.setBorder(BorderFactory.createTitledBorder("Disconnect"));
             JPanel emergency = sideBox("Emergency");
             addSideButton(changeover, "Dump traffic & CHO NOW!",
-                    "TClear (TC) then ch0 CTRL-Z $1A",
+                    "Hand the link over now and drop unsent text", ModemAction.CHANGEOVER_NOW,
                     () -> app.arqHandoverNow(this));
             addSideButton(changeover, "CHO after traffic",
-                    "ch0 CTL $20, payload CTRL-Z $1A. Waits for the Host data-ack. Does not clear the TNC buffer.",
+                    "Hand the link over once everything has been sent", ModemAction.SEND_THEN_CHANGEOVER,
                     () -> app.arqHoAfterTxClear(this));
             addSideButton(changeover, "Canned CHO",
-                    "Canned handover text + CTRL-Z $1A in the same ch0 block",
+                    "Send the canned handover text, then hand the link over", ModemAction.SEND_THEN_CHANGEOVER,
                     () -> app.arqHoWithText(this));
             closeSideBox(changeover);
             JButton discFinished = addControl(new JPanel(), "Disc. when finished",
-                    "Flush App TX, then ch0 CTRL-D $04 after TNC TX empty",
+                    "Disconnect once everything has been sent, App TX too", ModemAction.SEND_THEN_DISCONNECT,
                     () -> app.arqDiscAfterTxClear(this));
             JButton discNow = addControl(new JPanel(), "Disconnect now",
-                    "TClear (TC) then ch0 CTRL-D $04",
+                    "Disconnect now and drop unsent text", ModemAction.DISCONNECT_NOW,
                     () -> app.arqDisconnectNow(this));
             JButton discCanned = addControl(new JPanel(), "Canned text disc.",
-                    "Canned disconnect text + CTRL-D $04 in the same ch0 block",
+                    "Send the canned disconnect text, then disconnect", ModemAction.SEND_THEN_DISCONNECT,
                     () -> app.arqDiscWithText(this));
             JButton saveTranscript = saveTranscriptButton();
             JButton logQso = logQsoButton();
@@ -809,18 +830,18 @@ public final class ConnectionWindow extends JFrame {
             discGrid.add(new JLabel());
             discGrid.add(logQso);
             disconnect.add(discGrid);
-            addSideAbort(emergency,
-                    "Abort link (TC, then RC). Press twice.",
+            addSideAbort(emergency, "Force the link down", "Press twice.",
                     this::onAbortPressed);
             addEmergencyDisconnect(emergency);
-            seizeButton = addSideButton(emergency, "Seize", "Seize link / ACHG (Host AG)",
+            seizeButton = addSideButton(emergency, "Seize",
+                    "Take the link while the other station is sending", ModemAction.SEIZE,
                     () -> app.arqSeize(this));
             closeSideBox(emergency);
             p = new ArqControlsRow(changeover, disconnect, emergency);
         } else {
             EdgeJustifiedPanel split = new EdgeJustifiedPanel();
-            sendFecButton = addControl(split.left(), "Send FEC", SEND_FEC_TIP, this::fecEndTx);
-            cqButton = addControl(split.left(), "CQ", CQ_TIP, this::sendCq);
+            sendFecButton = addControl(split.left(), "Send FEC", this::fecEndTx);
+            cqButton = addControl(split.left(), "CQ", this::sendCq);
             cqButton.addMouseListener(new MouseAdapter() {
                 private void showEditor(MouseEvent e) {
                     if (e.isPopupTrigger()) {
@@ -838,14 +859,16 @@ public final class ConnectionWindow extends JFrame {
                     showEditor(e);
                 }
             });
-            split.left().add(fecModeBox(app.fecModes()));
+            fecModeBox.setOpaque(false);
+            fecModeBox.setBorder(BorderFactory.createTitledBorder("FEC mode"));
+            split.left().add(fecModeBox);
             awayCheck = new JCheckBox("Away");
             awayCheck.setOpaque(false);
             awayCheck.setToolTipText(
                     "When checked, the next new ARQ window loads Away Msg into its TX buffer.");
             split.right().add(awayCheck);
-            addAbortControl(split.right(),
-                    "Abort FEC transmit (TC, then RC). Enabled only while FEC is sending. Press twice.",
+            addAbortControl(split.right(), "Stop the FEC send",
+                    "Enabled only while FEC is sending. Press twice.",
                     this::onAbortPressed);
             split.right().add(saveTranscriptButton());
             split.right().add(logQsoButton());
@@ -1158,22 +1181,20 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /** The modem's own list of ways to send FEC. */
-    private JPanel fecModeBox(List<FecMode> modes) {
-        JPanel box = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        box.setOpaque(false);
-        box.setBorder(BorderFactory.createTitledBorder("FEC mode"));
+    private void fillFecModeBox(List<FecMode> modes) {
+        fecModeBox.removeAll();
+        fecButtons.clear();
         ButtonGroup group = new ButtonGroup();
         for (FecMode mode : modes) {
             JRadioButton button = new JRadioButton(mode.name(), mode.standard());
             button.setToolTipText(mode.tip());
             button.setOpaque(false);
             group.add(button);
-            box.add(button);
+            fecModeBox.add(button);
             fecButtons.put(button, mode);
         }
         // Nothing to choose from.
-        box.setVisible(modes.size() > 1);
-        return box;
+        fecModeBox.setVisible(modes.size() > 1);
     }
 
     private FecMode selectedFecMode() {
@@ -1199,27 +1220,27 @@ public final class ConnectionWindow extends JFrame {
         box.add(Box.createVerticalGlue());
     }
 
-    private JButton addSideButton(JPanel box, String label, String tooltip, Runnable action) {
+    private JButton addSideButton(JPanel box, String label, String plain, ModemAction how, Runnable action) {
         gapBeforeSideButton(box);
-        JButton b = addControl(box, label, tooltip, action);
+        JButton b = addControl(box, label, plain, how, action);
         keepOwnWidth(b);
         return b;
     }
 
-    private void addSideAbort(JPanel box, String tooltip, Runnable action) {
+    private void addSideAbort(JPanel box, String plain, String more, Runnable action) {
         gapBeforeSideButton(box);
-        keepOwnWidth(addAbortControl(box, tooltip, action));
+        keepOwnWidth(addAbortControl(box, plain, more, action));
     }
 
     /**
      * Not in {@link #controlButtons}, so IRS, handover, a dead link, and a closed
-     * host session never disable it.
+     * connection never disable it.
      */
     private void addEmergencyDisconnect(JPanel box) {
         gapBeforeSideButton(box);
         JButton b = new JButton("Disconnect");
-        b.setToolTipText("Always available. IRS: Seize (AG), then TClear (TC), then ch0 CTRL-D $04. "
-                + "Otherwise TClear (TC) then ch0 CTRL-D $04.");
+        tip(b, "Disconnect now, whichever station is sending, and drop unsent text", ModemAction.DISCONNECT_NOW,
+                "Always available.");
         b.addActionListener(e -> app.arqEmergencyDisconnect(this));
         keepOwnWidth(b);
         box.add(b);
@@ -1286,18 +1307,28 @@ public final class ConnectionWindow extends JFrame {
         return fm.stringWidth(text) + padX;
     }
 
-    private JButton addControl(JPanel p, String label, String tooltip, Runnable action) {
+    /** The tip is set now and again whenever the modem changes. */
+    private void tip(JButton b, String plain, ModemAction how, String more) {
+        modemTips.add(() -> b.setToolTipText(app.tip(plain, how, more)));
+    }
+
+    private JButton addControl(JPanel p, String label, String plain, ModemAction how, Runnable action) {
+        JButton b = addControl(p, label, action);
+        tip(b, plain, how, "");
+        return b;
+    }
+
+    private JButton addControl(JPanel p, String label, Runnable action) {
         JButton b = new JButton(label);
-        b.setToolTipText(tooltip);
         b.addActionListener(e -> action.run());
         controlButtons.add(b);
         p.add(b);
         return b;
     }
 
-    private JButton addAbortControl(JPanel p, String tooltip, Runnable action) {
+    private JButton addAbortControl(JPanel p, String plain, String more, Runnable action) {
         JButton b = new FaintAbortButton("Abort");
-        b.setToolTipText(tooltip);
+        tip(b, plain, ModemAction.ABORT, more);
         b.addActionListener(e -> action.run());
         controlButtons.add(b);
         abortButton = b;
@@ -1394,7 +1425,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Stage one {@code >} macro line the same way as Send, without starting a Host send.
+     * Stage one {@code >} macro line the same way as Send, without sending it yet.
      * Listen, IRS, and a pending handover queue the line in App TX. ARQ ISS paints the
      * transcript and returns the text the caller must transmit. EDT.
      */
@@ -1433,7 +1464,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     private void stubAction(String name) {
-        showNotice(name + " — Host action not implemented yet.");
+        showNotice(name + " — not implemented yet.");
         app.debugLog().info(kind + " stub: " + name);
     }
 
@@ -1509,7 +1540,7 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Drain App TX to grey transcript and mark local ISS. Returns the drained text
-     * (empty if the buffer was blank). Does not send Host data — caller does.
+     * (empty if the buffer was blank). Does not send it — the caller does.
      * EDT.
      */
     public String drainAppTxBufferToTranscript() {
@@ -1534,7 +1565,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * OPMODE IRS→ISS: drain App TX to grey transcript and Host ch0.
+     * IRS→ISS: drain App TX to grey transcript and send it.
      * Empty buffer still marks ISS so later commits go outbound.
      */
     private void flushIss() {
@@ -1550,7 +1581,7 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Paint canned HO / Disc text on the transcript once, as grey local outbound.
-     * Does not touch Compose, the App TX buffer, or Host send. EDT.
+     * Does not touch Compose, the App TX buffer, or what is sent. EDT.
      */
     public void paintCannedLocalOutbound(String text) {
         if (text == null || text.isEmpty()) {
@@ -1568,7 +1599,7 @@ public final class ConnectionWindow extends JFrame {
     /**
      * IRS→ISS (and any App TX drain): if the transcript has text that does not already end
      * on its own line, insert a newline so local outbound does not continue the last RX line.
-     * No-op on an empty transcript (no leading blank line after connect). Does not send Host data.
+     * No-op on an empty transcript (no leading blank line after connect). Nothing is sent.
      */
     private void ensureTranscriptNewline() {
         String existing = transcript.getText();
@@ -1579,7 +1610,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Listen: one-shot unproto — grey transcript, then Host {@code PD} + ch0 data + CTRL-D.
+     * Listen: one-shot unproto — grey transcript, then one FEC send.
      * Does not flip IRS/ISS; further commits stay in App TX buffer until the next press.
      */
     private void fecEndTx() {
@@ -1598,7 +1629,7 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Listen CQ: canned text from Program settings, repeated CQ-repeat times (each on its
-     * own line), then the same {@code PD} + data + CTRL-D path as FEC / End TX.
+     * own line), then sent the same way as FEC / End TX.
      * Does not use or clear App TX.
      */
     private void sendCq() {
@@ -1847,17 +1878,17 @@ public final class ConnectionWindow extends JFrame {
         }
     }
 
-    /** Red transcript line after both abort acks, before the OPMODE check. EDT. */
+    /** Red transcript line once the modem was told to abort, before it is known to have worked. EDT. */
     public void paintAbortAttempted() {
         paintAbortTranscript(ABORT_ATTEMPTED_LINE, Color.RED);
     }
 
-    /** Red transcript line before another {@code TC}/{@code RC} try. EDT. */
+    /** Red transcript line before another abort try. EDT. */
     public void paintAbortRetrying() {
         paintAbortTranscript(ABORT_RETRY_LINE, Color.RED);
     }
 
-    /** Dark-green transcript line once OPMODE shows the link is down. EDT. */
+    /** Dark-green transcript line once the link is down. EDT. */
     public void paintAbortSuccessful() {
         paintAbortTranscript(ABORT_SUCCESS_LINE, ABORT_SUCCESS_GREEN);
     }
@@ -2232,7 +2263,7 @@ public final class ConnectionWindow extends JFrame {
     /**
      * Demo ARQ window: cycle every chip state at 0.5 Hz. Chevron steps run at
      * 250 ms for 2 s, then 125 ms for 1 s, then the direction flips and the cycle repeats.
-     * Visual only — does not enable the session or send Host commands.
+     * Visual only — does not enable the session or send anything.
      */
     public void startArqTxPreview() {
         if (kind != Kind.ARQ) {
@@ -2306,7 +2337,7 @@ public final class ConnectionWindow extends JFrame {
         }
     }
 
-    /** Queued title only while a handover is pending and OPMODE still says ISS. */
+    /** Queued title only while a handover is pending and the modem still says ISS. */
     private void refreshAppTxTitle() {
         if (appTxBorder == null) {
             return;
@@ -2435,8 +2466,8 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Host {@code TL} query after every ARQ window create. TMail ON → flashing disable
-     * button; query fail → purple unknown; OFF → no button.
+     * After every ARQ window create, ask whether the modem's mailbox is on. On → flashing disable
+     * button; no answer → purple unknown; off, or no mailbox → no button.
      */
     private void beginMailboxCheck() {
         if (mailboxButton == null) {
@@ -2488,7 +2519,7 @@ public final class ConnectionWindow extends JFrame {
         syncMailboxButtonWidth();
     }
 
-    private void startMailboxHideTimer() {
+    private void hideMailboxSoon() {
         if (mailboxHideTimer != null) {
             mailboxHideTimer.stop();
         }
@@ -2512,7 +2543,7 @@ public final class ConnectionWindow extends JFrame {
                 return;
             }
             if (error == null) {
-                startMailboxHideTimer();
+                hideMailboxSoon();
             } else {
                 showMailboxUnknown();
             }

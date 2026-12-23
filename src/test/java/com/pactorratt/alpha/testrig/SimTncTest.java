@@ -1,6 +1,5 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.hostmode.HostEvent;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.hostmode.HostSession;
@@ -30,7 +29,7 @@ class SimTncTest {
 
         End(SimAir air, String call) throws Exception {
             session = new HostSession(new DebugLog(folder), new SimTnc(air, false));
-            session.open(new AppConfig());
+            session.open(HostSessionTest.PORT);
             session.addListener(e -> {
                 if (e.type() == HostEvent.Type.INBOUND_DATA) {
                     text.append(new String(e.frame().payload, StandardCharsets.ISO_8859_1));

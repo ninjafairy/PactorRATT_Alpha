@@ -4,9 +4,12 @@ import com.google.gson.JsonObject;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.ConfigStore;
-import com.pactorratt.alpha.config.HostCommandIni;
 import com.pactorratt.alpha.config.MacroFile;
+import com.pactorratt.alpha.hostmode.HostCommandIni;
 import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -92,19 +95,16 @@ final class Rig {
     }
 
     private void writeSettings(Station s, String port, Setup setup) throws IOException {
-        ConfigStore store = new ConfigStore(s.folder);
+        ConfigStore store = new ConfigStore(s.folder, ModemDrivers.builtIn(() -> null));
         AppConfig config = new AppConfig();
         config.setCallsign(s.call);
-        config.setComPort(setup.badPort() ? NO_SUCH_PORT : port);
-        config.setBaudRate(baud);
-        config.setDataBits(8);
-        config.setStopBits(1);
-        config.setParity("NONE");
-        config.setFlowControl("NONE");
+        OptionValues modem = config.modemOptions(Pk232Modem.ID);
+        modem.set(Pk232Modem.PORT.port, setup.badPort() ? NO_SUCH_PORT : port);
+        modem.set(Pk232Modem.PORT.baud, baud);
+        modem.set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, setup.xmitEnable());
         config.setCommitMode(CommitMode.LINE);
         config.setListenOnStart(false);
         config.setAutoConnectTnc(false);
-        config.setXmitEnableOnLaunch(setup.xmitEnable());
         config.setDebugLogEnabled(true);
         config.setSendAllOnCho(true);
         config.setSuppressConnectFrames(false);
@@ -126,7 +126,7 @@ final class Rig {
         ini.ensureFile();
         Files.writeString(ini.file(), setup.initLines().replace("\n", "\r\n"),
                 StandardCharsets.UTF_8, StandardOpenOption.APPEND);
-        MacroFile macros = new MacroFile(store.configDir());
+        MacroFile macros = new MacroFile(store.configDir(), "");
         Files.deleteIfExists(macros.file());
         macros.ensureFile();
         macros.add(MACRO, List.of("typed by macro", ">sent by macro", ">>literal arrow", "\\XO Y"));

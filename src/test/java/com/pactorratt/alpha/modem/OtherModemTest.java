@@ -1,5 +1,22 @@
 package com.pactorratt.alpha.modem;
 
+import com.pactorratt.alpha.config.MacroFile;
+import com.pactorratt.alpha.ui.MainWindow;
+import com.pactorratt.alpha.ui.ModemSettingsDialog;
+import javax.swing.AbstractButton;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
+import javax.swing.JTextField;
+import javax.swing.text.JTextComponent;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Window;
+import java.util.stream.Stream;
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.app.AppMode;
 import com.pactorratt.alpha.config.AppConfig;
@@ -26,14 +43,21 @@ class OtherModemTest {
 
     @TempDir
     Path folder;
-    private final List<String> calls = FakeModemDriver.calls();
-    private final CountDownLatch answers = new CountDownLatch(1);
+    private final FakeModem fake = FakeModem.able("fake");
+    private final List<String> calls = fake.calls;
+    private final CountDownLatch answers = fake.answers;
 
     private AppController controller() {
+        return controller(fake);
+    }
+
+    /** The first is the selected one. */
+    private AppController controller(ModemType... modems) {
         AppConfig config = new AppConfig();
-        config.setModem(FakeModemDriver.ID);
+        config.setModem(modems[0].id());
         config.setCallsign("N0AAA");
-        return new AppController(folder, new ConfigStore(folder), config, FakeModemDriver.only(calls, answers));
+        ModemDrivers all = FakeModem.only(modems);
+        return new AppController(folder, new ConfigStore(folder, all), config, all);
     }
 
     @Test
@@ -63,7 +87,7 @@ class OtherModemTest {
         AppController app = controller();
         app.connectTnc();
         await(() -> app.isTncConnected() && !app.isTncBusy());
-        ModemListener modem = FakeModemDriver.listener;
+        ModemListener modem = fake.listener;
         modem.stateChanged(new LinkState(LinkState.Mode.LISTEN, "Listening", null, null, null));
         await(() -> app.mode() == AppMode.LISTEN);
         modem.stateChanged(LinkState.of(LinkState.Activity.TRAFFIC));
@@ -129,13 +153,203 @@ class OtherModemTest {
 
         // The FEC buttons stay locked until the modem says so.
         assertTrue(app.isFecSendInProgress());
-        FakeModemDriver.listener.fecEnded();
+        fake.listener.fecEnded();
         await(() -> !app.isFecSendInProgress());
         SwingUtilities.invokeAndWait(() -> {
             arq.dispose();
             fec.dispose();
         });
         app.disconnectTnc();
+    }
+
+    // ---- what a modem can't do
+
+    @Test
+    void aModemThatCanDoLittleShowsLittle() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        FakeModem bare = FakeModem.bare("bare");
+        bare.answers.countDown();
+        AppController app = controller(bare);
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        SwingUtilities.invokeAndWait(() -> {
+            MainWindow main = made(new MainWindow(app));
+            app.setMainWindow(main);
+            assertEquals(List.of("Debug settings\u2026", "Debug Monitor\u2026", "Preview ARQ window", "Preview FEC window"),
+                    devTools(main));
+            assertEquals(List.of("Connect", "Disconnect", "Dev Tools"), menu(main, "TNC"));
+            assertFalse(shows(main, "FEC/Monitor"));
+            assertFalse(shows(main, "Longpath?"));
+            assertTrue(shows(main, "Begin ARQ"));
+            assertFalse(shows(made(new ConnectionWindow(app, ConnectionWindow.Kind.ARQ, "N0BBB")), "Seize"));
+            ConnectionWindow fec = made(new ConnectionWindow(app, ConnectionWindow.Kind.LISTEN, "Listen"));
+            for (String button : List.of("Send FEC", "CQ", "Abort", "Only")) {
+                assertFalse(shows(fec, button), button);
+            }
+        });
+        // The program doesn't try either. The fake modem notes anything it can't do.
+        app.setListenEnabled(true);
+        app.queryMailbox(on -> assertEquals(Boolean.FALSE, on));
+        app.requestConnect("N0BBB");
+        await(() -> bare.calls.contains("call N0BBB"));
+        assertTrue(bare.calls.stream().noneMatch(call -> call.startsWith("ASKED FOR")), () -> "" + bare.calls);
+        closeAll(app);
+    }
+
+    @Test
+    void pickingAnotherModemReplacesWhatBelongedToTheLast() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        FakeModem bare = FakeModem.bare("bare");
+        AppController app = controller(fake, bare);
+        MainWindow[] main = new MainWindow[1];
+        SwingUtilities.invokeAndWait(() -> {
+            main[0] = made(new MainWindow(app));
+            app.setMainWindow(main[0]);
+            app.openDebugMonitor();
+            app.openTool(fake.tools().getFirst());
+            app.openTool(fake.tools().getFirst());
+        });
+        assertTrue(devTools(main[0]).contains("Fake tool\u2026"));
+        assertEquals(1, open("Fake tool"));
+
+        SwingUtilities.invokeAndWait(() -> {
+            ModemSettingsDialog settings = made(new ModemSettingsDialog(null, app));
+            find(settings, JComboBox.class, "modem").setSelectedIndex(1);
+            find(settings, JTextField.class, "address").setText("10.0.0.5");
+            find(settings, JCheckBox.class, "loud").setSelected(true);
+            press(settings, "Save");
+        });
+        assertEquals("bare", app.config().getModem());
+        assertEquals("", app.config().modemOptions("fake").get(FakeModem.ADDRESS));
+        assertFalse(devTools(main[0]).contains("Fake tool\u2026"));
+        assertEquals(0, open("Fake tool"));
+        assertEquals(1, open("TNC Debug Monitor"));
+
+        bare.answers.countDown();
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        assertEquals(List.of("made", "open"), bare.calls);
+        assertEquals("10.0.0.5", bare.openedWith.get(FakeModem.ADDRESS));
+        assertTrue(bare.openedWith.get(FakeModem.LOUD));
+        closeAll(app);
+    }
+
+    /** Another modem can't be picked while connected, and only a change to how it is reached disconnects. */
+    @Test
+    void savingModemSettingsWhileConnected() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        answers.countDown();
+        AppController app = controller(fake, FakeModem.bare("bare"));
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        SwingUtilities.invokeAndWait(() -> {
+            ModemSettingsDialog settings = made(new ModemSettingsDialog(null, app));
+            assertFalse(find(settings, JComboBox.class, "modem").isEnabled());
+            find(settings, JCheckBox.class, "loud").setSelected(true);
+            press(settings, "Save");
+        });
+        assertTrue(app.isTncConnected());
+        assertTrue(app.config().modemOptions("fake").get(FakeModem.LOUD));
+        SwingUtilities.invokeAndWait(() -> {
+            ModemSettingsDialog settings = made(new ModemSettingsDialog(null, app));
+            find(settings, JTextField.class, "address").setText("elsewhere");
+            press(settings, "Save");
+        });
+        assertFalse(app.isTncConnected());
+        await(() -> calls.contains("close"));
+    }
+
+    @Test
+    void aMacroCommandForAModemThatTakesNoneStopsTheMacro() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        answers.countDown();
+        AppController app = controller();
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        ConnectionWindow[] window = new ConnectionWindow[1];
+        SwingUtilities.invokeAndWait(() -> window[0] = made(new ConnectionWindow(app, ConnectionWindow.Kind.LISTEN, "Listen")));
+        app.runMacro(window[0], new MacroFile.Macro("M", List.of("\\XO Y", "never typed")));
+        JLabel notice = find(window[0], JLabel.class, "notice");
+        await(() -> notice.getText().startsWith("M "));
+        assertEquals("M \u2014 this modem takes no commands from macros.", notice.getText());
+        assertEquals("", find(window[0], JTextComponent.class, "compose").getText());
+        closeAll(app);
+    }
+
+    private static List<String> devTools(MainWindow main) {
+        for (int i = 0; i < main.getJMenuBar().getMenuCount(); i++) {
+            for (Component item : main.getJMenuBar().getMenu(i).getMenuComponents()) {
+                if (item instanceof JMenu menu && menu.getText().equals("Dev Tools")) {
+                    return shown(menu);
+                }
+            }
+        }
+        throw new AssertionError("no Dev Tools menu");
+    }
+
+    private static List<String> menu(MainWindow main, String name) {
+        for (int i = 0; i < main.getJMenuBar().getMenuCount(); i++) {
+            if (main.getJMenuBar().getMenu(i).getText().equals(name)) {
+                return shown(main.getJMenuBar().getMenu(i));
+            }
+        }
+        throw new AssertionError("no " + name + " menu");
+    }
+
+    private static List<String> shown(JMenu menu) {
+        List<String> names = new ArrayList<>();
+        for (Component item : menu.getMenuComponents()) {
+            if (item instanceof JMenuItem named && item.isVisible()) {
+                names.add(named.getText());
+            }
+        }
+        return names;
+    }
+
+    /** True when a button or label with this text is there and neither it nor what holds it is hidden. */
+    private static boolean shows(Container in, String text) {
+        for (Component c : in.getComponents()) {
+            String has = c instanceof AbstractButton b ? b.getText() : c instanceof JLabel l ? l.getText() : null;
+            if (c.isVisible() && (text.equals(has) || c instanceof Container inner && shows(inner, text))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static <T extends Component> T find(Container in, Class<T> type, String name) {
+        return all(in).filter(c -> type.isInstance(c) && name.equals(c.getName())).map(type::cast).findFirst()
+                .orElseThrow(() -> new AssertionError("no " + name));
+    }
+
+    private static void press(Container in, String button) {
+        all(in).filter(c -> c instanceof JButton b && button.equals(b.getText())).map(JButton.class::cast)
+                .findFirst().orElseThrow().doClick(0);
+    }
+
+    private static Stream<Component> all(Container in) {
+        return Stream.of(in.getComponents())
+                .flatMap(c -> c instanceof Container inner ? Stream.concat(Stream.of(c), all(inner)) : Stream.of(c));
+    }
+
+    private static long open(String title) {
+        return Stream.of(Window.getWindows())
+                .filter(w -> w.isDisplayable() && w instanceof JFrame f && title.equals(f.getTitle())).count();
+    }
+
+    /** The windows this test made itself. Other tests run at the same time and have theirs. */
+    private final List<Window> made = new ArrayList<>();
+
+    private <T extends Window> T made(T window) {
+        made.add(window);
+        return window;
+    }
+
+    private void closeAll(AppController app) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            app.shutdown();
+            made.forEach(Window::dispose);
+        });
     }
 
     @Test

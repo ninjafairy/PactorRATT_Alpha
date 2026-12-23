@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.ui;
 
 import com.pactorratt.alpha.app.BuildInfo;
+import com.pactorratt.alpha.modem.StartupWarning;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -37,7 +38,7 @@ public final class StartupWarningDialog extends JDialog {
 
     private boolean continueLaunch;
 
-    private StartupWarningDialog(String callsign) {
+    private StartupWarningDialog(String callsign, StartupWarning modem) {
         super((Frame) null, "PactorRATT_Alpha — Warning", true);
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 
@@ -56,14 +57,11 @@ public final class StartupWarningDialog extends JDialog {
         flash.setRepeats(true);
         flash.start();
 
-        JTextArea body = new JTextArea("""
-                PactorRATT_Alpha is in active development.
-                It WILL: Wipe all your settings on your PK-232
-                It MAY:  Leave your radio in transmit, dont use unattended
-                it probly WONT: Do anything terrible.
-
-                The program should properly exit host mode when closed normally.
-                """);
+        JTextArea body = new JTextArea("PactorRATT_Alpha is in active development.\n"
+                + (modem.will().isEmpty() ? "" : "It WILL: " + modem.will() + "\n")
+                + "It MAY:  Leave your radio in transmit, dont use unattended\n"
+                + "it probly WONT: Do anything terrible.\n"
+                + (modem.onExit().isEmpty() ? "" : "\n" + modem.onExit() + "\n"));
         body.setEditable(false);
         body.setFocusable(false);
         body.setOpaque(false);
@@ -143,9 +141,10 @@ public final class StartupWarningDialog extends JDialog {
      * Shows the modal warning. Returns true to continue launch, false to exit.
      *
      * @param callsign the {@code callsign} from {@code config/settings.json}, for the tester line
+     * @param modem    what the selected modem adds to the warning
      */
-    public static boolean confirmContinue(String callsign) {
-        StartupWarningDialog dialog = new StartupWarningDialog(callsign);
+    public static boolean confirmContinue(String callsign, StartupWarning modem) {
+        StartupWarningDialog dialog = new StartupWarningDialog(callsign, modem);
         dialog.setVisible(true);
         return dialog.continueLaunch;
     }

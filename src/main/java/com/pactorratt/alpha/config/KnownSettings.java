@@ -5,12 +5,17 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.ModemOption;
+import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 
 import java.awt.Color;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -38,6 +43,9 @@ import java.util.function.Function;
  *
  * <p><b>Adding a setting:</b> add its field and default to {@link AppConfig}, then an entry here,
  * marked {@code PROMPT} or {@code SILENT}. Keys this build doesn't list are kept as they are.
+ *
+ * <p>A modem's own options come from its {@link ModemType}. Only the selected modem's are asked for, and
+ * one that was never set up isn't written.
  */
 public final class KnownSettings {
 
@@ -48,12 +56,12 @@ public final class KnownSettings {
 
     /** The editor the startup prompt uses for a {@link Kind#PROMPT} setting. */
     public enum Editor {
-        TEXT, MULTILINE, COM_PORT, BAUD_RATE, DATA_BITS, STOP_BITS, PARITY, FLOW_CONTROL,
-        COMMIT_MODE, CHECKBOX, CQ_REPEAT, NUMBER, MODEM, NONE
+        TEXT, MULTILINE, COMMIT_MODE, CHECKBOX, CQ_REPEAT, MODEM,
+        /** By the kind of {@link Setting#option}. */
+        OPTION,
+        NONE
     }
 
-    public static final Set<String> PARITIES = Set.of("NONE", "EVEN", "ODD");
-    public static final Set<String> FLOW_CONTROLS = Set.of("NONE", "RTS_CTS", "XON_XOFF");
 
     /** One setting. Values pass through {@link #value} and {@link #apply} as String, Integer, Boolean, or CommitMode. */
     public static final class Setting {
@@ -68,18 +76,23 @@ public final class KnownSettings {
         private final Function<AppConfig, Object> getter;
         private final BiConsumer<AppConfig, Object> setter;
         private final Kind whenUnreadable;
+        /** The modem it belongs to and what it sets there, or null for one of the program's own. */
+        private final String modemId;
+        private final ModemOption<?> option;
 
         private Setting(String key, String alias, Kind kind, String label, Editor editor, Reader reader,
                         Function<AppConfig, JsonElement> writer,
                         Function<AppConfig, Object> getter, BiConsumer<AppConfig, Object> setter) {
-            this(key, alias, kind, label, editor, reader, writer, getter, setter, kind);
+            this(key, alias, kind, label, editor, reader, writer, getter, setter, kind, null, null);
         }
 
         private Setting(String key, String alias, Kind kind, String label, Editor editor, Reader reader,
                         Function<AppConfig, JsonElement> writer,
                         Function<AppConfig, Object> getter, BiConsumer<AppConfig, Object> setter,
-                        Kind whenUnreadable) {
+                        Kind whenUnreadable, String modemId, ModemOption<?> option) {
             this.whenUnreadable = whenUnreadable;
+            this.modemId = modemId;
+            this.option = option;
             this.key = key;
             this.alias = alias;
             this.kind = kind;
@@ -112,6 +125,11 @@ public final class KnownSettings {
             return editor;
         }
 
+        /** The option this is, for {@link Editor#OPTION}. */
+        public ModemOption<?> option() {
+            return option;
+        }
+
         /** The setting's current value in {@code config}. */
         public Object value(AppConfig config) {
             return getter.apply(config);
@@ -122,12 +140,13 @@ public final class KnownSettings {
             setter.accept(config, value);
         }
 
-        /** Reads this setting from {@code settings} into {@code config}, which keeps its default unless OK. */
-        Read read(JsonObject settings, AppConfig config) {
-            JsonElement value = present(settings, key);
-            if (value == null && alias != null) {
-                value = present(settings, alias);
-            }
+        private String section() {
+            return modemId == null ? "" : ModemDrivers.settingsSection(modemId);
+        }
+
+        /** Reads this setting from {@code file} into {@code config}, which keeps its default unless OK. */
+        Read read(JsonObject file, AppConfig config) {
+            JsonElement value = saved(file);
             if (value == null) {
                 return Read.MISSING;
             }
@@ -138,8 +157,31 @@ public final class KnownSettings {
             }
         }
 
-        /** Sets this setting in {@code settings}, in place, and drops its old alias. */
-        void write(JsonObject settings, AppConfig config) {
+        /** What the file has for this setting, or null when it is missing. */
+        JsonElement saved(JsonObject file) {
+            JsonObject settings = file;
+            if (!section().isEmpty()) {
+                if (!(present(file, section()) instanceof JsonObject own)) {
+                    return null;
+                }
+                settings = own;
+            }
+            JsonElement value = present(settings, key);
+            return value == null && alias != null ? present(settings, alias) : value;
+        }
+
+        /** Sets this setting in {@code file}, in place, and drops its old alias. */
+        void write(JsonObject file, AppConfig config) {
+            JsonObject settings = file;
+            if (!section().isEmpty()) {
+                if (config.modemOptions(modemId).isEmpty()) {
+                    return;
+                }
+                if (!(present(file, section()) instanceof JsonObject)) {
+                    file.add(section(), new JsonObject());
+                }
+                settings = file.getAsJsonObject(section());
+            }
             settings.add(key, writer.apply(config));
             if (alias != null) {
                 settings.remove(alias);
@@ -157,14 +199,46 @@ public final class KnownSettings {
         boolean read(AppConfig config, JsonElement value);
     }
 
-    /** Every known setting, in the order a new file lists them. */
-    public static final List<Setting> ALL = List.of(
+    private final List<Setting> program;
+    private final Map<String, List<Setting>> options = new LinkedHashMap<>();
+
+    /** @param modems the modems to know the options of */
+    public KnownSettings(ModemDrivers modems) {
+        program = programSettings(modems);
+        for (ModemType type : modems.types()) {
+            List<Setting> own = new ArrayList<>();
+            for (ModemOption<?> option : type.options()) {
+                own.add(option(type.id(), option));
+            }
+            options.put(type.id(), List.copyOf(own));
+        }
+    }
+
+    /** The program's own, in the order a new file lists them. */
+    public List<Setting> program() {
+        return program;
+    }
+
+    /** One modem's own. Empty for one this build doesn't have. */
+    public List<Setting> options(String modemId) {
+        return options.getOrDefault(modemId, List.of());
+    }
+
+    /** Every setting, in the order a new file lists them. */
+    public List<Setting> all() {
+        List<Setting> all = new ArrayList<>(program);
+        options.values().forEach(all::addAll);
+        return all;
+    }
+
+    private static List<Setting> programSettings(ModemDrivers modems) {
+        return List.of(
             text("callsign", Kind.PROMPT, "Local callsign", Editor.TEXT,
                     AppConfig::getCallsign, AppConfig::setCallsign),
             new Setting("modem", null, Kind.SILENT, "Modem (this version doesn't have the saved one)",
                     Editor.MODEM,
                     (c, v) -> {
-                        if (!isString(v) || !ModemDrivers.names().containsKey(v.getAsString())) {
+                        if (!isString(v) || !modems.has(v.getAsString())) {
                             return false;
                         }
                         c.setModem(v.getAsString());
@@ -172,19 +246,7 @@ public final class KnownSettings {
                     },
                     c -> new JsonPrimitive(c.getModem()),
                     AppConfig::getModem, (c, v) -> c.setModem((String) v),
-                    Kind.PROMPT),
-            text("comPort", Kind.PROMPT, "COM port", Editor.COM_PORT,
-                    AppConfig::getComPort, AppConfig::setComPort),
-            integer("baudRate", Kind.PROMPT, "Baud", Editor.BAUD_RATE,
-                    AppConfig::getBaudRate, AppConfig::setBaudRate),
-            integer("dataBits", Kind.PROMPT, "Data bits", Editor.DATA_BITS,
-                    AppConfig::getDataBits, AppConfig::setDataBits),
-            integer("stopBits", Kind.PROMPT, "Stop bits", Editor.STOP_BITS,
-                    AppConfig::getStopBits, AppConfig::setStopBits),
-            choice("parity", Kind.PROMPT, "Parity", Editor.PARITY, PARITIES,
-                    AppConfig::getParity, AppConfig::setParity),
-            choice("flowControl", Kind.PROMPT, "Flow control", Editor.FLOW_CONTROL, FLOW_CONTROLS,
-                    AppConfig::getFlowControl, AppConfig::setFlowControl),
+                    Kind.PROMPT, null, null),
             new Setting("commitMode", null, Kind.PROMPT, "Commit mode", Editor.COMMIT_MODE,
                     (c, v) -> {
                         if (!isString(v)) {
@@ -204,22 +266,8 @@ public final class KnownSettings {
                     AppConfig::isListenOnStart, AppConfig::setListenOnStart),
             bool("autoConnectTnc", Kind.PROMPT, "Autoconnect (connect to the TNC at startup)",
                     AppConfig::isAutoConnectTnc, AppConfig::setAutoConnectTnc),
-            // SILENT: the default sends nothing, which is what builds without this setting did.
-            bool("xmitEnableOnLaunch", Kind.SILENT, "XMIT enable on launch",
-                    AppConfig::isXmitEnableOnLaunch, AppConfig::setXmitEnableOnLaunch),
             bool("debugLogEnabled", Kind.SILENT, "Debug log",
                     AppConfig::isDebugLogEnabled, AppConfig::setDebugLogEnabled),
-            // The spaced name is already on disk. displayStartup is read too, and dropped on save.
-            new Setting("Display Startup", "displayStartup", Kind.SILENT, "Display startup", Editor.CHECKBOX,
-                    (c, v) -> {
-                        if (!isBoolean(v)) {
-                            return false;
-                        }
-                        c.setDisplayStartup(v.getAsBoolean());
-                        return true;
-                    },
-                    c -> new JsonPrimitive(c.isDisplayStartup()),
-                    AppConfig::isDisplayStartup, (c, v) -> c.setDisplayStartup((Boolean) v)),
             bool("onlyOneArqWindow", Kind.SILENT, "Only 1 ARQ window",
                     AppConfig::isOnlyOneArqWindow, AppConfig::setOnlyOneArqWindow),
             bool("closeFecOnArqLink", Kind.PROMPT, "Close FEC on ARQ (turn Listen off when an ARQ link starts)",
@@ -240,8 +288,6 @@ public final class KnownSettings {
                     AppConfig::getCannedCqFooter, AppConfig::setCannedCqFooter),
             text("awayMsg", Kind.PROMPT, "Away message", Editor.MULTILINE,
                     AppConfig::getAwayMsg, AppConfig::setAwayMsg),
-            integer("wrapColumns", Kind.PROMPT, "Wrap columns (sent to the TNC as AA)", Editor.NUMBER,
-                    AppConfig::getWrapColumns, AppConfig::setWrapColumns),
             color("outgoingText", Kind.SILENT, "Text outgoing color",
                     AppConfig::getOutgoingText, AppConfig::setOutgoingText),
             color("incomingText", Kind.SILENT, "Text incoming color",
@@ -276,9 +322,46 @@ public final class KnownSettings {
                     AppConfig::getWindowArq, AppConfig::setWindowArq),
             text("windowFec", Kind.SILENT, "FEC window placement", Editor.NONE,
                     AppConfig::getWindowFec, AppConfig::setWindowFec)
-    );
+        );
+    }
 
-    private KnownSettings() {
+    private static <T> Setting option(String modemId, ModemOption<T> option) {
+        Function<AppConfig, T> get = c -> c.modemOptions(modemId).get(option);
+        Kind kind = option.asked() ? Kind.PROMPT : Kind.SILENT;
+        return new Setting(option.key(), option.formerKey(), kind, option.label(), Editor.OPTION,
+                (c, v) -> {
+                    T value = parse(option, v);
+                    if (value == null) {
+                        return false;
+                    }
+                    c.modemOptions(modemId).set(option, value);
+                    return true;
+                },
+                c -> json(get.apply(c)),
+                get::apply, (c, v) -> c.modemOptions(modemId).set(option, cast(v)), kind, modemId, option);
+    }
+
+    /** The value as the option's own type, or null when it can't be read as one. */
+    private static <T> T parse(ModemOption<T> option, JsonElement v) {
+        return switch (option.kind()) {
+            case COM_PORT, TEXT -> isString(v) ? cast(v.getAsString()) : null;
+            case CHOICE -> isString(v) && option.choices().contains(KnownSettings.<T>cast(v.getAsString()))
+                    ? cast(v.getAsString()) : null;
+            case NUMBER -> cast(wholeInt(v));
+            case SWITCH -> isBoolean(v) ? cast(v.getAsBoolean()) : null;
+        };
+    }
+
+    private static JsonElement json(Object value) {
+        return value instanceof Boolean on ? new JsonPrimitive(on)
+                : value instanceof Integer number ? new JsonPrimitive(number)
+                : new JsonPrimitive(String.valueOf(value));
+    }
+
+    /** Safe where it is used: an option's kind fixes its type. */
+    @SuppressWarnings("unchecked")
+    private static <T> T cast(Object value) {
+        return (T) value;
     }
 
     private static Setting text(String key, Kind kind, String label, Editor editor,

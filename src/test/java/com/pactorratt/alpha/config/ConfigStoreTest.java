@@ -1,5 +1,9 @@
 package com.pactorratt.alpha.config;
 
+import com.pactorratt.alpha.modem.FakeModem;
+import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -28,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConfigStoreTest {
 
+    private static final ModemDrivers MODEMS = ModemDrivers.builtIn(() -> null);
+
     @TempDir
     Path root;
 
@@ -44,7 +50,7 @@ class ConfigStoreTest {
     private static JsonObject complete() {
         JsonObject settings = new JsonObject();
         AppConfig defaults = new AppConfig();
-        for (KnownSettings.Setting setting : KnownSettings.ALL) {
+        for (KnownSettings.Setting setting : new KnownSettings(MODEMS).all()) {
             setting.write(settings, defaults);
         }
         return settings;
@@ -52,7 +58,11 @@ class ConfigStoreTest {
 
     private ConfigStore.LoadResult read(JsonObject settings) throws IOException {
         writeSettings(settings.toString());
-        return new ConfigStore(root).read();
+        return new ConfigStore(root, MODEMS).read();
+    }
+
+    private static OptionValues pk232(ConfigStore.LoadResult loaded) {
+        return loaded.config().modemOptions(Pk232Modem.ID);
     }
 
     private static List<String> keys(List<KnownSettings.Setting> settings) {
@@ -67,11 +77,11 @@ class ConfigStoreTest {
 
     @Test
     void noFileTakesEveryDefaultWithoutAsking() {
-        ConfigStore.LoadResult loaded = new ConfigStore(root).read();
+        ConfigStore.LoadResult loaded = new ConfigStore(root, MODEMS).read();
         assertEquals(ConfigStore.LoadState.NO_FILE, loaded.state());
         assertTrue(loaded.toPrompt().isEmpty());
         assertEquals("", loaded.config().getCallsign());
-        assertEquals(AppConfig.DEFAULT_BAUD_RATE, loaded.config().getBaudRate());
+        assertEquals(9600, pk232(loaded).get(Pk232Modem.PORT.baud));
     }
 
     @Test
@@ -96,7 +106,7 @@ class ConfigStoreTest {
         writeSettings(old);
         assertThrows(Exception.class, () -> parseStrictly(old), "a strict parse rejects the raw tab");
 
-        ConfigStore store = new ConfigStore(root);
+        ConfigStore store = new ConfigStore(root, MODEMS);
         ConfigStore.LoadResult loaded = store.read();
         assertEquals(ConfigStore.LoadState.LOADED, loaded.state());
         assertFalse(loaded.strict());
@@ -110,7 +120,7 @@ class ConfigStoreTest {
         JsonObject strict = parseStrictly(saved).getAsJsonObject();
         assertEquals("KJ7RBS", strict.get("callsign").getAsString());
 
-        ConfigStore.LoadResult again = new ConfigStore(root).read();
+        ConfigStore.LoadResult again = new ConfigStore(root, MODEMS).read();
         assertTrue(again.strict());
         assertEquals("CQ\tCQ\nDE KJ7RBS", again.config().getCannedCqText());
     }
@@ -126,7 +136,7 @@ class ConfigStoreTest {
         settings.add("futureNull", com.google.gson.JsonNull.INSTANCE);
 
         writeSettings(settings.toString());
-        ConfigStore store = new ConfigStore(root);
+        ConfigStore store = new ConfigStore(root, MODEMS);
         ConfigStore.LoadResult loaded = store.read();
         loaded.config().setCallsign("n0call");
         store.save(loaded.config());
@@ -166,10 +176,10 @@ class ConfigStoreTest {
         settings.addProperty("outgoingText", "#GGGGGG");     // silent, bad colour
         ConfigStore.LoadResult loaded = read(settings);
 
-        assertEquals(List.of("callsign", "baudRate", "dataBits", "parity", "commitMode", "listenOnStart", "wrapColumns"),
+        assertEquals(List.of("callsign", "commitMode", "listenOnStart", "baudRate", "dataBits", "parity", "wrapColumns"),
                 keys(loaded.toPrompt()));
         AppConfig config = loaded.config();
-        assertEquals(AppConfig.DEFAULT_BAUD_RATE, config.getBaudRate());
+        assertEquals(9600, pk232(loaded).get(Pk232Modem.PORT.baud));
         assertEquals(CommitMode.LINE, config.getCommitMode());
         assertEquals(AppConfig.DEFAULT_TEXT_SIZE, config.getTextSize());
         assertEquals(AppConfig.DEFAULT_OUTGOING_TEXT, config.getOutgoingText());
@@ -198,6 +208,60 @@ class ConfigStoreTest {
         }
     }
 
+    // ---- a second modem
+
+    private final FakeModem other = FakeModem.able("other");
+    private final ModemDrivers two = new ModemDrivers(List.of(new Pk232Modem(), other), () -> null);
+
+    /** Builds up to 0.0.120 read the PK-232's port from where it is, so no other modem's may be there. */
+    @Test
+    void anotherModemsOptionsAreKeptApartFromThePk232s() throws IOException {
+        ConfigStore store = new ConfigStore(root, two);
+        AppConfig config = store.read().config();
+        config.modemOptions(Pk232Modem.ID).set(Pk232Modem.PORT.port, "COM3");
+        store.save(config);
+        assertFalse(savedSettings().has("other"), "not written before it is set up");
+
+        config.setModem("other");
+        config.modemOptions("other").set(FakeModem.ADDRESS, "10.0.0.5");
+        config.modemOptions("other").set(FakeModem.LOUD, true);
+        store.save(config);
+        JsonObject saved = savedSettings();
+        assertEquals("COM3", saved.get("comPort").getAsString());
+        assertFalse(saved.has("address"));
+        assertEquals(JsonParser.parseString("{\"address\": \"10.0.0.5\", \"loud\": true}"), saved.get("other"));
+
+        ConfigStore.LoadResult again = new ConfigStore(root, two).read();
+        assertTrue(again.toPrompt().isEmpty(), () -> "prompted for " + keys(again.toPrompt()));
+        assertEquals("10.0.0.5", again.config().modemOptions("other").get(FakeModem.ADDRESS));
+        assertEquals("COM3", pk232(again).get(Pk232Modem.PORT.port));
+    }
+
+    @Test
+    void onlyTheSelectedModemsOptionsAreAskedFor() throws IOException {
+        JsonObject settings = complete();
+        writeSettings(settings.toString());
+        assertTrue(new ConfigStore(root, two).read().toPrompt().isEmpty());
+
+        settings.addProperty("modem", "other");
+        settings.remove("comPort");
+        writeSettings(settings.toString());
+        ConfigStore.LoadResult loaded = new ConfigStore(root, two).read();
+        assertEquals(List.of("address"), keys(loaded.toPrompt()));
+        assertEquals(List.of("comPort"), keys(loaded.optionsToPrompt().get(Pk232Modem.ID)));
+
+        // An unknown setting inside a modem's own object is kept too.
+        settings.add("other", JsonParser.parseString("{\"address\": \"here\", \"later\": 1}"));
+        writeSettings(settings.toString());
+        ConfigStore store = new ConfigStore(root, two);
+        store.save(store.read().config());
+        assertEquals(1, savedSettings().getAsJsonObject("other").get("later").getAsInt());
+    }
+
+    private JsonObject savedSettings() throws IOException {
+        return parseStrictly(Files.readString(settingsFile(), StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+
     @Test
     void clampsAndWholeDecimalsAreReadable() throws IOException {
         JsonObject settings = complete();
@@ -209,7 +273,7 @@ class ConfigStoreTest {
         assertTrue(loaded.toPrompt().isEmpty(), () -> "prompted for " + keys(loaded.toPrompt()));
         assertEquals(1, loaded.config().getCqRepeat());
         assertEquals(AppConfig.MIN_TEXT_SIZE, loaded.config().getTextSize());
-        assertEquals(72, loaded.config().getWrapColumns());
+        assertEquals(72, pk232(loaded).get(Pk232Modem.WRAP_COLUMNS));
         assertEquals("KJ7RBS", loaded.config().getCallsign());
     }
 
@@ -218,14 +282,14 @@ class ConfigStoreTest {
         JsonObject settings = complete();
         settings.remove("xmitEnableOnLaunch");
         writeSettings(settings.toString());
-        ConfigStore store = new ConfigStore(root);
+        ConfigStore store = new ConfigStore(root, MODEMS);
         ConfigStore.LoadResult loaded = store.read();
-        assertFalse(loaded.config().isXmitEnableOnLaunch());
+        assertFalse(pk232(loaded).get(Pk232Modem.XMIT_ENABLE_ON_LAUNCH));
         assertTrue(loaded.toPrompt().isEmpty(), () -> "prompted for " + keys(loaded.toPrompt()));
 
-        loaded.config().setXmitEnableOnLaunch(true);
+        pk232(loaded).set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, true);
         store.save(loaded.config());
-        assertTrue(new ConfigStore(root).read().config().isXmitEnableOnLaunch());
+        assertTrue(pk232(new ConfigStore(root, MODEMS).read()).get(Pk232Modem.XMIT_ENABLE_ON_LAUNCH));
     }
 
     private static Frequency khz(String khz) {
@@ -234,7 +298,7 @@ class ConfigStoreTest {
 
     @Test
     void frequencyIsKeptInKhzWhateverTheUnit() throws IOException {
-        ConfigStore store = new ConfigStore(root);
+        ConfigStore store = new ConfigStore(root, MODEMS);
         AppConfig config = store.read().config();
         assertNull(config.getFrequency());
         assertEquals(FrequencyUnit.KHZ, config.getFrequencyUnit());
@@ -245,7 +309,7 @@ class ConfigStoreTest {
             store.save(config);
             String saved = Files.readString(settingsFile(), StandardCharsets.UTF_8);
             assertTrue(saved.contains("\"frequencyKhz\": " + number + ","), saved);
-            ConfigStore.LoadResult loaded = new ConfigStore(root).read();
+            ConfigStore.LoadResult loaded = new ConfigStore(root, MODEMS).read();
             assertEquals(khz(number), loaded.config().getFrequency());
             assertEquals(FrequencyUnit.MHZ, loaded.config().getFrequencyUnit());
         }
@@ -277,8 +341,8 @@ class ConfigStoreTest {
 
         loaded.config().setLoggingProgram(LoggingProgram.DXKEEPER);
         loaded.config().setLogPower("50");
-        new ConfigStore(root).save(loaded.config());
-        AppConfig saved = new ConfigStore(root).read().config();
+        new ConfigStore(root, MODEMS).save(loaded.config());
+        AppConfig saved = new ConfigStore(root, MODEMS).read().config();
         assertEquals(LoggingProgram.DXKEEPER, saved.getLoggingProgram());
         assertEquals("50", saved.getLogPower());
 
@@ -289,7 +353,7 @@ class ConfigStoreTest {
 
     @Test
     void favoriteFrequenciesAreSortedNamedAndRemoved() throws IOException {
-        ConfigStore store = new ConfigStore(root);
+        ConfigStore store = new ConfigStore(root, MODEMS);
         assertTrue(store.loadFrequencies().isEmpty());
         store.addFrequency(new SavedFrequency(khz("14068.5"), " PACTOR calling "));
         store.addFrequency(new SavedFrequency(khz("7100"), ""));
@@ -305,7 +369,7 @@ class ConfigStoreTest {
     /** A list that can't be read must not be taken for an empty one and written over. */
     @Test
     void unreadableFavoritesAreNotOverwritten() throws IOException {
-        ConfigStore store = new ConfigStore(root);
+        ConfigStore store = new ConfigStore(root, MODEMS);
         Files.createDirectories(store.configDir());
         byte[] notUtf8 = {'7', '1', '0', '0', '|', (byte) 0xFF, '\n'};
         Files.write(store.frequenciesFile(), notUtf8);
@@ -319,9 +383,9 @@ class ConfigStoreTest {
         settings.remove("Display Startup");
         settings.addProperty("displayStartup", true);
         writeSettings(settings.toString());
-        ConfigStore store = new ConfigStore(root);
+        ConfigStore store = new ConfigStore(root, MODEMS);
         ConfigStore.LoadResult loaded = store.read();
-        assertTrue(loaded.config().isDisplayStartup());
+        assertTrue(pk232(loaded).get(Pk232Modem.DISPLAY_STARTUP));
         assertTrue(loaded.notes().isEmpty(), () -> "" + loaded.notes());
 
         store.save(loaded.config());
@@ -334,24 +398,24 @@ class ConfigStoreTest {
     void unparseableFilesAreSetAsideNotRewritten() throws IOException {
         for (String text : List.of("{{{", "", "[1, 2]", "\"callsign\"", "{\"callsign\": \"A\"} trailing")) {
             writeSettings(text);
-            ConfigStore store = new ConfigStore(root);
+            ConfigStore store = new ConfigStore(root, MODEMS);
             assertEquals(ConfigStore.LoadState.UNPARSEABLE, store.read().state(), () -> "for " + text);
         }
         writeSettings("{{{");
-        ConfigStore store = new ConfigStore(root);
+        ConfigStore store = new ConfigStore(root, MODEMS);
         store.read();
         assertEquals(ConfigStore.SetAside.RENAMED, store.setAside());
         assertFalse(Files.exists(settingsFile()));
         assertEquals("{{{", Files.readString(settingsFile().resolveSibling("settings.bad.json")));
 
         store.save(new AppConfig());
-        assertEquals(ConfigStore.LoadState.LOADED, new ConfigStore(root).read().state());
+        assertEquals(ConfigStore.LoadState.LOADED, new ConfigStore(root, MODEMS).read().state());
     }
 
     @Test
     void byteOrderMarkLoadsAndIsRewritten() throws IOException {
         writeSettings("﻿" + complete());
-        ConfigStore.LoadResult loaded = new ConfigStore(root).read();
+        ConfigStore.LoadResult loaded = new ConfigStore(root, MODEMS).read();
         assertEquals(ConfigStore.LoadState.LOADED, loaded.state());
         assertFalse(loaded.strict());
         assertTrue(loaded.toPrompt().isEmpty());
@@ -359,9 +423,9 @@ class ConfigStoreTest {
 
     @Test
     void newFileListsKnownSettingsInTableOrder() throws IOException {
-        new ConfigStore(root).save(new AppConfig());
+        new ConfigStore(root, MODEMS).save(new AppConfig());
         JsonObject saved = parseStrictly(Files.readString(settingsFile(), StandardCharsets.UTF_8)).getAsJsonObject();
-        assertEquals(KnownSettings.ALL.stream().map(KnownSettings.Setting::key).toList(),
+        assertEquals(new KnownSettings(MODEMS).all().stream().map(KnownSettings.Setting::key).toList(),
                 List.copyOf(saved.keySet()));
         assertNull(saved.get("displayStartup"));
     }

@@ -1,4 +1,4 @@
-package com.pactorratt.alpha.config;
+package com.pactorratt.alpha.hostmode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

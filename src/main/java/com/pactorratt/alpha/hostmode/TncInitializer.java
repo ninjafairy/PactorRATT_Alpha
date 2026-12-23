@@ -1,8 +1,7 @@
 package com.pactorratt.alpha.hostmode;
 
-import com.pactorratt.alpha.config.AppConfig;
-import com.pactorratt.alpha.config.HostCommandIni;
 import com.pactorratt.alpha.serial.ByteLink;
+import com.pactorratt.alpha.serial.PortSettings;
 import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.util.DebugLog;
 
@@ -34,6 +33,10 @@ public final class TncInitializer {
         WARN_NEEDS_CONFIRM,
         FAILED,
         CANCELLED
+    }
+
+    /** @param enableTransmit clear XMIT Inhibit */
+    public record Setup(PortSettings port, String callsign, int wrapColumns, boolean enableTransmit) {
     }
 
     public static final class InitResult {
@@ -81,7 +84,7 @@ public final class TncInitializer {
      * Open port, enter Host Mode, and run compatibility check. On warn, returns with session
      * still open; on success runs coded init.
      */
-    public InitResult connect(AppConfig config) throws InterruptedException {
+    public InitResult connect(Setup config) throws InterruptedException {
         Objects.requireNonNull(config, "config");
         HostSession session = null;
         try {
@@ -89,7 +92,7 @@ public final class TncInitializer {
             if (serialTap != null) {
                 session.addSerialByteListener(serialTap);
             }
-            session.open(config);
+            session.open(config.port());
             checkInterrupted();
             runAutobaudKick(session);
 
@@ -143,7 +146,7 @@ public final class TncInitializer {
     /**
      * After the user confirms a compatibility warning, run coded init on the existing session.
      */
-    public InitResult continueAfterWarn(HostSession session, AppConfig config, CompatResult compat)
+    public InitResult continueAfterWarn(HostSession session, Setup config, CompatResult compat)
             throws InterruptedException {
         Objects.requireNonNull(session, "session");
         Objects.requireNonNull(config, "config");
@@ -224,7 +227,7 @@ public final class TncInitializer {
         return compat;
     }
 
-    private void runCodedInit(HostSession session, AppConfig config)
+    private void runCodedInit(HostSession session, Setup config)
             throws IOException, InterruptedException {
         // Host Mode ON/OFF switches take ASCII Y/N with no space (TRM 4.2.4), possibly "ON"/"OFF" also without space.
         sendRequiredCommand(session, "HPN");
@@ -233,16 +236,16 @@ public final class TncInitializer {
         sendRequiredCommand(session, "PH0");
         sendRequiredCommand(session, "WON");
 
-        String callsign = config.getCallsign();
+        String callsign = config.callsign();
         if (callsign != null && !callsign.isBlank()) {
             sendRequiredCommand(session, "ML" + callsign.trim());
             sendRequiredCommand(session, "Mf" + callsign.trim());
         }
 
-        sendRequiredCommand(session, "AA" + config.getWrapColumns());
+        sendRequiredCommand(session, "AA" + config.wrapColumns());
         sendRequiredCommand(session, "Pt");
         enableUbit10(session);
-        if (config.isXmitEnableOnLaunch()) {
+        if (config.enableTransmit()) {
             // XMITOK ON. Before [INIT], so an XO line there still wins.
             sendRequiredCommand(session, "XOY");
             debugLog.info("Coded init XOY (XMIT enable on launch)");
@@ -348,7 +351,8 @@ public final class TncInitializer {
         }
     }
 
-    private static Boolean parseUbitEnabled(String raw) {
+    /** Whether a {@code UB10} reply says on or off, or null when it says neither. */
+    public static Boolean parseUbitEnabled(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }

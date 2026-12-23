@@ -1,9 +1,10 @@
-package com.pactorratt.alpha.ui;
+package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.app.AppController;
+import com.pactorratt.alpha.modem.ToolHost;
+import com.pactorratt.alpha.modem.TrafficLine;
+import com.pactorratt.alpha.ui.UiColors;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.hostmode.OpmodeParser;
-import com.pactorratt.alpha.serial.SerialByteListener;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -32,12 +33,11 @@ import java.util.List;
  * Live view of Host OPMODE ({@code $4F} + {@code OP…}) TX polls and RX replies only.
  * Same stream formatting as Debug Monitor; {@code Mode:} is decoded per Ch. 4 §4.3.2.
  */
-public final class StatusMonitorWindow extends JFrame implements SerialByteListener {
+final class StatusMonitorWindow extends JFrame implements ToolHost.Watcher {
 
     private static final int MAX_CHARS = 200_000;
     private static final int RX_IDLE_FLUSH_MS = 250;
 
-    private final AppController app;
     private final JTextArea textArea = new JTextArea();
     private final JButton pauseButton = new JButton("Pause");
     private final JLabel modeLabel = new JLabel("Mode: —");
@@ -50,10 +50,9 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
     private final Object txCoalesceLock = new Object();
     private final Timer rxIdleFlushTimer;
 
-    public StatusMonitorWindow(AppController app) {
+    StatusMonitorWindow(ToolHost host) {
         super("TNC Status Monitor");
-        this.app = app;
-        app.addSerialByteListener(this);
+        Runnable stopWatching = host.watch(this);
         rxIdleFlushTimer = new Timer(RX_IDLE_FLUSH_MS, e -> flushRxIdle());
         rxIdleFlushTimer.setRepeats(false);
         buildUi();
@@ -63,8 +62,7 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
             public void windowClosed(WindowEvent e) {
                 rxIdleFlushTimer.stop();
                 flushRxIdle();
-                app.removeSerialByteListener(StatusMonitorWindow.this);
-                app.onStatusMonitorClosed(StatusMonitorWindow.this);
+                stopWatching.run();
             }
         });
         setSize(720, 420);
@@ -133,18 +131,14 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
     }
 
     @Override
-    public void onSerialBytes(boolean transmit, byte[] data, int offset, int length) {
-        if (length <= 0) {
-            return;
-        }
+    public void traffic(boolean transmit, byte[] data) {
         if (transmit) {
             List<String> lines = new ArrayList<>();
             synchronized (txCoalesceLock) {
-                int end = offset + length;
-                for (int i = offset; i < end; i++) {
-                    HostFrameCodec.Frame frame = txCoalesceParser.feed(data[i]);
+                for (byte b : data) {
+                    HostFrameCodec.Frame frame = txCoalesceParser.feed(b);
                     if (frame != null && OpmodeParser.isOpmodeFrame(frame)) {
-                        lines.add(HostMonitorFormat.formatLine(true, frame.raw));
+                        lines.add(TrafficLine.of(true, frame.raw));
                     }
                 }
             }
@@ -154,9 +148,7 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
 
         List<String> lines = new ArrayList<>();
         synchronized (rxCoalesceLock) {
-            int end = offset + length;
-            for (int i = offset; i < end; i++) {
-                byte b = data[i];
+            for (byte b : data) {
                 if (rxCoalesceParser.awaitingSoh() && b != HostFrameCodec.SOH) {
                     rxLooseBytes.write(b);
                     continue;
@@ -165,7 +157,7 @@ public final class StatusMonitorWindow extends JFrame implements SerialByteListe
                 HostFrameCodec.Frame frame = rxCoalesceParser.feed(b);
                 String mode = OpmodeParser.describe(frame);
                 if (mode != null) {
-                    lines.add(HostMonitorFormat.formatLine(false, frame.raw));
+                    lines.add(TrafficLine.of(false, frame.raw));
                     setModeLine(mode);
                 }
             }

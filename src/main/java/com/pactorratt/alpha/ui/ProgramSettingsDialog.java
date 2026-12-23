@@ -4,6 +4,7 @@ import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.modem.Feature;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 
 import javax.swing.BorderFactory;
@@ -61,18 +62,16 @@ public final class ProgramSettingsDialog extends JDialog {
         listenOnStart.setToolTipText("After the TNC connects, open FEC/Monitor once this launch.");
         JCheckBox autoConnectTnc = new JCheckBox("Autoconnect", config.isAutoConnectTnc());
         autoConnectTnc.setToolTipText("On startup, run TNC → Connect after the main window opens.");
-        JCheckBox xmitEnableOnLaunch = new JCheckBox("XMIT enable on launch", config.isXmitEnableOnLaunch());
-        xmitEnableOnLaunch.setToolTipText(
-                "On every TNC connect, send XO Y (XMITOK ON), which clears XMIT Inhibit. "
-                        + "Unchecked sends nothing and leaves the TNC as it is.");
         JCheckBox onlyOneArqWindow = new JCheckBox("Only 1 ARQ window", config.isOnlyOneArqWindow());
         onlyOneArqWindow.setToolTipText("When a new ARQ link opens, close any previous ARQ window.");
         JCheckBox closeFecOnArqLink = new JCheckBox("Close FEC on ARQ", config.isCloseFecOnArqLink());
         closeFecOnArqLink.setToolTipText(
-                "When an ARQ link opens, close the FEC window and turn Listen off. Does not send Pt.");
+                "When an ARQ link opens, close the FEC window and turn Listen off.");
         JCheckBox suppressConnect = new JCheckBox("Suppress connect frames", config.isSuppressConnectFrames());
         suppressConnect.setToolTipText(
-                "When a new FEC line ends with <C>, remove that line. Lines already on screen stay. The Connect list still updates.");
+                "Leave out the lines that show one station calling another. Lines already on screen stay. "
+                        + "The Connect list still updates.");
+        suppressConnect.setVisible(app.hasFeature(Feature.CONNECT_FRAMES));
         int stampMode = config.getTranscriptTimestamp();
         JRadioButton stampOff = new JRadioButton("Off", stampMode == AppConfig.TIMESTAMP_OFF);
         JRadioButton stampHm = new JRadioButton("Hour and minute", stampMode == AppConfig.TIMESTAMP_HM);
@@ -100,7 +99,7 @@ public final class ProgramSettingsDialog extends JDialog {
         JCheckBox sendAllOnCho = new JCheckBox("Send all on CHO", config.isSendAllOnCho());
         sendAllOnCho.setToolTipText(
                 "Before CHO after traffic, Canned CHO, Disc. when finished, or Canned text disc., "
-                        + "send Compose and wait for the Host ack.");
+                        + "send Compose first.");
         JTextField handover = new JTextField(config.getCannedHandoverText(), 20);
         JTextField disconnect = new JTextField(config.getCannedDisconnectText(), 20);
         cannedCqArea = multiline(config.getCannedCqText(),
@@ -109,7 +108,6 @@ public final class ProgramSettingsDialog extends JDialog {
                 "Sent once after the repeated CQ block.");
         JTextArea awayMsg = multiline(config.getAwayMsg(),
                 "Loaded into a new ARQ window's TX buffer when the FEC Away box is checked.");
-        JTextField wrap = new JTextField(Integer.toString(config.getWrapColumns()), 4);
 
         cqRepeatSpinner = new JSpinner(new SpinnerNumberModel(config.getCqRepeat(), 1, 10, 1));
         narrowSpinner(cqRepeatSpinner);
@@ -153,12 +151,11 @@ public final class ProgramSettingsDialog extends JDialog {
         addRow(form, checkboxColumns(
                 autoConnectTnc, listenOnStart,
                 sendAllOnCho, suppressConnect,
-                onlyOneArqWindow, closeFecOnArqLink,
-                xmitEnableOnLaunch));
+                onlyOneArqWindow, closeFecOnArqLink));
         addRow(form, sideBySide(new JLabel("Transcript timestamps"), stampOff, stampHm, stampDate));
         addRow(form, sideBySide(new JLabel("Frequency in"), unitKhz, unitMhz));
         addRow(form, compactLabeled("Logging program", loggingProgram));
-        addRow(form, sideBySide(compactLabeled("Text size", textSize), compactLabeled("Wrap", wrap)));
+        addRow(form, compactLabeled("Text size", textSize));
 
         JPanel canned = section("Canned text");
         addRow(canned, labeled("Handover", handover));
@@ -179,7 +176,6 @@ public final class ProgramSettingsDialog extends JDialog {
             config.setCommitMode(line.isSelected() ? CommitMode.LINE : CommitMode.MESSAGE);
             config.setListenOnStart(listenOnStart.isSelected());
             config.setAutoConnectTnc(autoConnectTnc.isSelected());
-            config.setXmitEnableOnLaunch(xmitEnableOnLaunch.isSelected());
             config.setOnlyOneArqWindow(onlyOneArqWindow.isSelected());
             config.setCloseFecOnArqLink(closeFecOnArqLink.isSelected());
             config.setSuppressConnectFrames(suppressConnect.isSelected());
@@ -195,11 +191,6 @@ public final class ProgramSettingsDialog extends JDialog {
             config.setCannedCqFooter(cqFooterArea.getText());
             config.setAwayMsg(awayMsg.getText());
             config.setCqRepeat((Integer) cqRepeatSpinner.getValue());
-            try {
-                config.setWrapColumns(Integer.parseInt(wrap.getText().trim()));
-            } catch (NumberFormatException ignored) {
-                config.setWrapColumns(80);
-            }
             config.setOutgoingText(outgoingSwatch.color());
             config.setIncomingText(incomingSwatch.color());
             config.setTextSize((Integer) textSize.getValue());

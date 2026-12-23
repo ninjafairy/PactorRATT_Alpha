@@ -1,6 +1,21 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.config.AppConfig;
+import com.pactorratt.alpha.modem.ModemPrompts;
+import com.pactorratt.alpha.modem.ModemTool;
+import com.pactorratt.alpha.modem.ToolHost;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.GraphicsEnvironment;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import com.pactorratt.alpha.modem.ModemDriver;
+import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.FecMode;
@@ -8,7 +23,6 @@ import com.pactorratt.alpha.modem.ModemDriver.AbortProgress;
 import com.pactorratt.alpha.modem.ModemDriver.AbortWhat;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
-import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
 import com.pactorratt.alpha.util.DebugLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,7 +58,8 @@ class Pk232ActionsTest {
 
     private final RecordingListener heard = new RecordingListener();
     private ScriptedLink tnc;
-    private Pk232ModemDriver driver;
+    private ModemDriver driver;
+    private final List<FecMode> fecModes = new Pk232Modem().fecModes();
     /** What {@code OP} answers, without its first two letters. */
     private volatile String state = "Pt0R1000";
     /** Commands the TNC turns down. */
@@ -56,11 +71,10 @@ class Pk232ActionsTest {
     @BeforeEach
     void connect() throws Exception {
         tnc = new ScriptedLink(this::answer);
-        driver = new Pk232ModemDriver(new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
+        driver = new Pk232Modem().driver(new DriverContext(new DebugLog(folder), folder, () -> tnc, (transmit, data, from, length) -> watchers.forEach(
+                w -> w.traffic(transmit, java.util.Arrays.copyOfRange(data, from, from + length))), note -> {
         }));
-        AppConfig config = new AppConfig();
-        config.setCallsign("N0AAA");
-        assertTrue(driver.open(config, new RecordingPrompts(false), heard).connected());
+        assertTrue(driver.open("N0AAA", new OptionValues(), new RecordingPrompts(false), heard).connected());
         tnc.forget();
     }
 
@@ -222,8 +236,8 @@ class Pk232ActionsTest {
     @Test
     void fecWithListenOn() throws Exception {
         driver.setListen(true);
-        for (FecMode mode : driver.fecModes()) {
-            String file = List.of("fec-fast-A", "fec-normal-A", "fec-200-A").get(driver.fecModes().indexOf(mode));
+        for (FecMode mode : fecModes) {
+            String file = List.of("fec-fast-A", "fec-normal-A", "fec-200-A").get(fecModes.indexOf(mode));
             int ended = heard.only("fec").size();
             sameAs(file, "fec: press Send FEC", () -> {
                 driver.sendFec("FEC " + mode.name() + " test", mode);
@@ -272,13 +286,144 @@ class Pk232ActionsTest {
         assertEquals(List.of("call failed"), heard.only("call"));
     }
 
+    // ---- commands the user writes
+
+    @Test
+    void macroCommandsAreWrittenLikeConfigIni() throws Exception {
+        driver.macroCommand("XO Y");
+        driver.macroCommand("AA72");
+        assertEquals(List.of("cmd XOY", "cmd AA72"), sent());
+        for (String bad : List.of("OP", "MM", "AE 6", "X")) {
+            assertThrows(IOException.class, () -> driver.macroCommand(bad), bad);
+        }
+        refused = "XOY";
+        assertThrows(IOException.class, () -> driver.macroCommand("XO Y"));
+        assertEquals(List.of("cmd XOY", "cmd AA72", "cmd XOY"), sent());
+    }
+
+    @Test
+    void aTypedCommandGoesOutAsItIs() throws Exception {
+        driver.sendTyped(List.of(" HP ", "N"));
+        assertEquals(List.of("cmd HPN"), sent());
+        assertThrows(IOException.class, () -> driver.sendTyped(List.of("HPN", "")));
+    }
+
+    // ---- a tool window
+
+    private final List<ToolHost.Watcher> watchers = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final ToolHost host = new ToolHost() {
+        @Override
+        public ModemDriver modem() {
+            return driver;
+        }
+
+        @Override
+        public boolean connected() {
+            return driver.isOpen();
+        }
+
+        @Override
+        public Runnable watch(Watcher watcher) {
+            watchers.add(watcher);
+            return () -> watchers.remove(watcher);
+        }
+
+        @Override
+        public ModemPrompts prompts() {
+            return new RecordingPrompts(false);
+        }
+
+        @Override
+        public DebugLog debugLog() {
+            return new DebugLog(folder);
+        }
+    };
+
+    /** Closing its window doesn't stop a transmission, and the result isn't shown in the next window. */
+    @Test
+    void aBugCheckOutlivesItsWindow() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        ModemTool tool = new Pk232Modem().tools().stream().filter(t -> t.name().startsWith("PD bug")).findFirst()
+                .orElseThrow();
+        JFrame first = opened(tool);
+        startBugCheck(first);
+        await(() -> sent().size() == 2);
+        assertEquals("cmd PD1,3", sent().getFirst());
+        await(() -> texts(first).contains("Waiting for Traffic"));
+        onEdt(() -> {
+            first.dispose();
+            return null;
+        });
+
+        JFrame second = opened(tool);
+        assertTrue(texts(second).contains("Waiting for Traffic"), () -> "" + texts(second));
+        tnc.receive(frame(0x50, "4"));
+        tnc.receive(frame(0x50, "3"));
+        await(() -> texts(second).contains("Ready"));
+        assertFalse(texts(second).contains("Unexpected Runtime"));
+        assertEquals(List.of(), watchers);
+
+        startBugCheck(second);
+        await(() -> texts(second).contains("Waiting for Traffic"));
+        tnc.receive(frame(0x50, "4"));
+        tnc.receive(frame(0x50, "3"));
+        await(() -> texts(second).contains("Unexpected Runtime"));
+        startBugCheck(second);
+        await(() -> texts(second).contains("Waiting for Traffic"));
+        onEdt(() -> {
+            watchers.forEach(ToolHost.Watcher::disconnected);
+            return null;
+        });
+        assertTrue(texts(second).contains("Host session closed."), () -> "" + texts(second));
+        onEdt(() -> {
+            second.dispose();
+            return null;
+        });
+    }
+
+    /** Displayable, as when it is on screen. Closing one that isn't goes unreported. */
+    private JFrame opened(ModemTool tool) throws Exception {
+        return onEdt(() -> {
+            JFrame window = tool.open().apply(host);
+            window.pack();
+            return window;
+        });
+    }
+
+    private static void startBugCheck(JFrame window) throws Exception {
+        onEdt(() -> {
+            for (Component c : WindowDriver.all(window)) {
+                if (c instanceof JCheckBox safety) {
+                    safety.setSelected(true);
+                }
+            }
+            for (Component c : WindowDriver.all(window)) {
+                if (c instanceof JButton button) {
+                    button.doClick(0);
+                }
+            }
+            return null;
+        });
+    }
+
+    private static List<String> texts(JFrame window) {
+        return WindowDriver.all(window).stream().filter(JLabel.class::isInstance)
+                .map(label -> ((JLabel) label).getText()).toList();
+    }
+
+    private static <T> T onEdt(Callable<T> work) throws Exception {
+        FutureTask<T> task = new FutureTask<>(work);
+        SwingUtilities.invokeAndWait(task);
+        return task.get();
+    }
+
     // ---- FEC and the TNC's change of mode
 
     /** The fault in docs/BugsQuirks.md: text sent before the TNC is ready can lose characters. */
     @Test
     void fecTextWaitsUntilTheTncIsReady() throws Exception {
         fecReadyMs = 300;
-        Thread sending = Thread.startVirtualThread(() -> quietly(() -> driver.sendFec("CQ", driver.fecModes().get(1))));
+        Thread sending = Thread.startVirtualThread(() -> quietly(() -> driver.sendFec("CQ", fecModes.get(1))));
         await(() -> sent().equals(List.of("cmd PD")));
         Thread.sleep(150);
         assertEquals(List.of("cmd PD"), sent());
@@ -290,7 +435,7 @@ class Pk232ActionsTest {
     @Test
     void fecTextWaitsForASlowTnc() throws Exception {
         fecReadyMs = 1500;
-        Thread sending = Thread.startVirtualThread(() -> quietly(() -> driver.sendFec("CQ", driver.fecModes().get(1))));
+        Thread sending = Thread.startVirtualThread(() -> quietly(() -> driver.sendFec("CQ", fecModes.get(1))));
         await(() -> frames().contains("PD"));
         Thread.sleep(1200);
         assertEquals(List.of("PD"), frames());
@@ -301,7 +446,7 @@ class Pk232ActionsTest {
     @Test
     void abortDoesNotWaitForTheTncToBeReady() throws Exception {
         fecReadyMs = -1;
-        Thread.startVirtualThread(() -> quietly(() -> driver.sendFec("CQ", driver.fecModes().get(1))));
+        Thread.startVirtualThread(() -> quietly(() -> driver.sendFec("CQ", fecModes.get(1))));
         await(() -> frames().contains("PD"));
         Thread aborting = Thread.startVirtualThread(() -> quietly(() -> driver.abort(AbortWhat.FEC, progress(new ArrayList<>()))));
         Thread.sleep(500);
@@ -313,7 +458,7 @@ class Pk232ActionsTest {
     @Test
     void nothingIsSentWhileTheTncChangesToFec() throws Exception {
         fecReadyMs = 300;
-        Thread sending = Thread.startVirtualThread(() -> quietly(() -> driver.sendFec("CQ", driver.fecModes().get(1))));
+        Thread sending = Thread.startVirtualThread(() -> quietly(() -> driver.sendFec("CQ", fecModes.get(1))));
         await(() -> frames().contains("PD"));
         Thread.startVirtualThread(() -> quietly(driver::linkState));
         sending.join(2000);
@@ -325,7 +470,7 @@ class Pk232ActionsTest {
     @Test
     void fecIsSentAnywayWhenTheTncNeverSaysItIsReady() throws Exception {
         fecReadyMs = -1;
-        driver.sendFec("CQ", driver.fecModes().get(1));
+        driver.sendFec("CQ", fecModes.get(1));
         assertEquals(List.of("cmd PD", "data $20 CQ\\r<04>"), sent());
     }
 

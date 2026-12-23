@@ -29,20 +29,11 @@ public final class DebugSettingsDialog extends JDialog {
             app.saveConfig();
         });
 
-        JCheckBox displayStartup = new JCheckBox("Display Startup", config.isDisplayStartup());
-        displayStartup.setToolTipText(
-                "Show PK-232 startup text and TNC firmware/hardware ($0009) windows on connect.");
-        displayStartup.addActionListener(e -> {
-            config.setDisplayStartup(displayStartup.isSelected());
-            app.saveConfig();
-        });
-
         JPanel body = new JPanel();
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
         body.setBorder(new EmptyBorder(12, 12, 12, 12));
         body.add(windowDimensions);
         body.add(debugLog);
-        body.add(displayStartup);
         add(body);
         pack();
         setLocationRelativeTo(owner);

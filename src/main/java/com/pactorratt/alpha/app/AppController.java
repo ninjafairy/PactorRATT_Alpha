@@ -3,48 +3,50 @@ package com.pactorratt.alpha.app;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.Buddy;
 import com.pactorratt.alpha.config.ConfigStore;
-import com.pactorratt.alpha.config.HostCommandIni;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.config.SavedFrequency;
-import com.pactorratt.alpha.hostmode.DigitalLedState;
-import com.pactorratt.alpha.hostmode.HostSession;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.Feature;
 import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.LinkState;
+import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
+import com.pactorratt.alpha.modem.ModemTool;
+import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OpenResult;
-import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
+import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.ToolHost;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.ui.ConnectionWindow;
 import com.pactorratt.alpha.ui.DebugMonitorWindow;
 import com.pactorratt.alpha.ui.DebugSettingsDialog;
-import com.pactorratt.alpha.ui.DisplayMonitorWindow;
 import com.pactorratt.alpha.ui.MainWindow;
 import com.pactorratt.alpha.ui.ModemPromptDialogs;
-import com.pactorratt.alpha.ui.PdBugCheckWindow;
 import com.pactorratt.alpha.ui.ProgramSettingsDialog;
-import com.pactorratt.alpha.ui.StatusMonitorWindow;
-import com.pactorratt.alpha.ui.Ubit10MonitorWindow;
 import com.pactorratt.alpha.ui.WindowPlacement;
 import com.pactorratt.alpha.util.DebugLog;
 
+import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.Color;
 import java.awt.Rectangle;
 import java.awt.Window;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -52,32 +54,18 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.function.Supplier;
 
 /**
- * Coordinates modes, windows, and TNC Host session lifecycle.
+ * Coordinates modes, windows, and the connection to the modem.
  */
 public final class AppController {
 
-    private static final long ARQ_HOST_TIMEOUT_MS = 2000;
-    /** Default RECeive character (CTRL-D) — disconnect / FEC end after TNC TX clears. */
-    private static final byte RECEIVE_CHAR_CTRL_D = 0x04;
-    /** Host PTSend used only by the PD bug check (100 baud, 3 repeats). */
-    private static final String PD_BUG_COMMAND = "PD1,3";
-    private static final int PD_BUG_PAYLOAD_LEN = 32;
-    /** Inclusive Traffic-to-Idle dwell that means the repeat count was ignored. */
-    private static final long PD_BUG_BUG_MIN_MS = 3_500;
-    private static final long PD_BUG_BUG_MAX_MS = 4_500;
-    /** Inclusive dwell for three 100-baud passes of 32 bytes. */
-    private static final long PD_BUG_OK_MIN_MS = 11_000;
-    private static final long PD_BUG_OK_MAX_MS = 13_000;
     private static final String LONGPATH_TITLE_SUFFIX = " via LONGPATH";
 
     private final Path portableRoot;
@@ -87,11 +75,12 @@ public final class AppController {
     private final ModemDrivers modemDrivers;
     private final DriverContext driverContext;
     private final ModemPrompts modemPrompts;
-    private final CopyOnWriteArrayList<SerialByteListener> serialTaps = new CopyOnWriteArrayList<>();
-    private final SerialByteListener serialTapFanout = (tx, data, off, len) -> {
-        for (SerialByteListener listener : serialTaps) {
+    private final CopyOnWriteArrayList<ToolHost.Watcher> toolWatchers = new CopyOnWriteArrayList<>();
+    private final SerialByteListener trafficToTools = (tx, data, off, len) -> {
+        byte[] bytes = Arrays.copyOfRange(data, off, off + len);
+        for (ToolHost.Watcher watcher : toolWatchers) {
             try {
-                listener.onSerialBytes(tx, data, off, len);
+                watcher.traffic(tx, bytes);
             } catch (RuntimeException ignored) {
             }
         }
@@ -103,19 +92,16 @@ public final class AppController {
     private ProgramSettingsDialog programSettings;
     private volatile ConnectionWindow activeArqWindow;
     private DebugMonitorWindow debugMonitorWindow;
-    private StatusMonitorWindow statusMonitorWindow;
-    private Ubit10MonitorWindow ubit10MonitorWindow;
-    private PdBugCheckWindow pdBugCheckWindow;
-    private DisplayMonitorWindow displayMonitorWindow;
+    /** The last window each of the modem's tools made, open or not. EDT. */
+    private final Map<ModemTool, JFrame> toolWindows = new HashMap<>();
+    private final Tools toolHost = new Tools();
     private final List<ConnectionWindow> deadArqWindows = new ArrayList<>();
 
     /** The connected modem, or null. */
     private volatile ModemDriver modem;
     /** What hears {@link #modem}. */
     private volatile ModemEvents modemEvents;
-    /** The PK-232 session inside {@link #modem}, for the flows that haven't moved into its driver yet. */
-    private volatile HostSession hostSession;
-    /** ARQ ch0 text and text+control sends run here in FIFO order so they cannot overtake each other. */
+    /** Everything that sends text on a link runs here in order, so nothing overtakes what was typed first. */
     private final ExecutorService arqTxExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "arq-tx");
         t.setDaemon(true);
@@ -130,7 +116,7 @@ public final class AppController {
         t.setDaemon(true);
         return t;
     });
-    /** One user macro at a time; Host commands and ISS sends share the single Host session. */
+    /** One user macro at a time. Its commands and sends share the one modem. */
     private final AtomicBoolean macroBusy = new AtomicBoolean(false);
     private final MacroFile macroFile;
     private volatile Thread connectThread;
@@ -141,18 +127,18 @@ public final class AppController {
     private volatile boolean tncConnected;
     /** Listen-on-start for this launch. Consumed by the first successful TNC connect. */
     private volatile boolean listenOnStartPending;
-    /** Last Host {@code ML} query value, shown after TNC status. Cleared when not connected. */
+    /** The station callsign as the modem has it, shown after TNC status. Cleared when not connected. */
     private volatile String tncMycall = "";
     /**
-     * TNC → XMIT Inhibit: true while XMITOK is OFF. Session-only, never saved. Read from the
-     * TNC ({@code XO} query) on connect; cleared when not connected.
+     * TNC → XMIT Inhibit: true while the modem is kept from transmitting. Session-only, never saved. Read from the
+     * modem on connect; cleared when not connected.
      */
     private volatile boolean xmitInhibited;
     private AppMode mode = AppMode.IDLE;
 
     /**
-     * Outbound {@code PG} in progress (no ARQ window yet). Bumped on each new call / cancel /
-     * timeout so a stale {@code PG} worker cannot clear a newer attempt.
+     * Outbound call in progress (no ARQ window yet). Bumped on each new call / cancel /
+     * timeout so a stale worker cannot clear a newer attempt.
      */
     private final AtomicInteger callingEpoch = new AtomicInteger(0);
     private volatile boolean calling;
@@ -160,26 +146,13 @@ public final class AppController {
     private Timer callingTimer;
     private final List<String> heardCalls = new ArrayList<>();
     private final List<String> mentionedCalls = new ArrayList<>();
-    /** Session-only &lt;C&gt;onnect list; not persisted. */
+    /** Stations heard being called. Session-only; not persisted. */
     private final List<String> connectCalls = new ArrayList<>();
     /** Last connect-frame tokens (oldest first), cap {@link CallsignLineParser#CONNECT_WINDOW}. */
     private final List<String> connectFrameRecent = new ArrayList<>();
 
     /** The modem's last known activity, or null until it says. EDT. */
     private LinkState.Activity lastActivity;
-    /**
-     * PD bug check is in flight (sending, or armed and waiting for Traffic then Idle).
-     * Closing the window does not clear this; a second run waits until Idle or session close.
-     */
-    private final AtomicBoolean pdBugCheckBusy = new AtomicBoolean(false);
-    private final Object pdBugLock = new Object();
-    /** Set after the channel-0 data ACK. UBIT samples before this are ignored. */
-    private boolean pdBugArmed;
-    /** First {@code $34} after arm. Later Traffic pushes do not restart the clock. */
-    private boolean pdBugSawTraffic;
-    private long pdBugTrafficNanos;
-    /** Window was closed; do not paint this run's dwell on a later window. */
-    private boolean pdBugDropped;
     /** Saves a new frequency once it settles, so a turn of the wheel is one write. */
     private final Timer frequencySaveTimer = new Timer(1000, e -> saveFrequencyQuietly());
 
@@ -193,26 +166,100 @@ public final class AppController {
                          ModemDrivers modemDrivers) {
         this.portableRoot = Objects.requireNonNull(portableRoot);
         this.configStore = Objects.requireNonNull(configStore);
-        this.macroFile = new MacroFile(configStore.configDir());
         this.config = Objects.requireNonNull(config);
         this.debugLog = new DebugLog(portableRoot);
         this.debugLog.setEnabled(config.isDebugLogEnabled());
         this.modemDrivers = Objects.requireNonNull(modemDrivers);
         this.driverContext = new DriverContext(debugLog, configStore.configDir(), modemDrivers.comPorts(),
-                serialTapFanout, this::noteInDebugMonitor);
+                trafficToTools, this::noteInDebugMonitor);
         this.modemPrompts = new ModemPromptDialogs(this::mainWindow);
+        this.macroFile = new MacroFile(configStore.configDir(), modemType().macroHelp());
         this.tncConnected = false;
         frequencySaveTimer.setRepeats(false);
         loadMonitorLists();
-        try {
-            new HostCommandIni(configStore.configDir()).ensureFile();
-        } catch (IOException e) {
-            debugLog.info("Could not create config.ini: " + e.getMessage());
-        }
+        prepareModemFiles();
         try {
             macroFile.ensureFile();
         } catch (IOException e) {
             debugLog.info("Could not create macros.ini: " + e.getMessage());
+        }
+    }
+
+    private void prepareModemFiles() {
+        try {
+            modemType().prepareFiles(configStore.configDir());
+        } catch (IOException e) {
+            debugLog.info("Could not create the modem's own files: " + e.getMessage());
+        }
+    }
+
+    // ---- the selected modem
+
+    /** What is known about the selected modem, connected or not. It only changes while disconnected. */
+    public ModemType modemType() {
+        return modemDrivers.type(config.getModem());
+    }
+
+    /** Every modem to choose from. */
+    public List<ModemType> modemTypes() {
+        return modemDrivers.types();
+    }
+
+    public boolean hasFeature(Feature feature) {
+        return modemType().features().contains(feature);
+    }
+
+    public boolean hasFec() {
+        return !modemType().fecModes().isEmpty();
+    }
+
+    /**
+     * A button's tip: what it does, then how this modem does it.
+     *
+     * @param plain what it does, without a period
+     * @param more  whole sentences to end with; may be empty
+     */
+    public String tip(String plain, ModemAction action, String more) {
+        String how = modemType().how(action);
+        return plain + (how.isEmpty() ? "" : " (" + how + ")") + (more.isEmpty() ? "" : ". " + more);
+    }
+
+    /**
+     * Saves what the Modem settings changed. EDT.
+     *
+     * @param before     the modem that was selected
+     * @param reconnects true when what changed is how the modem is reached, which ends a connection
+     */
+    public void modemSettingsChanged(String before, boolean reconnects) {
+        saveConfig();
+        if (reconnects && (tncConnected || isTncBusy())) {
+            disconnectTnc();
+        }
+        if (before.equals(config.getModem())) {
+            return;
+        }
+        // Nothing of the other modem's stays on screen, and its port isn't kept open.
+        toolWindows.values().forEach(Window::dispose);
+        toolWindows.clear();
+        ModemDriver retained = retainedModem;
+        retainedModem = null;
+        Thread closer = new Thread(() -> closeModem(retained, false), "modem-changed");
+        closer.setDaemon(true);
+        closer.start();
+        prepareModemFiles();
+        if (debugMonitorWindow != null) {
+            debugMonitorWindow.applyModem();
+        }
+        if (mainWindow != null) {
+            mainWindow.applyModem();
+        }
+        List<ConnectionWindow> chats = new ArrayList<>(deadArqWindows);
+        chats.add(listenWindow);
+        chats.add(activeArqWindow);
+        for (ConnectionWindow chat : chats) {
+            if (chat != null) {
+                chat.applyModem();
+            }
         }
     }
 
@@ -425,16 +472,6 @@ public final class AppController {
         return own == null ? "" : own.trim().toUpperCase(Locale.ROOT);
     }
 
-    public void addSerialByteListener(SerialByteListener listener) {
-        if (listener != null) {
-            serialTaps.add(listener);
-        }
-    }
-
-    public void removeSerialByteListener(SerialByteListener listener) {
-        serialTaps.remove(listener);
-    }
-
     private DebugSettingsDialog debugSettingsDialog;
 
     /** Modeless Dev Tools window. Re-focuses the existing one. */
@@ -449,203 +486,95 @@ public final class AppController {
         });
     }
 
+    // ---- the Debug Monitor and the modem's own tools
+
     public void openDebugMonitor() {
         runOnEdt(() -> {
-            if (debugMonitorWindow == null || !debugMonitorWindow.isDisplayable()) {
-                debugMonitorWindow = new DebugMonitorWindow(this);
-                debugMonitorWindow.setVisible(true);
-            } else {
+            if (isOpen(debugMonitorWindow)) {
                 debugMonitorWindow.toFront();
+                return;
+            }
+            debugMonitorWindow = new DebugMonitorWindow(this);
+            closeRetainedAfter(debugMonitorWindow);
+            debugMonitorWindow.setVisible(true);
+        });
+    }
+
+    /** Opens the tool's window, or brings back the one that is open. */
+    public void openTool(ModemTool tool) {
+        runOnEdt(() -> {
+            JFrame open = toolWindows.get(tool);
+            if (isOpen(open)) {
+                open.toFront();
+                return;
+            }
+            JFrame made = tool.open().apply(toolHost);
+            if (made != null) {
+                toolWindows.put(tool, made);
+                closeRetainedAfter(made);
+                made.setVisible(true);
             }
         });
     }
 
-    public void onDebugMonitorClosed(DebugMonitorWindow window) {
-        if (debugMonitorWindow == window) {
-            debugMonitorWindow = null;
+    /** What the tool windows, the modem's and the Debug Monitor, can see of the connection. */
+    public ToolHost toolHost() {
+        return toolHost;
+    }
+
+    private final class Tools implements ToolHost {
+
+        @Override
+        public ModemDriver modem() {
+            ModemDriver connected = modem;
+            return connected == null ? retainedModem : connected;
         }
-        // After a failed/partial connect we may have kept the serial port open for the monitor.
-        if (!tncConnected && !isAnyMonitorOpen()) {
-            closeRetainedDebugSession();
+
+        @Override
+        public boolean connected() {
+            return tncConnected;
+        }
+
+        @Override
+        public Runnable watch(Watcher watcher) {
+            toolWatchers.add(watcher);
+            return () -> toolWatchers.remove(watcher);
+        }
+
+        @Override
+        public ModemPrompts prompts() {
+            return modemPrompts;
+        }
+
+        @Override
+        public DebugLog debugLog() {
+            return debugLog;
         }
     }
 
-    public void openStatusMonitor() {
-        runOnEdt(() -> {
-            if (statusMonitorWindow == null || !statusMonitorWindow.isDisplayable()) {
-                statusMonitorWindow = new StatusMonitorWindow(this);
-                statusMonitorWindow.setVisible(true);
-            } else {
-                statusMonitorWindow.toFront();
-            }
-        });
+    private void tellTools(Consumer<ToolHost.Watcher> news) {
+        runOnEdt(() -> toolWatchers.forEach(news));
     }
 
-    public void onStatusMonitorClosed(StatusMonitorWindow window) {
-        if (statusMonitorWindow == window) {
-            statusMonitorWindow = null;
-        }
-        if (!tncConnected && !isAnyMonitorOpen()) {
-            closeRetainedDebugSession();
-        }
+    private static boolean isOpen(JFrame window) {
+        return window != null && window.isDisplayable();
     }
 
-    public void openUbit10Monitor() {
-        runOnEdt(() -> {
-            if (ubit10MonitorWindow == null || !ubit10MonitorWindow.isDisplayable()) {
-                ubit10MonitorWindow = new Ubit10MonitorWindow(this);
-                ubit10MonitorWindow.setVisible(true);
-            } else {
-                ubit10MonitorWindow.toFront();
-            }
-        });
-    }
-
-    public void onUbit10MonitorClosed(Ubit10MonitorWindow window) {
-        if (ubit10MonitorWindow == window) {
-            ubit10MonitorWindow = null;
-        }
-        if (!tncConnected && !isAnyMonitorOpen()) {
-            closeRetainedDebugSession();
-        }
-    }
-
-    public void openPdBugCheck() {
-        runOnEdt(() -> {
-            if (pdBugCheckWindow == null || !pdBugCheckWindow.isDisplayable()) {
-                pdBugCheckWindow = new PdBugCheckWindow(this);
-                String progress = pdBugProgressStatus();
-                if (progress != null) {
-                    pdBugCheckWindow.holdForInProgress(progress);
+    /** A window that shows traffic keeps the port open after a failed connect. The last one to close lets it go. */
+    private void closeRetainedAfter(JFrame window) {
+        window.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                if (!tncConnected && !isAnyMonitorOpen()) {
+                    closeRetainedDebugSession();
                 }
-                pdBugCheckWindow.setVisible(true);
-            } else {
-                pdBugCheckWindow.toFront();
             }
         });
-    }
-
-    /**
-     * Closing the window does not abort the transmission. The in-flight watch stays busy
-     * until Idle or the Host session closes, and its dwell is not painted on a new window.
-     */
-    public void onPdBugCheckClosed(PdBugCheckWindow window) {
-        if (pdBugCheckWindow == window) {
-            pdBugCheckWindow = null;
-        }
-        synchronized (pdBugLock) {
-            if (pdBugCheckBusy.get()) {
-                pdBugDropped = true;
-            }
-        }
-    }
-
-    /**
-     * Checkbox-gated PD bug check. Requires an open Host session. Does not refuse an
-     * active ARQ or Listen FEC, and does not send {@code PN} or {@code Pt} afterward.
-     */
-    public void startPdBugCheck() {
-        if (!SwingUtilities.isEventDispatchThread()) {
-            runOnEdt(this::startPdBugCheck);
-            return;
-        }
-        if (!pdBugCheckBusy.compareAndSet(false, true)) {
-            return;
-        }
-        PdBugCheckWindow window = pdBugCheckWindow;
-        HostSession session = hostSession;
-        if (window == null || !tncConnected || session == null || !session.isOpen()) {
-            pdBugCheckBusy.set(false);
-            if (window != null) {
-                window.noteNotConnected();
-            }
-            return;
-        }
-        synchronized (pdBugLock) {
-            pdBugArmed = false;
-            pdBugSawTraffic = false;
-            pdBugDropped = false;
-        }
-        byte[] body = new byte[PD_BUG_PAYLOAD_LEN];
-        ThreadLocalRandom random = ThreadLocalRandom.current();
-        for (int i = 0; i < body.length; i++) {
-            body[i] = (byte) random.nextInt(0x20, 0x7F);
-        }
-        byte[] withEnd = new byte[body.length + 1];
-        System.arraycopy(body, 0, withEnd, 0, body.length);
-        withEnd[body.length] = RECEIVE_CHAR_CTRL_D;
-        window.beginRun(new String(body, StandardCharsets.US_ASCII));
-
-        Thread worker = new Thread(() -> {
-            try {
-                sendHostOk(session, PD_BUG_COMMAND);
-                session.sendData(0, withEnd, ARQ_HOST_TIMEOUT_MS);
-                debugLog.info("PD bug check sent " + PD_BUG_COMMAND + " + "
-                        + PD_BUG_PAYLOAD_LEN + " chars + CTRL-D");
-                armPdBugWatch();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                failPdBug("PD bug check interrupted.");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                failPdBug(msg);
-            }
-        }, "pd-bug-check");
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-    public void openDisplayMonitor() {
-        runOnEdt(() -> {
-            if (displayMonitorWindow == null || !displayMonitorWindow.isDisplayable()) {
-                displayMonitorWindow = new DisplayMonitorWindow(this);
-                displayMonitorWindow.setVisible(true);
-            } else {
-                displayMonitorWindow.toFront();
-            }
-        });
-    }
-
-    public void onDisplayMonitorClosed(DisplayMonitorWindow window) {
-        if (displayMonitorWindow == window) {
-            displayMonitorWindow = null;
-        }
-        if (!tncConnected && !isAnyMonitorOpen()) {
-            closeRetainedDebugSession();
-        }
-    }
-
-    private boolean isDebugMonitorOpen() {
-        DebugMonitorWindow w = debugMonitorWindow;
-        return w != null && w.isDisplayable();
-    }
-
-    private boolean isStatusMonitorOpen() {
-        StatusMonitorWindow w = statusMonitorWindow;
-        return w != null && w.isDisplayable();
-    }
-
-    private boolean isUbit10MonitorOpen() {
-        Ubit10MonitorWindow w = ubit10MonitorWindow;
-        return w != null && w.isDisplayable();
-    }
-
-    private boolean isDisplayMonitorOpen() {
-        DisplayMonitorWindow w = displayMonitorWindow;
-        return w != null && w.isDisplayable();
-    }
-
-    /** LED faceplate peek only while TNC → Dev Tools → Display is open. */
-    private void refreshDisplayMonitor() {
-        DisplayMonitorWindow w = displayMonitorWindow;
-        if (w != null && w.isDisplayable()) {
-            w.refreshFromHost();
-        }
     }
 
     private boolean isAnyMonitorOpen() {
-        return isDebugMonitorOpen() || isStatusMonitorOpen() || isUbit10MonitorOpen()
-                || isDisplayMonitorOpen();
+        return isOpen(debugMonitorWindow) || toolWindows.entrySet().stream()
+                .anyMatch(tool -> tool.getKey().showsTraffic() && isOpen(tool.getValue()));
     }
 
     /** After a failed connect: keep the port open if a monitor window is up, otherwise let the modem go. */
@@ -655,7 +584,7 @@ public final class AppController {
         }
         if (isAnyMonitorOpen()) {
             retainedModem = failed;
-            debugLog.info("Keeping serial session open for monitor after connect failure");
+            debugLog.info("Keeping the connection open for a monitor window after connect failure");
         } else {
             failed.close(false);
         }
@@ -667,7 +596,7 @@ public final class AppController {
         closeModem(retained, false);
         if (!tncConnected) {
             closeModem(releaseModem(), false);
-            debugLog.info("Closed serial session after Debug Monitor closed");
+            debugLog.info("Closed the connection after the last monitor window closed");
         }
     }
 
@@ -685,14 +614,13 @@ public final class AppController {
             events.release();
         }
         modem = null;
-        hostSession = null;
         return released;
     }
 
     /** Explains traffic that nothing on screen caused. */
     private void noteInDebugMonitor(String note) {
         runOnEdt(() -> {
-            if (isDebugMonitorOpen()) {
+            if (isOpen(debugMonitorWindow)) {
                 debugMonitorWindow.appendNote(note);
             }
         });
@@ -705,10 +633,6 @@ public final class AppController {
             throw new IOException("TNC not connected.");
         }
         return asked.linkState();
-    }
-
-    private static HostSession sessionOf(ModemDriver driver) {
-        return driver instanceof Pk232ModemDriver pk232 ? pk232.session() : null;
     }
 
     public Path portableRoot() {
@@ -731,7 +655,7 @@ public final class AppController {
         return tncConnected;
     }
 
-    /** Host {@code ML} query text, or empty when the TNC is not connected. */
+    /** The station callsign as the modem has it, or empty when the TNC is not connected. */
     public String tncMycall() {
         return tncMycall == null ? "" : tncMycall;
     }
@@ -740,170 +664,25 @@ public final class AppController {
         return tncBusy.get();
     }
 
-    /** True while the TNC's XMITOK is OFF (PTT disabled). False when not connected. */
+    /** True while the modem is kept from transmitting. False when not connected. */
     public boolean isXmitInhibited() {
         return xmitInhibited;
     }
 
-    public HostSession hostSession() {
-        return hostSession;
-    }
-
-    /** The connected session, else one left open for a monitor after a failed connect. */
-    public HostSession openHostSessionOrNull() {
-        HostSession s = hostSession;
-        if (s != null && s.isOpen()) {
-            return s;
-        }
-        s = sessionOf(retainedModem);
-        return s != null && s.isOpen() ? s : null;
-    }
-
     /**
-     * Fire-and-forget framed Host global command for debug monitor.
-     * Concatenate mnemonic + payload with no space. Does not wait for a response.
-     *
-     * @return null on accepted, or error message string
+     * Sends a command typed in the Debug Monitor. {@code onDone} runs on the EDT with null when it went
+     * out, or why it didn't.
      */
-    public String sendDebugHostCommand(String mnemonic, String payload) {
-        String cmd = mnemonic == null ? "" : mnemonic.trim();
-        if (cmd.length() != 2) {
-            return "Host command must be exactly 2 characters.";
-        }
-        String args = payload == null ? "" : payload.trim();
-        String mnemonicAndArgs = cmd + args;
-
-        HostSession session = openHostSessionOrNull();
-        if (session == null) {
-            return "No open TNC serial session.";
-        }
-        try {
-            session.sendHostCommandFireAndForget(mnemonicAndArgs);
-            return null;
-        } catch (IOException e) {
-            return e.getMessage() == null ? "Host command write failed." : e.getMessage();
-        }
-    }
-
-    /**
-     * Query Host {@code UB10} (Ch. 4 §4.2: no space after mnemonic; query is bit number only).
-     * {@code callback} runs on the EDT with {@code true}/{@code false}, or {@code null}
-     * if the TNC is offline or the reply could not be parsed.
-     */
-    public void queryUbit10(Consumer<Boolean> callback) {
-        Objects.requireNonNull(callback, "callback");
-        HostSession session = openHostSessionOrNull();
-        if (session == null) {
-            runOnEdt(() -> callback.accept(null));
+    public void sendTyped(List<String> typed, Consumer<String> onDone) {
+        ModemDriver asked = toolHost.modem();
+        if (asked == null || !asked.isOpen()) {
+            onDone.accept("No open TNC connection.");
             return;
         }
         Thread worker = new Thread(() -> {
-            Boolean enabled = null;
-            try {
-                HostSession.CommandResponse response = session.sendCommand("UB10", ARQ_HOST_TIMEOUT_MS);
-                enabled = parseUbitEnabled(response.text());
-                debugLog.info("UBIT 10 query: " + (enabled == null ? "(unknown)" : enabled));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("UBIT 10 query interrupted");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "failed" : e.getMessage();
-                debugLog.info("UBIT 10 query failed: " + msg);
-            }
-            Boolean result = enabled;
-            runOnEdt(() -> callback.accept(result));
-        }, "ubit10-query");
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-    /**
-     * Read-only peek of 8536 ports B/C (digital LED drive). {@code callback} runs on the EDT.
-     * {@link DigitalLedPeek#error} is set when the TNC is offline or the Host round-trip fails.
-     */
-    public void peekDigitalLeds(Consumer<DigitalLedPeek> callback) {
-        Objects.requireNonNull(callback, "callback");
-        HostSession session = openHostSessionOrNull();
-        if (session == null) {
-            runOnEdt(() -> callback.accept(DigitalLedPeek.fail("No open TNC serial session.")));
-            return;
-        }
-        Thread worker = new Thread(() -> {
-            DigitalLedPeek result;
-            try {
-                int[] ports = session.readLedDrivePorts(ARQ_HOST_TIMEOUT_MS);
-                DigitalLedState state = DigitalLedState.fromPorts(ports[0], ports[1]);
-                debugLog.info(String.format("LED peek B=$%02X C=$%02X", ports[0], ports[1]));
-                result = DigitalLedPeek.ok(state);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("LED peek interrupted");
-                result = DigitalLedPeek.fail("LED peek interrupted.");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed." : e.getMessage();
-                debugLog.info("LED peek failed: " + msg);
-                result = DigitalLedPeek.fail(msg);
-            }
-            DigitalLedPeek done = result;
-            runOnEdt(() -> callback.accept(done));
-        }, "led-peek");
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-    /** Result of a digital LED port peek. */
-    public static final class DigitalLedPeek {
-        public final DigitalLedState state;
-        public final String error;
-
-        private DigitalLedPeek(DigitalLedState state, String error) {
-            this.state = state;
-            this.error = error;
-        }
-
-        static DigitalLedPeek ok(DigitalLedState state) {
-            return new DigitalLedPeek(state, null);
-        }
-
-        static DigitalLedPeek fail(String error) {
-            return new DigitalLedPeek(null, error);
-        }
-    }
-
-    /**
-     * Set UBIT 10 via Host {@code UB10 ON} / {@code UB10 OFF} (verbose args after a space;
-     * Ch. 4 §4.2) and wait for the command reply. {@code onDone} runs on the EDT with
-     * {@code null} on success, or an error string.
-     */
-    public void setUbit10(boolean enabled, Consumer<String> onDone) {
-        Objects.requireNonNull(onDone, "onDone");
-        HostSession session = openHostSessionOrNull();
-        if (session == null) {
-            runOnEdt(() -> onDone.accept("No open TNC serial session."));
-            return;
-        }
-        String cmd = enabled ? "UB10 ON" : "UB10 OFF";
-        Thread worker = new Thread(() -> {
-            String error = null;
-            try {
-                HostSession.CommandResponse response = session.sendCommand(cmd, ARQ_HOST_TIMEOUT_MS);
-                Boolean parsed = parseUbitEnabled(response.text());
-                if (!response.ok() && parsed == null) {
-                    error = cmd + " failed, status=0x" + Integer.toHexString(response.statusCode);
-                } else if (parsed != null && parsed != enabled) {
-                    error = "TNC UBIT 10 is still " + (parsed ? "ON" : "OFF") + " after " + cmd + ".";
-                } else {
-                    debugLog.info("UBIT 10 set " + (enabled ? "ON" : "OFF"));
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                error = "UBIT 10 command interrupted.";
-            } catch (IOException e) {
-                error = e.getMessage() == null ? "Host I/O failed." : e.getMessage();
-            }
-            String result = error;
-            runOnEdt(() -> onDone.accept(result));
-        }, "ubit10-set");
+            String failure = attempt(() -> asked.sendTyped(typed));
+            runOnEdt(() -> onDone.accept(failure));
+        }, "typed-command");
         worker.setDaemon(true);
         worker.start();
     }
@@ -976,7 +755,7 @@ public final class AppController {
     public void queryMailbox(Consumer<Boolean> callback) {
         Objects.requireNonNull(callback, "callback");
         ModemDriver asked = modem;
-        if (asked == null || !asked.features().contains(Feature.MAILBOX)) {
+        if (asked == null || !hasFeature(Feature.MAILBOX)) {
             Boolean known = asked == null ? null : Boolean.FALSE;
             runOnEdt(() -> callback.accept(known));
             return;
@@ -1007,30 +786,6 @@ public final class AppController {
         }, "mailbox-off");
         worker.setDaemon(true);
         worker.start();
-    }
-
-    /**
-     * Host query value after {@code UB}: {@code Y}/{@code ON} or {@code N}/{@code OFF},
-     * optionally prefixed by the bit number ({@code 10 ON}).
-     */
-    static Boolean parseUbitEnabled(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String v = raw.trim().toUpperCase(Locale.ROOT);
-        if (v.startsWith("UBIT")) {
-            v = v.substring(4).trim();
-        }
-        if (v.startsWith("10")) {
-            v = v.substring(2).trim();
-        }
-        if (v.equals("Y") || v.equals("ON") || v.equals("YES")) {
-            return Boolean.TRUE;
-        }
-        if (v.equals("N") || v.equals("OFF") || v.equals("NO")) {
-            return Boolean.FALSE;
-        }
-        return null;
     }
 
     /** Disc. when finished — Compose, then App TX, then disconnect once the modem has sent it all. */
@@ -1135,8 +890,8 @@ public final class AppController {
     }
 
     /**
-     * Abort — up to 10 tries of {@code TC}, 500 ms, {@code RC}, 500 ms, then {@code OP}.
-     * A decoded OPMODE other than {@code PG} marks the link dead.
+     * Forces the link down. The modem's driver keeps trying for a while. The link is marked dead once
+     * the modem says it is down.
      */
     public void arqAbort(ConnectionWindow window) {
         arqAbort(window, null);
@@ -1144,8 +899,8 @@ public final class AppController {
 
     /**
      * Same as {@link #arqAbort(ConnectionWindow, Runnable, Runnable)} with no failure callback.
-     * {@code onDone} runs on the EDT after OPMODE shows the link is down, or immediately when
-     * there is nothing to abort. Ten failed tries, or an interrupt, do not call {@code onDone}.
+     * {@code onDone} runs on the EDT once the link is down, or immediately when
+     * there is nothing to abort. A failed abort, or an interrupt, does not call {@code onDone}.
      */
     public void arqAbort(ConnectionWindow window, Runnable onDone) {
         arqAbort(window, onDone, null);
@@ -1192,7 +947,7 @@ public final class AppController {
      * Two-press abort from the ARQ or FEC control button.
      * Success paints the green and red transcript lines, and an ARQ link that is still the active window
      * is marked dead.
-     * Ten failures paint the banner and leave the link up. {@code onDone} runs on the EDT
+     * Failure paints the banner and leave the link up. {@code onDone} runs on the EDT
      * after success, the banner, or an interrupt so the button can return to faint Abort.
      */
     public void confirmLinkAbort(ConnectionWindow window, Runnable onDone) {
@@ -1487,8 +1242,8 @@ public final class AppController {
 
     /**
      * Run one macro top to bottom on a background thread. Compose edits hop to the UI thread.
-     * A send that actually transmits, and every Host command, finishes before the next line.
-     * A bad mnemonic, a banned mnemonic, a missing TNC, or a failed ACK stops the rest.
+     * A send that actually transmits, and every command to the modem, finishes before the next line.
+     * One that fails, that the modem doesn't take, or that has no TNC to go to stops the rest.
      */
     public void runMacro(ConnectionWindow window, MacroFile.Macro macro) {
         if (window == null || macro == null) {
@@ -1549,7 +1304,7 @@ public final class AppController {
                         sendMacroOutbound(staged.transmit());
                     }
                 } else if (line.startsWith("\\")) {
-                    sendMacroHost(line.substring(1).trim());
+                    sendMacroCommand(line.substring(1).trim());
                 } else if (!appendMacroLine(window, line)) {
                     noticeWindowLater(window, name + " — session is not active.");
                     return;
@@ -1613,40 +1368,26 @@ public final class AppController {
             if (cause instanceof InterruptedException ie) {
                 throw ie;
             }
-            String msg = cause == null || cause.getMessage() == null ? "Host send failed." : cause.getMessage();
+            String msg = cause == null || cause.getMessage() == null ? "Send failed." : cause.getMessage();
             throw new IOException(msg, cause);
         }
     }
 
-    private void sendMacroHost(String command) throws IOException, InterruptedException {
-        HostCommandIni.InitLine parsed = HostCommandIni.parseCommandLine(command);
-        if (parsed == null || parsed.invalid()) {
-            throw new IOException("Host command needs a 2-character mnemonic.");
-        }
-        if (parsed.banned()) {
-            throw new IOException(parsed.mnemonic() + " is not allowed.");
-        }
-        if (parsed.extraSpaces()) {
-            debugLog.info("Macro host command had extra spaces: " + command);
-        }
-        if (!tncConnected) {
+    private void sendMacroCommand(String command) throws IOException, InterruptedException {
+        ModemDriver asked = modem;
+        if (!tncConnected || asked == null) {
             throw new IOException("TNC not connected.");
         }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            throw new IOException("no open Host session.");
-        }
-        sendHostOk(session, parsed.wire());
+        asked.macroCommand(command);
     }
 
     private void noticeWindowLater(ConnectionWindow window, String text) {
         runOnEdt(() -> noticeWindow(window, text));
     }
 
-    /** The ways the selected modem can send FEC, connected or not. */
+    /** The ways the selected modem can send FEC. */
     public List<FecMode> fecModes() {
-        ModemDriver asked = modem;
-        return (asked == null ? modemDrivers.create(config.getModem(), driverContext) : asked).fecModes();
+        return modemType().fecModes();
     }
 
     /**
@@ -1707,7 +1448,7 @@ public final class AppController {
 
     /** Asked at connect, because the modem may keep it from last time. False when it can't be told. */
     private boolean readXmitInhibited(ModemDriver asked) {
-        if (!asked.features().contains(Feature.XMIT_INHIBIT)) {
+        if (!hasFeature(Feature.XMIT_INHIBIT)) {
             return false;
         }
         boolean[] on = {false};
@@ -1716,15 +1457,6 @@ public final class AppController {
             debugLog.info("XMIT inhibit not read: " + failure);
         }
         return on[0];
-    }
-
-    private void sendHostOk(HostSession session, String mnemonic)
-            throws IOException, InterruptedException {
-        HostSession.CommandResponse response = session.sendCommand(mnemonic, ARQ_HOST_TIMEOUT_MS);
-        if (!response.ok()) {
-            throw new IOException(mnemonic + " failed, status=0x"
-                    + Integer.toHexString(response.statusCode));
-        }
     }
 
     /** What an ARQ button does on the modem. Returns the notice to show. */
@@ -1897,10 +1629,6 @@ public final class AppController {
 
         @Override
         public void stateChanged(LinkState news) {
-            if (!released && news.activity() != null) {
-                // Timed here, before the wait for the EDT.
-                notePdBugActivity(news.activity(), System.nanoTime());
-            }
             onEdt(() -> showLinkState(news));
         }
 
@@ -1919,20 +1647,20 @@ public final class AppController {
             return;
         }
         ModemDriver lost = releaseModem();
-        String detail = message == null || message.isBlank() ? "serial read failed" : message;
-        debugLog.info("TNC serial connection lost: " + detail);
+        String detail = message == null || message.isBlank() ? "no answer from it" : message;
+        debugLog.info("TNC connection lost: " + detail);
         ConnectionWindow arq = activeArqWindow;
         if (arq != null && arq.isSessionActive()) {
             markArqDead(arq);
-            noticeArq(arq, "ARQ ended — serial port error.");
+            noticeArq(arq, "ARQ ended — the connection to the TNC was lost.");
         }
         stopCallingUi();
         setTncConnected(false);
-        Thread closer = new Thread(() -> closeModem(lost, false), "tnc-serial-lost");
+        Thread closer = new Thread(() -> closeModem(lost, false), "tnc-lost");
         closer.setDaemon(true);
         closer.start();
         JOptionPane.showMessageDialog(mainWindow,
-                "TNC serial connection lost: " + detail,
+                "The connection to the TNC was lost: " + detail,
                 "TNC connection lost",
                 JOptionPane.ERROR_MESSAGE);
     }
@@ -1945,7 +1673,6 @@ public final class AppController {
             if (target != null) {
                 target.showActivity(news.activity());
             }
-            refreshDisplayMonitor();
         }
         ConnectionWindow arq = activeArqWindow;
         if (arq != null && arq.isSessionActive()) {
@@ -1987,8 +1714,8 @@ public final class AppController {
         if (!connected) {
             tncMycall = "";
             xmitInhibited = false;
-            failPdBug("Host session closed.");
             fecBusy.set(false);
+            tellTools(ToolHost.Watcher::disconnected);
         }
         runOnEdt(() -> {
             if (mainWindow != null) {
@@ -2010,8 +1737,9 @@ public final class AppController {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        ModemDriver next = modemDrivers.create(config.getModem(), driverContext);
-        String notReady = next.notReady(config);
+        ModemType type = modemType();
+        OptionValues options = config.modemOptions(type.id()).copy();
+        String notReady = type.notReady(options);
         if (notReady != null) {
             JOptionPane.showMessageDialog(mainWindow, notReady, "PactorRATT_Alpha",
                     JOptionPane.WARNING_MESSAGE);
@@ -2021,6 +1749,7 @@ public final class AppController {
             return;
         }
         connectCancelled.set(false);
+        final ModemDriver next = type.driver(driverContext);
         final ModemDriver retained = retainedModem;
         retainedModem = null;
         if (mainWindow != null) {
@@ -2032,7 +1761,7 @@ public final class AppController {
         Thread worker = new Thread(() -> {
             try {
                 closeModem(retained, false);
-                OpenResult result = next.open(config, modemPrompts, events);
+                OpenResult result = next.open(config.getCallsign(), options, modemPrompts, events);
                 finishConnect(next, result);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -2073,7 +1802,6 @@ public final class AppController {
         if (result.connected()) {
             // Publish on the worker thread before the EDT update so disconnect can see it.
             modem = opened;
-            hostSession = sessionOf(opened);
             tncMycall = result.callsign();
             xmitInhibited = readXmitInhibited(opened);
         } else {
@@ -2089,9 +1817,7 @@ public final class AppController {
                 case CONNECTED -> {
                     setTncConnected(true);
                     debugLog.info("TNC connected" + (result.model().isEmpty() ? "" : " (" + result.model() + ")"));
-                    if (ubit10MonitorWindow != null && ubit10MonitorWindow.isDisplayable()) {
-                        ubit10MonitorWindow.refreshUbit10FromTnc();
-                    }
+                    tellTools(ToolHost.Watcher::connected);
                     boolean fromStart = listenOnStartPending;
                     listenOnStartPending = false;
                     boolean checkbox = mainWindow != null && mainWindow.isListenSelected();
@@ -2171,7 +1897,7 @@ public final class AppController {
         }
     }
 
-    /** Listen inbound line completed (newline after {@code $08}). EDT. */
+    /** Listen inbound line completed, after backspaces. EDT. */
     public void onListenInboundLine(String line) {
         if (line == null || line.isEmpty()) {
             return;
@@ -2316,7 +2042,7 @@ public final class AppController {
 
     /**
      * FEC/Monitor click while the window exists. Stays checked. Minimizes or restores.
-     * Does not send {@code Pt}.
+     * The modem isn't told.
      */
     private void toggleListenWindow() {
         if (mainWindow != null) {
@@ -2461,7 +2187,7 @@ public final class AppController {
      */
     private void tellListen(boolean on, boolean asked) {
         ModemDriver told = modem;
-        if (told == null) {
+        if (told == null || !hasFeature(Feature.LISTEN)) {
             return;
         }
         listenExecutor.execute(() -> {
@@ -2511,9 +2237,8 @@ public final class AppController {
     }
 
     /**
-     * One {@code OP} when a connection window is created. Paints *w* only if that window
-     * is still the active link window when the reply arrives. Later {@code OP} replies
-     * do not move the chip.
+     * Asks the modem once when a connection window is created. Paints the chip only if that window
+     * is still the active link window when the answer arrives. Later answers do not move the chip.
      */
     private void seedLinkStatus(ConnectionWindow window) {
         if (window == null || !tncConnected || modem == null) {
@@ -2593,15 +2318,15 @@ public final class AppController {
     }
 
     /**
-     * Main-window Connect / buddy double-click: send Host {@code PG}+callsign (PTConn) without
-     * opening an ARQ window. The window opens on {@code $50} CONNECTED (same path as inbound).
-     * If main-window {@code LP:} is checked, prefix {@code !} unless the call already has one.
+     * Begin ARQ, or a double-click in the station tree: call a station. The ARQ window opens once there
+     * is a link, the same as for an incoming call. The long path box, or a {@code !} before the
+     * callsign, asks for the long path.
      * Does not rewrite the callsign field.
      */
     public void requestConnect(String remoteCallsign) {
         if (!tncConnected) {
             JOptionPane.showMessageDialog(mainWindow,
-                    "TNC is not connected. Use TNC → Connect after configuring the COM port.",
+                    "TNC is not connected. Use TNC → Connect.",
                     "PactorRATT_Alpha",
                     JOptionPane.WARNING_MESSAGE);
             return;
@@ -2632,12 +2357,19 @@ public final class AppController {
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
+        if (longPath && !hasFeature(Feature.LONG_PATH)) {
+            JOptionPane.showMessageDialog(mainWindow,
+                    "This modem can't call over the long path. Leave out the !.",
+                    "PactorRATT_Alpha",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
         ModemDriver asked = modem;
         if (asked == null) {
             return;
         }
 
-        int epoch = beginCalling((longPath ? "!" : "") + call, asked.noAnswerSeconds());
+        int epoch = beginCalling((longPath ? "!" : "") + call, modemType().noAnswerSeconds());
         if (listenWindow != null && listenWindow.isDisplayable()) {
             listenWindow.uncheckAway();
         }
@@ -2740,7 +2472,7 @@ public final class AppController {
 
     /**
      * {@code <call> no answer} on the Calling strip; hide Cancel. Does not Abort.
-     * Used for {@code $50 Timeout} while calling and for the 60 s local fallback.
+     * Used when the modem says so, and after its usual time in case it doesn't.
      */
     private void showCallNoAnswer(String reason) {
         if (!calling) {
@@ -2786,7 +2518,7 @@ public final class AppController {
 
     /**
      * Dispose ARQ windows left from an earlier link. A still-active session is not
-     * passed here. No Abort dialog and no Host abort. {@code dispose()} does not
+     * passed here. No Abort dialog, and nothing is aborted. {@code dispose()} does not
      * run {@link #onConnectionWindowClosed}, so Listen is not restored.
      */
     private void closeLeftoverArqWindows() {
@@ -2820,7 +2552,7 @@ public final class AppController {
         return remembered;
     }
 
-    /** Opens the ARQ window after {@code $50} CONNECTED (inbound or outbound). */
+    /** Opens the ARQ window for a new link, inbound or outbound. */
     private void openArqWindowForLink(String call) {
         if (activeArqWindow != null) {
             return;
@@ -2874,8 +2606,7 @@ public final class AppController {
     }
 
     /**
-     * Close the FEC window and uncheck Listen. Does not send {@code Pt}; the TNC
-     * is already on the new ARQ link.
+     * Close the FEC window and uncheck Listen. The modem stays on the new ARQ link.
      */
     private void closeFecWindowForArqLink() {
         ConnectionWindow closing = listenWindow;
@@ -2910,18 +2641,13 @@ public final class AppController {
         deadArqWindows.add(preview);
     }
 
-    /** Offline UI helper: open a Listen/FEC window for layout testing (no Host I/O). */
+    /** Offline UI helper: open a Listen/FEC window for layout testing. Nothing goes to the modem. */
     public void openPreviewFecWindow() {
         ConnectionWindow preview = new ConnectionWindow(this, ConnectionWindow.Kind.LISTEN, "PREVIEW");
         preview.setSessionActive(false);
         preview.showNotice("Offline preview — TNC not connected. Layout only.");
         preview.setVisible(true);
         deadArqWindows.add(preview);
-    }
-
-    /** Dev Tools: the notice a connect shows for firmware that is still in testing. */
-    public void previewInTestingNotify() {
-        modemPrompts.notice("TNC compatibility", "in testing PK-900  Bugs may be present", 5);
     }
 
     public void onConnectionWindowClosed(ConnectionWindow window) {
@@ -3014,12 +2740,8 @@ public final class AppController {
         arqTxExecutor.shutdownNow();
         if (debugMonitorWindow != null) {
             debugMonitorWindow.dispose();
-            debugMonitorWindow = null;
         }
-        if (statusMonitorWindow != null) {
-            statusMonitorWindow.dispose();
-            statusMonitorWindow = null;
-        }
+        toolWindows.values().forEach(Window::dispose);
         saveConfig();
         debugLog.close();
         if (listenWindow != null) {
@@ -3047,153 +2769,6 @@ public final class AppController {
         if (listenWindow != null && listenWindow.isDisplayable()) {
             listenWindow.rememberBounds();
         }
-    }
-
-    /** Status while a check is busy, or null when idle. */
-    private String pdBugProgressStatus() {
-        synchronized (pdBugLock) {
-            if (!pdBugCheckBusy.get()) {
-                return null;
-            }
-            if (pdBugSawTraffic) {
-                return "Traffic";
-            }
-            if (pdBugArmed) {
-                return "Waiting for Traffic";
-            }
-            return "Sending PD1,3…";
-        }
-    }
-
-    /** Accept UBIT 10 samples only after the channel-0 data ACK. */
-    private void armPdBugWatch() {
-        boolean waiting;
-        synchronized (pdBugLock) {
-            if (!pdBugCheckBusy.get()) {
-                return;
-            }
-            pdBugArmed = true;
-            waiting = !pdBugSawTraffic && !pdBugDropped;
-        }
-        if (!waiting) {
-            return;
-        }
-        runOnEdt(() -> {
-            boolean stillWaiting;
-            synchronized (pdBugLock) {
-                stillWaiting = pdBugCheckBusy.get() && pdBugArmed && !pdBugSawTraffic && !pdBugDropped;
-            }
-            if (!stillWaiting) {
-                return;
-            }
-            PdBugCheckWindow window = pdBugCheckWindow;
-            if (window != null) {
-                window.setStatus("Waiting for Traffic");
-            }
-        });
-    }
-
-    /**
-     * Traffic starts the clock. The next Idle stops it.
-     * Samples before arm, and Idle before Traffic, are ignored.
-     */
-    private void notePdBugActivity(LinkState.Activity activity, long stampNanos) {
-        boolean showTraffic = false;
-        boolean finished = false;
-        boolean dropped = false;
-        long dwellMs = 0;
-        synchronized (pdBugLock) {
-            if (pdBugCheckBusy.get() && pdBugArmed) {
-                if (activity == LinkState.Activity.TRAFFIC && !pdBugSawTraffic) {
-                    pdBugSawTraffic = true;
-                    pdBugTrafficNanos = stampNanos;
-                    showTraffic = !pdBugDropped;
-                } else if (activity == LinkState.Activity.IDLE && pdBugSawTraffic) {
-                    dwellMs = Math.round((stampNanos - pdBugTrafficNanos) / 1_000_000.0);
-                    dropped = pdBugDropped;
-                    pdBugDropped = false;
-                    pdBugArmed = false;
-                    pdBugSawTraffic = false;
-                    pdBugCheckBusy.set(false);
-                    finished = true;
-                }
-            }
-        }
-        if (showTraffic) {
-            runOnEdt(() -> {
-                if (!pdBugCheckBusy.get()) {
-                    return;
-                }
-                PdBugCheckWindow window = pdBugCheckWindow;
-                if (window != null) {
-                    window.setStatus("Traffic");
-                }
-            });
-        }
-        if (finished) {
-            long ms = dwellMs;
-            boolean wasDropped = dropped;
-            runOnEdt(() -> deliverPdBugDwell(ms, wasDropped));
-        }
-    }
-
-    private void deliverPdBugDwell(long dwellMs, boolean dropped) {
-        String verdict = pdBugVerdictText(dwellMs);
-        debugLog.info("PD bug check " + verdict + " " + dwellMs + " ms"
-                + (dropped ? " (window closed)" : ""));
-        PdBugCheckWindow window = pdBugCheckWindow;
-        if (window == null) {
-            return;
-        }
-        if (dropped) {
-            window.releaseAfterDroppedWatch();
-            return;
-        }
-        window.showVerdict(verdict, pdBugVerdictColor(dwellMs), dwellMs);
-    }
-
-    private void failPdBug(String status) {
-        boolean ended;
-        synchronized (pdBugLock) {
-            ended = pdBugCheckBusy.get();
-            if (ended) {
-                pdBugCheckBusy.set(false);
-                pdBugArmed = false;
-                pdBugSawTraffic = false;
-                pdBugDropped = false;
-            }
-        }
-        if (!ended) {
-            return;
-        }
-        String text = status == null || status.isBlank() ? "Host I/O failed" : status;
-        debugLog.info("PD bug check failed: " + text);
-        runOnEdt(() -> {
-            PdBugCheckWindow window = pdBugCheckWindow;
-            if (window != null) {
-                window.showFailure(text);
-            }
-        });
-    }
-
-    private static String pdBugVerdictText(long dwellMs) {
-        if (dwellMs >= PD_BUG_BUG_MIN_MS && dwellMs <= PD_BUG_BUG_MAX_MS) {
-            return "BUG PRESENT";
-        }
-        if (dwellMs >= PD_BUG_OK_MIN_MS && dwellMs <= PD_BUG_OK_MAX_MS) {
-            return "PD OK";
-        }
-        return "Unexpected Runtime";
-    }
-
-    private static Color pdBugVerdictColor(long dwellMs) {
-        if (dwellMs >= PD_BUG_BUG_MIN_MS && dwellMs <= PD_BUG_BUG_MAX_MS) {
-            return PdBugCheckWindow.bugColor();
-        }
-        if (dwellMs >= PD_BUG_OK_MIN_MS && dwellMs <= PD_BUG_OK_MAX_MS) {
-            return PdBugCheckWindow.okColor();
-        }
-        return PdBugCheckWindow.unexpectedColor();
     }
 
     public void runOnEdt(Runnable r) {

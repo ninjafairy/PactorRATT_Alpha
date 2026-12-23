@@ -1,7 +1,5 @@
 package com.pactorratt.alpha.serial;
 
-import com.pactorratt.alpha.config.AppConfig;
-
 import java.io.IOException;
 
 /**
@@ -10,8 +8,8 @@ import java.io.IOException;
  */
 public interface ByteLink {
 
-    /** Opens the link from {@code config}, closing it first if it is open. */
-    void open(AppConfig config) throws IOException;
+    /** Opens the link, closing it first if it is open. */
+    void open(PortSettings settings) throws IOException;
 
     void close();
 

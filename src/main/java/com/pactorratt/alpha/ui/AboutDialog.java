@@ -25,6 +25,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.util.List;
 
 public final class AboutDialog {
 
@@ -36,13 +37,14 @@ public final class AboutDialog {
     private AboutDialog() {
     }
 
-    public static void show(Component parent) {
+    /** @param modems the names of the modems this build can use */
+    public static void show(Component parent, List<String> modems) {
         JPanel text = new JPanel();
         text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
         text.setOpaque(false);
         text.add(line("PactorRATT_Alpha"));
         text.add(line("Version " + BuildInfo.displayBuild()));
-        text.add(line("Portable PK-232 Host Mode Pactor chat (Alpha)"));
+        text.add(line("Portable Pactor chat (Alpha) for " + String.join(", ", modems)));
         text.add(Box.createVerticalStrut(10));
         text.add(line("License: AGPL-3.0"));
         text.add(line("support contact: " + AppConfig.SUPPORT_EMAIL));

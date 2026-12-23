@@ -22,17 +22,19 @@ public final class MacroFile {
             #
             # No prefix: append to Compose (not sent).
             # >line: send that line the same way as the Send button.
-            # \\XX payload: Host command (first space after the mnemonic is removed, same as config.ini).
+            # \\command: a command for the modem, for one that takes them (see below).
             # >> or \\\\ at the start of a line is literal Compose text.
             # Blank lines inside a group become blank Compose lines.
-            # OP, MM, and AE are refused. A failed command stops the rest of the macro.
-
+            # A failed command stops the rest of the macro.
             """;
 
     private final Path file;
+    private final String modemHelp;
 
-    public MacroFile(Path configDir) {
+    /** @param modemHelp how to write a command for the modem, for the comments of a new file; may be empty */
+    public MacroFile(Path configDir, String modemHelp) {
         this.file = configDir.resolve(FILE_NAME);
+        this.modemHelp = modemHelp;
     }
 
     public Path file() {
@@ -45,8 +47,9 @@ public final class MacroFile {
             return;
         }
         Files.createDirectories(file.getParent());
-        String crlf = DEFAULT_INI.replace("\r\n", "\n").replace("\n", "\r\n");
-        Files.writeString(file, crlf, StandardCharsets.UTF_8);
+        StringBuilder text = new StringBuilder(DEFAULT_INI);
+        modemHelp.lines().forEach(line -> text.append("# ").append(line).append('\n'));
+        Files.writeString(file, text.append('\n').toString().replace("\n", "\r\n"), StandardCharsets.UTF_8);
     }
 
     public synchronized List<Macro> load() throws IOException {

@@ -1,6 +1,6 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.config.AppConfig;
+import com.pactorratt.alpha.serial.PortSettings;
 import com.pactorratt.alpha.hostmode.HostEvent;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.hostmode.HostSession;
@@ -25,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The PK-232 Host Mode session on a fake port. */
 class HostSessionTest {
 
+    static final PortSettings PORT = new PortSettings("SIM", 9600, 8, 1, "NONE", "NONE");
+
     @TempDir
     Path folder;
     private ScriptedLink link;
@@ -33,7 +35,7 @@ class HostSessionTest {
     private HostSession open(Function<byte[], byte[]> script) throws IOException {
         link = new ScriptedLink(script);
         session = new HostSession(new DebugLog(folder), link);
-        session.open(new AppConfig());
+        session.open(PORT);
         return session;
     }
 

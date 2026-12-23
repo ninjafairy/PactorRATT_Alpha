@@ -1,11 +1,13 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.config.AppConfig;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import com.pactorratt.alpha.modem.ModemDriver;
+import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
-import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
 import com.pactorratt.alpha.util.DebugLog;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -45,20 +47,18 @@ class TncSetupTest {
     Path folder;
     private Path captureFile;
 
-    private Pk232ModemDriver driver(int[] fingerprint, CaptureLog capture) {
+    private ModemDriver driver(int[] fingerprint, CaptureLog capture) {
         SimTnc tnc = new SimTnc(SimAir.pair()[0], false, fingerprint);
-        return new Pk232ModemDriver(new DriverContext(new DebugLog(folder), folder,
+        return new Pk232Modem().driver(new DriverContext(new DebugLog(folder), folder,
                 () -> new RigLink(port -> tnc, capture), null, note -> {
         }));
     }
 
-    private static AppConfig config() {
-        AppConfig config = new AppConfig();
-        config.setCallsign("N0AAA");
-        config.setComPort("SIM");
-        config.setWrapColumns(80);
-        config.setXmitEnableOnLaunch(true);
-        return config;
+    private static OptionValues options() {
+        OptionValues options = new OptionValues();
+        options.set(Pk232Modem.PORT.port, "SIM");
+        options.set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, true);
+        return options;
     }
 
     private CaptureLog capture() throws Exception {
@@ -82,9 +82,9 @@ class TncSetupTest {
     @Test
     void connectThenDisconnect() throws Exception {
         try (CaptureLog capture = capture()) {
-            Pk232ModemDriver driver = driver(SUPPORTED, capture);
+            ModemDriver driver = driver(SUPPORTED, capture);
             RecordingPrompts prompts = new RecordingPrompts(false);
-            assertEquals(OpenResult.connected("supported v7.1", "N0AAA"), driver.open(config(), prompts, new RecordingListener()));
+            assertEquals(OpenResult.connected("supported v7.1", "N0AAA"), driver.open("N0AAA", options(), prompts, new RecordingListener()));
             assertTrue(driver.isOpen());
             capture.action("disconnect");
             driver.close(false);
@@ -97,8 +97,8 @@ class TncSetupTest {
     @Test
     void programExitAlsoTurnsUbit10Off() throws Exception {
         try (CaptureLog capture = capture()) {
-            Pk232ModemDriver driver = driver(SUPPORTED, capture);
-            driver.open(config(), new RecordingPrompts(false), new RecordingListener());
+            ModemDriver driver = driver(SUPPORTED, capture);
+            driver.open("N0AAA", options(), new RecordingPrompts(false), new RecordingListener());
             capture.action("exit");
             driver.close(true);
         }
@@ -108,22 +108,22 @@ class TncSetupTest {
     @Test
     void unknownTncIsAskedAboutBeforeAnythingIsChanged() throws Exception {
         try (CaptureLog capture = capture()) {
-            Pk232ModemDriver driver = driver(UNKNOWN, capture);
+            ModemDriver driver = driver(UNKNOWN, capture);
             RecordingPrompts prompts = new RecordingPrompts(true);
             prompts.onQuestion = () -> capture.action("asked");
-            assertTrue(driver.open(config(), prompts, new RecordingListener()).connected());
+            assertTrue(driver.open("N0AAA", options(), prompts, new RecordingListener()).connected());
             assertEquals(List.of("confirm TNC compatibility warning: Unknown TNC fingerprint 99 01 02 C2"),
                     prompts.said);
-            driver.session().close();
+            driver.close(false);
         }
-        assertEquals(join(REACH_AND_CHECK, List.of("== asked"), SET_UP), sent());
+        assertEquals(join(REACH_AND_CHECK, List.of("== asked"), SET_UP, List.of("cmd HON")), sent());
     }
 
     @Test
     void sayingNoLeavesTheTncAsItWas() throws Exception {
         try (CaptureLog capture = capture()) {
-            Pk232ModemDriver driver = driver(UNKNOWN, capture);
-            assertEquals(OpenResult.cancelled(), driver.open(config(), new RecordingPrompts(false), new RecordingListener()));
+            ModemDriver driver = driver(UNKNOWN, capture);
+            assertEquals(OpenResult.cancelled(), driver.open("N0AAA", options(), new RecordingPrompts(false), new RecordingListener()));
             assertTrue(driver.isOpen(), "open for a monitor window until it is closed");
             driver.close(false);
         }
@@ -133,20 +133,18 @@ class TncSetupTest {
     @Test
     void firmwareWithoutPactorIsRefused() throws Exception {
         try (CaptureLog capture = capture()) {
-            Pk232ModemDriver driver = driver(REFUSED, capture);
-            assertEquals(OpenResult.Outcome.REFUSED, driver.open(config(), new RecordingPrompts(true), new RecordingListener()).outcome());
+            ModemDriver driver = driver(REFUSED, capture);
+            assertEquals(OpenResult.Outcome.REFUSED, driver.open("N0AAA", options(), new RecordingPrompts(true), new RecordingListener()).outcome());
             driver.close(false);
         }
         assertEquals(join(REACH_AND_CHECK, List.of("cmd HON")), sent());
     }
 
     @Test
-    void needsAComPortFirst() throws Exception {
-        try (CaptureLog capture = capture()) {
-            AppConfig config = config();
-            assertEquals(null, driver(SUPPORTED, capture).notReady(config));
-            config.setComPort(" ");
-            assertTrue(driver(SUPPORTED, capture).notReady(config).contains("COM port"));
-        }
+    void needsAComPortFirst() {
+        OptionValues options = options();
+        assertNull(new Pk232Modem().notReady(options));
+        options.set(Pk232Modem.PORT.port, " ");
+        assertTrue(new Pk232Modem().notReady(options).contains("COM port"));
     }
 }

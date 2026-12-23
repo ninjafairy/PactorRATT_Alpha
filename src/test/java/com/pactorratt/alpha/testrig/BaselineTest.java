@@ -1,7 +1,9 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.config.AppConfig;
-import com.pactorratt.alpha.config.HostCommandIni;
+import com.pactorratt.alpha.modem.ModemDriver;
+import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.pk232.Pk232Modem;
+import com.pactorratt.alpha.hostmode.HostCommandIni;
 import com.pactorratt.alpha.hostmode.HostEvent;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 import com.pactorratt.alpha.hostmode.LinkMessageParser;
@@ -10,7 +12,6 @@ import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
-import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
 import com.pactorratt.alpha.util.DebugLog;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -64,22 +65,22 @@ class BaselineTest {
 
     private void connect(String recording, String firmware, String initLines, boolean xmitEnable) throws Exception {
         ReplayLink tnc = new ReplayLink(Files.readString(RESOURCES.resolve(recording)), CONNECT);
-        AppConfig config = new AppConfig();
-        config.setCallsign("N0AAA");
-        config.setXmitEnableOnLaunch(xmitEnable);
+        OptionValues options = new OptionValues();
+        options.set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, xmitEnable);
         HostCommandIni ini = new HostCommandIni(folder);
         ini.ensureFile();
         Files.writeString(ini.file(), initLines, StandardOpenOption.APPEND);
 
-        Pk232ModemDriver driver = new Pk232ModemDriver(
+        ModemDriver driver = new Pk232Modem().driver(
                 new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
                 }));
-        OpenResult result = driver.open(config, new RecordingPrompts(false), new RecordingListener());
+        OpenResult result = driver.open("N0AAA", options, new RecordingPrompts(false), new RecordingListener());
         assertEquals(OpenResult.connected(firmware, "N0AAA"), result);
-        // The controller asks this itself, until XMIT Inhibit moves into the driver.
-        assertFalse(driver.session().sendCommand("XO", 1000).text().isEmpty());
+        // The program asks this next.
+        assertFalse(driver.transmitInhibited());
         assertEquals(List.of(), tnc.notSent());
-        driver.session().close();
+        tnc.close();
+        driver.close(false);
     }
 
     @Test

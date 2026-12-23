@@ -1,7 +1,7 @@
-package com.pactorratt.alpha.ui;
+package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.app.AppController;
 
+import com.pactorratt.alpha.ui.UiColors;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -24,13 +24,8 @@ import java.awt.event.WindowEvent;
  * Dev-tools check for the Host {@code PD} repeat-count bug.
  * The safety checkbox is an attestation only; it does not change the radio port.
  */
-public final class PdBugCheckWindow extends JFrame {
+final class PdBugCheckWindow extends JFrame {
 
-    private static final Color BUG_RED = Color.RED;
-    private static final Color OK_GREEN = new Color(0x00, 0x80, 0x00);
-    private static final Color UNEXPECTED_BLUE = Color.BLUE;
-
-    private final AppController app;
     private final JCheckBox safetyBox =
             new JCheckBox("Radio OFF or switch TNC to Radio 2 port");
     private final JButton checkButton = new JButton("Check for Bug");
@@ -41,15 +36,14 @@ public final class PdBugCheckWindow extends JFrame {
     /** True while a check owns this window, including a watch started before it was reopened. */
     private boolean runActive;
 
-    public PdBugCheckWindow(AppController app) {
+    PdBugCheckWindow(Runnable start, Runnable closed) {
         super("PD bug check");
-        this.app = app;
-        buildUi();
+        buildUi(start);
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
-                app.onPdBugCheckClosed(PdBugCheckWindow.this);
+                closed.run();
             }
         });
         setSize(560, 320);
@@ -57,7 +51,7 @@ public final class PdBugCheckWindow extends JFrame {
         setLocationByPlatform(true);
     }
 
-    private void buildUi() {
+    private void buildUi(Runnable start) {
         getContentPane().setBackground(UiColors.WINDOW_BG);
         setLayout(new BorderLayout());
 
@@ -76,7 +70,7 @@ public final class PdBugCheckWindow extends JFrame {
 
         checkButton.setEnabled(false);
         checkButton.setAlignmentX(LEFT_ALIGNMENT);
-        checkButton.addActionListener(e -> app.startPdBugCheck());
+        checkButton.addActionListener(e -> start.run());
 
         payloadLabel.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
         payloadLabel.setAlignmentX(LEFT_ALIGNMENT);
@@ -112,7 +106,7 @@ public final class PdBugCheckWindow extends JFrame {
     }
 
     /** Connected run accepted. Clears any previous verdict. EDT. */
-    public void beginRun(String payload) {
+    void beginRun(String payload) {
         runActive = true;
         checkButton.setEnabled(false);
         payloadLabel.setText(payload == null || payload.isEmpty() ? " " : payload);
@@ -121,7 +115,7 @@ public final class PdBugCheckWindow extends JFrame {
     }
 
     /** EDT. */
-    public void setStatus(String text) {
+    void setStatus(String text) {
         statusLabel.setText(text == null || text.isEmpty() ? " " : text);
     }
 
@@ -129,13 +123,13 @@ public final class PdBugCheckWindow extends JFrame {
      * No open Host session. Leaves any previous verdict in place and follows the checkbox.
      * EDT.
      */
-    public void noteNotConnected() {
+    void noteNotConnected() {
         statusLabel.setText("No open TNC serial session.");
         endRun();
     }
 
     /** Traffic-to-Idle dwell. EDT. */
-    public void showVerdict(String verdict, Color color, long dwellMs) {
+    void showVerdict(String verdict, Color color, long dwellMs) {
         verdictLabel.setText(verdict);
         verdictLabel.setForeground(color);
         millisLabel.setText(dwellMs + " ms");
@@ -145,7 +139,7 @@ public final class PdBugCheckWindow extends JFrame {
     }
 
     /** Send failed or the Host session closed. Verdict stays blank. EDT. */
-    public void showFailure(String status) {
+    void showFailure(String status) {
         clearVerdict();
         statusLabel.setText(status == null || status.isEmpty() ? " " : status);
         endRun();
@@ -155,13 +149,13 @@ public final class PdBugCheckWindow extends JFrame {
      * The watch that was in flight when this window (or its predecessor) closed has ended.
      * No dwell verdict is shown. EDT.
      */
-    public void releaseAfterDroppedWatch() {
+    void releaseAfterDroppedWatch() {
         statusLabel.setText("Ready");
         endRun();
     }
 
     /** Reopened while a previous watch is still waiting on the TNC. EDT. */
-    public void holdForInProgress(String status) {
+    void holdForInProgress(String status) {
         runActive = true;
         checkButton.setEnabled(false);
         statusLabel.setText(status == null || status.isEmpty() ? " " : status);
@@ -177,17 +171,5 @@ public final class PdBugCheckWindow extends JFrame {
         verdictLabel.setForeground(Color.BLACK);
         millisLabel.setText(" ");
         millisLabel.setForeground(Color.BLACK);
-    }
-
-    public static Color bugColor() {
-        return BUG_RED;
-    }
-
-    public static Color okColor() {
-        return OK_GREEN;
-    }
-
-    public static Color unexpectedColor() {
-        return UNEXPECTED_BLUE;
     }
 }

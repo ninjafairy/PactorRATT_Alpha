@@ -2,15 +2,13 @@ package com.pactorratt.alpha.serial;
 
 import com.fazecast.jSerialComm.SerialPort;
 import com.fazecast.jSerialComm.SerialPortTimeoutException;
-import com.pactorratt.alpha.config.AppConfig;
-
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * jSerialComm wrapper for raw byte I/O. No Host Mode or protocol knowledge.
- * Native read/write do not take {@code ioLock}, so a hung COM read cannot block Host TX
+ * jSerialComm wrapper for raw byte I/O. It knows nothing about any modem.
+ * Native read/write do not take {@code ioLock}, so a hung COM read cannot block a write
  * or window-open logic. {@link #isOpen()} is a volatile flag only.
  */
 public final class SerialPortService implements ByteLink {
@@ -39,11 +37,11 @@ public final class SerialPortService implements ByteLink {
     }
 
     @Override
-    public void open(AppConfig config) throws IOException {
+    public void open(PortSettings settings) throws IOException {
         synchronized (ioLock) {
             closeLocked();
 
-            String name = config.getComPort() == null ? "" : config.getComPort().trim();
+            String name = settings.port() == null ? "" : settings.port().trim();
             if (name.isEmpty()) {
                 throw new IOException("COM port not configured");
             }
@@ -53,11 +51,11 @@ public final class SerialPortService implements ByteLink {
 
             SerialPort candidate = SerialPort.getCommPort(name);
             candidate.setComPortParameters(
-                    config.getBaudRate(),
-                    config.getDataBits(),
-                    mapStopBits(config.getStopBits()),
-                    mapParity(config.getParity()));
-            candidate.setFlowControl(mapFlowControl(config.getFlowControl()));
+                    settings.baud(),
+                    settings.dataBits(),
+                    mapStopBits(settings.stopBits()),
+                    mapParity(settings.parity()));
+            candidate.setFlowControl(mapFlowControl(settings.flowControl()));
             candidate.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, READ_TIMEOUT_MS, 0);
 
             if (!candidate.openPort()) {

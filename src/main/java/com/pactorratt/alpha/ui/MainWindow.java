@@ -1,5 +1,9 @@
 package com.pactorratt.alpha.ui;
 
+import com.pactorratt.alpha.modem.Feature;
+import com.pactorratt.alpha.modem.ModemAction;
+import com.pactorratt.alpha.modem.ModemTool;
+import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.app.AppMode;
 import com.pactorratt.alpha.app.BuildInfo;
@@ -18,7 +22,6 @@ import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
@@ -64,7 +67,7 @@ public final class MainWindow extends JFrame {
     private static final String NODE_BUDDIES = "Buddies";
     private static final String NODE_HEARD = "Heard";
     private static final String NODE_MENTIONED = "Mentioned";
-    private static final String NODE_CONNECT = "<C>onnect";
+    private static final String NODE_CONNECT = "Connect";
     private static final String CONNECT_LABEL = "Begin ARQ";
     private static final String LISTEN_LABEL = "FEC/Monitor";
     private static final String LISTEN_TIP = "Opens window for sending and monitoring FEC";
@@ -94,8 +97,11 @@ public final class MainWindow extends JFrame {
     private final List<HoverTip> hoverTips = new ArrayList<>();
     private final Timer tncPulseTimer = new Timer(500, e -> pulseTncOffline());
     private boolean tncPulseBright;
-    /** Session-only long-path modifier for outbound {@code PG}. Does not persist. */
+    /** Session-only: call over the long path. Does not persist. */
     private final JCheckBox longpathToggle = new JCheckBox();
+    private final JLabel longpathLabel = new JLabel("Longpath?");
+    /** The modem's own tools go between its two separators. */
+    private final JMenu devTools = new JMenu("Dev Tools");
     private final JLabel mycallLabel = new JLabel();
     private final FrequencyRow frequencyRow;
     private JMenuItem tncConnectItem;
@@ -142,12 +148,12 @@ public final class MainWindow extends JFrame {
         root.add(buddiesNode);
         root.add(heardNode);
         root.add(mentionedNode);
-        root.add(connectNode);
         tncPulseTimer.setRepeats(true);
         ToolTipManager.sharedInstance().setEnabled(true);
         ToolTipManager.sharedInstance().setInitialDelay(400);
         buildMenu();
         buildUi();
+        applyModem();
         loadBuddies();
         refreshMonitorLists();
         applyExpandState();
@@ -176,13 +182,35 @@ public final class MainWindow extends JFrame {
         applyMainMinimumWidth();
     }
 
+    /** Shows what the selected modem can do, and hides what it can't. EDT. */
+    public void applyModem() {
+        tncXmitInhibitItem.setVisible(app.hasFeature(Feature.XMIT_INHIBIT));
+        tncXmitInhibitItem.setToolTipText(
+                app.tip("Keep the radio from transmitting", ModemAction.TRANSMIT_INHIBIT, "Not saved."));
+        cancelCallingButton.setToolTipText(app.tip("Stop calling", ModemAction.CANCEL_CALL, ""));
+        boolean longPath = app.hasFeature(Feature.LONG_PATH);
+        longpathLabel.setVisible(longPath);
+        longpathToggle.setVisible(longPath);
+        longpathToggle.setToolTipText(app.tip("Call over the long path", ModemAction.LONG_PATH_CALL,
+                "For this session only. The callsign field doesn't change."));
+        listenTipWrap.setVisible(app.hasFeature(Feature.LISTEN) || app.hasFec());
+        boolean connectFrames = app.hasFeature(Feature.CONNECT_FRAMES);
+        if (connectFrames && connectNode.getParent() == null) {
+            treeModel.insertNodeInto(connectNode, root, root.getChildCount());
+        } else if (!connectFrames && connectNode.getParent() != null) {
+            treeModel.removeNodeFromParent(connectNode);
+        }
+        applyExpandState();
+        fillDevTools();
+    }
+
     public boolean isListenSelected() {
         return listenToggle.isSelected();
     }
 
-    /** Session-only. When true, outbound {@code PG} gets a leading {@code !} unless already present. */
+    /** Session-only. True to call over the long path. */
     public boolean isLongpathSelected() {
-        return longpathToggle.isSelected();
+        return longpathToggle.isVisible() && longpathToggle.isSelected();
     }
 
     public void setListenToggleSilently(boolean selected) {
@@ -290,8 +318,8 @@ public final class MainWindow extends JFrame {
     }
 
     /**
-     * {@code <call> no answer} after {@code $50 Timeout} while calling, or the 60 s
-     * local fallback. Cancel is hidden; a later {@code $50} CONNECTED still opens ARQ.
+     * {@code <call> no answer} once the modem has given up calling. Cancel is hidden. A link that
+     * still comes up opens ARQ.
      * Cleared by {@link #setCallingDisplay}.
      */
     public void setCallNoAnswerDisplay(String callsign) {
@@ -388,17 +416,9 @@ public final class MainWindow extends JFrame {
         file.add(exit);
 
         JMenu settings = new JMenu("Settings");
-        JMenuItem com = new JMenuItem("COM Port…");
-        com.addActionListener(e -> {
-            try {
-                ComPortDialog dialog = new ComPortDialog(this, app);
-                dialog.setVisible(true);
-            } catch (Throwable t) {
-                JOptionPane.showMessageDialog(this,
-                        "Could not open COM Port settings:\n" + t.getMessage(),
-                        "Settings — COM Port",
-                        JOptionPane.ERROR_MESSAGE);
-            }
+        JMenuItem modem = new JMenuItem("Modem…");
+        modem.addActionListener(e -> {
+            new ModemSettingsDialog(this, app).setVisible(true);
             refreshConnectionState();
         });
         JMenuItem program = new JMenuItem("Program…");
@@ -406,18 +426,11 @@ public final class MainWindow extends JFrame {
             ProgramSettingsDialog dialog = new ProgramSettingsDialog(this, app);
             dialog.setVisible(true);
         });
-        JMenuItem tnc = new JMenuItem("TNC…");
-        tnc.addActionListener(e -> JOptionPane.showMessageDialog(this,
-                "TNC parameter editor is planned for a later phase.\n"
-                        + "Alpha will use a coded init sequence after Host open.",
-                "Settings — TNC",
-                JOptionPane.INFORMATION_MESSAGE));
         JMenuItem resetWindows = new JMenuItem("Reset window locations");
         resetWindows.addActionListener(e -> app.resetWindowLocations());
-        settings.add(com);
+        settings.add(modem);
         settings.add(program);
         settings.add(resetWindows);
-        settings.add(tnc);
 
         JMenu tncMenu = new JMenu("TNC");
         tncConnectItem = new JMenuItem("Connect");
@@ -425,49 +438,19 @@ public final class MainWindow extends JFrame {
         tncDisconnectItem = new JMenuItem("Disconnect");
         tncDisconnectItem.addActionListener(e -> app.disconnectTnc());
         tncXmitInhibitItem = new JCheckBoxMenuItem("XMIT Inhibit");
-        tncXmitInhibitItem.setToolTipText("Disable the radio PTT line (XMITOK OFF). Not saved.");
         tncXmitInhibitItem.addActionListener(e -> app.setXmitInhibit(tncXmitInhibitItem.isSelected()));
         tncMenu.add(tncConnectItem);
         tncMenu.add(tncDisconnectItem);
         tncMenu.add(tncXmitInhibitItem);
         tncMenu.addSeparator();
 
-        JMenu devTools = new JMenu("Dev Tools");
-        JMenuItem debugSettings = new JMenuItem("Debug settings…");
-        debugSettings.addActionListener(e -> app.openDebugSettings(this));
-        devTools.add(debugSettings);
-        devTools.addSeparator();
-        JMenuItem debugMonitor = new JMenuItem("Debug Monitor…");
-        debugMonitor.addActionListener(e -> app.openDebugMonitor());
-        devTools.add(debugMonitor);
-        JMenuItem statusMonitor = new JMenuItem("Status Monitor…");
-        statusMonitor.addActionListener(e -> app.openStatusMonitor());
-        devTools.add(statusMonitor);
-        JMenuItem ubit10Monitor = new JMenuItem("UBIT 10…");
-        ubit10Monitor.addActionListener(e -> app.openUbit10Monitor());
-        devTools.add(ubit10Monitor);
-        JMenuItem pdBugCheck = new JMenuItem("PD bug check…");
-        pdBugCheck.addActionListener(e -> app.openPdBugCheck());
-        devTools.add(pdBugCheck);
-        JMenuItem displayMonitor = new JMenuItem("Display…");
-        displayMonitor.addActionListener(e -> app.openDisplayMonitor());
-        devTools.add(displayMonitor);
-        devTools.addSeparator();
-        JMenuItem previewArq = new JMenuItem("Preview ARQ window");
-        previewArq.addActionListener(e -> app.openPreviewArqWindow());
-        devTools.add(previewArq);
-        JMenuItem previewFec = new JMenuItem("Preview FEC window");
-        previewFec.addActionListener(e -> app.openPreviewFecWindow());
-        devTools.add(previewFec);
-        JMenuItem previewNotify = new JMenuItem("Preview in-testing notify");
-        previewNotify.addActionListener(e -> app.previewInTestingNotify());
-        devTools.add(previewNotify);
         tncMenu.add(devTools);
         openSubmenuOnHover(bar, tncMenu, devTools);
 
         JMenu help = new JMenu("Help");
         JMenuItem about = new JMenuItem("About");
-        about.addActionListener(e -> AboutDialog.show(this));
+        about.addActionListener(e -> AboutDialog.show(this,
+                app.modemTypes().stream().map(ModemType::name).toList()));
         help.add(about);
 
         bar.add(file);
@@ -475,6 +458,25 @@ public final class MainWindow extends JFrame {
         bar.add(tncMenu);
         bar.add(help);
         setJMenuBar(bar);
+    }
+
+    private void fillDevTools() {
+        devTools.removeAll();
+        addDevTool("Debug settings…", () -> app.openDebugSettings(this));
+        devTools.addSeparator();
+        addDevTool("Debug Monitor…", app::openDebugMonitor);
+        for (ModemTool tool : app.modemType().tools()) {
+            addDevTool(tool.name(), () -> app.openTool(tool));
+        }
+        devTools.addSeparator();
+        addDevTool("Preview ARQ window", app::openPreviewArqWindow);
+        addDevTool("Preview FEC window", app::openPreviewFecWindow);
+    }
+
+    private void addDevTool(String name, Runnable open) {
+        JMenuItem item = new JMenuItem(name);
+        item.addActionListener(e -> open.run());
+        devTools.add(item);
     }
 
     /** Nested menus already hover-open after a delay; this opens Dev Tools immediately. */
@@ -504,7 +506,6 @@ public final class MainWindow extends JFrame {
         mycallLabel.setText("MYCall: connect to tnc");
         callingLabel.setVisible(false);
         cancelCallingButton.setVisible(false);
-        cancelCallingButton.setToolTipText("Stop the outbound ARQ call (TC, then RC)");
         cancelCallingButton.addActionListener(e -> app.cancelOutboundCall());
         statusRow = new JPanel(new BorderLayout());
         statusRow.setBackground(UiColors.PANEL_BG);
@@ -638,10 +639,8 @@ public final class MainWindow extends JFrame {
             }
         });
         callRow.add(callsignField);
-        JLabel lpLabel = new JLabel("Longpath?");
         longpathToggle.setOpaque(false);
-        longpathToggle.setToolTipText("Long path: prefix ! on PG unless already typed. Session only; does not change the callsign field.");
-        callRow.add(lpLabel);
+        callRow.add(longpathLabel);
         callRow.add(longpathToggle);
 
         actionRow = leftAlignedRow();
@@ -701,7 +700,7 @@ public final class MainWindow extends JFrame {
         callsignField.setText(value == null ? "" : value);
     }
 
-    /** Heard / Mentioned / &lt;C&gt;onnect leaves; most recent first. Double-click still Connects. */
+    /** Heard / Mentioned / Connect leaves; most recent first. Double-click still Connects. */
     public void refreshMonitorLists() {
         fillCallBranch(heardNode, app.heardCalls());
         fillCallBranch(mentionedNode, app.mentionedCalls());
@@ -997,7 +996,7 @@ public final class MainWindow extends JFrame {
 
     /**
      * Modal Abort / Disconnect / Cancel. Disconnect waits for the link to die (30 s,
-     * then Abort {@code TC} then {@code RC}) before returning true to continue exit.
+     * then aborts) before returning true to continue exit.
      * A failed abort leaves this dialog up.
      */
     private boolean confirmExitWhileArq() {

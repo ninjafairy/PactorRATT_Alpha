@@ -2,11 +2,14 @@ package com.pactorratt.alpha.config;
 
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 
 import java.awt.Color;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Portable program settings. Defaults match PtRa_specification.
@@ -14,11 +17,6 @@ import java.util.Locale;
 public final class AppConfig {
 
     public static final String SUPPORT_EMAIL = "KJ7RBS@gmail.com";
-
-    public static final int DEFAULT_BAUD_RATE = 9600;
-    public static final int DEFAULT_DATA_BITS = 8;
-    public static final int DEFAULT_STOP_BITS = 1;
-    public static final String DEFAULT_PARITY = "NONE";
 
     /** Transcript local outbound. Matches the previous fixed grey. */
     public static final Color DEFAULT_OUTGOING_TEXT = Color.GRAY;
@@ -41,34 +39,20 @@ public final class AppConfig {
     private String callsign = "";
     /** Which modem to connect to, by its ID in {@link ModemDrivers}. Read at each connect. */
     private String modem = ModemDrivers.DEFAULT_ID;
-    private String comPort = "";
-    private int baudRate = DEFAULT_BAUD_RATE;
-    private int dataBits = DEFAULT_DATA_BITS;
-    private int stopBits = DEFAULT_STOP_BITS;
-    private String parity = DEFAULT_PARITY; // NONE, EVEN, ODD
-    private String flowControl = "NONE"; // NONE, RTS_CTS, XON_XOFF
+    /** Each modem's own options, by its ID. Kept when another modem is picked. */
+    private final Map<String, OptionValues> modemOptions = new ConcurrentHashMap<>();
 
     private CommitMode commitMode = CommitMode.LINE;
     private boolean listenOnStart = true;
     /** When true, startup's last step is TNC → Connect. */
     private boolean autoConnectTnc = true;
-    /**
-     * When true, every TNC connect sends Host {@code XOY} (XMITOK ON) before user {@code [INIT]}.
-     * When false, nothing is sent and the TNC keeps the XMITOK it has.
-     */
-    private boolean xmitEnableOnLaunch = false;
     private boolean debugLogEnabled = false;
-    /**
-     * When false, skip PK-232 startup-message dialogs and the TNC firmware/hardware
-     * ({@code $0009}) info window during connect.
-     */
-    private boolean displayStartup = false;
     /** When true, a new ARQ link disposes leftover ARQ windows. A live QSO is left up. */
     private boolean onlyOneArqWindow = false;
-    /** When true, a new ARQ link disposes the FEC window and turns Listen off. Does not send Pt. */
+    /** When true, a new ARQ link disposes the FEC window and turns Listen off. The modem isn't told. */
     private boolean closeFecOnArqLink = false;
     /**
-     * When true, a FEC line just finished is removed when it ends with {@code <C>}.
+     * When true, the lines that show one station calling another are left out of the FEC window.
      * Lines already in the transcript are left as they are. The Connect list still updates.
      */
     private boolean suppressConnectFrames = true;
@@ -76,7 +60,7 @@ public final class AppConfig {
     private int transcriptTimestamp = TIMESTAMP_OFF;
     /**
      * When true, CHO after traffic, Canned CHO, Disc. when finished, and Canned text disc.
-     * each send Compose and wait for its Host ack before their own sequence.
+     * each send Compose, and wait until the modem has it, before their own sequence.
      */
     private boolean sendAllOnCho = true;
     private String cannedHandoverText = "KKK";
@@ -92,7 +76,6 @@ public final class AppConfig {
     private int cqRepeat = 1;
     /** Preloaded into a new ARQ window's TX buffer when the FEC Away box is checked. */
     private String awayMsg = "";
-    private int wrapColumns = 80;
     private Color outgoingText = DEFAULT_OUTGOING_TEXT;
     private Color incomingText = DEFAULT_INCOMING_TEXT;
     /** Monospaced size for transcript, compose, and App TX buffer. */
@@ -128,56 +111,13 @@ public final class AppConfig {
         return modem;
     }
 
-    public String getComPort() {
-        return comPort;
+    /** Never null. An option that was never set has its standard value. */
+    public OptionValues modemOptions(String modemId) {
+        return modemOptions.computeIfAbsent(modemId, id -> new OptionValues());
     }
 
     public void setModem(String modem) {
         this.modem = modem == null || modem.isBlank() ? ModemDrivers.DEFAULT_ID : modem.trim();
-    }
-
-    public void setComPort(String comPort) {
-        this.comPort = comPort == null ? "" : comPort;
-    }
-
-    public int getBaudRate() {
-        return baudRate;
-    }
-
-    public void setBaudRate(int baudRate) {
-        this.baudRate = baudRate;
-    }
-
-    public int getDataBits() {
-        return dataBits;
-    }
-
-    public void setDataBits(int dataBits) {
-        this.dataBits = dataBits;
-    }
-
-    public int getStopBits() {
-        return stopBits;
-    }
-
-    public void setStopBits(int stopBits) {
-        this.stopBits = stopBits;
-    }
-
-    public String getParity() {
-        return parity;
-    }
-
-    public void setParity(String parity) {
-        this.parity = parity == null ? "NONE" : parity;
-    }
-
-    public String getFlowControl() {
-        return flowControl;
-    }
-
-    public void setFlowControl(String flowControl) {
-        this.flowControl = flowControl == null ? "NONE" : flowControl;
     }
 
     public CommitMode getCommitMode() {
@@ -204,28 +144,12 @@ public final class AppConfig {
         this.autoConnectTnc = autoConnectTnc;
     }
 
-    public boolean isXmitEnableOnLaunch() {
-        return xmitEnableOnLaunch;
-    }
-
-    public void setXmitEnableOnLaunch(boolean xmitEnableOnLaunch) {
-        this.xmitEnableOnLaunch = xmitEnableOnLaunch;
-    }
-
     public boolean isDebugLogEnabled() {
         return debugLogEnabled;
     }
 
     public void setDebugLogEnabled(boolean debugLogEnabled) {
         this.debugLogEnabled = debugLogEnabled;
-    }
-
-    public boolean isDisplayStartup() {
-        return displayStartup;
-    }
-
-    public void setDisplayStartup(boolean displayStartup) {
-        this.displayStartup = displayStartup;
     }
 
     public boolean isOnlyOneArqWindow() {
@@ -364,14 +288,6 @@ public final class AppConfig {
             return "";
         }
         return text.replace("\r\n", "\n").replace('\r', '\n');
-    }
-
-    public int getWrapColumns() {
-        return wrapColumns;
-    }
-
-    public void setWrapColumns(int wrapColumns) {
-        this.wrapColumns = wrapColumns;
     }
 
     public Color getOutgoingText() {
@@ -514,14 +430,5 @@ public final class AppConfig {
 
     public void setWindowFec(String windowFec) {
         this.windowFec = windowFec == null ? "" : windowFec.trim();
-    }
-
-    public String serialSummary() {
-        char parityChar = switch (parity) {
-            case "EVEN" -> 'E';
-            case "ODD" -> 'O';
-            default -> 'N';
-        };
-        return baudRate + " " + dataBits + parityChar + stopBits;
     }
 }

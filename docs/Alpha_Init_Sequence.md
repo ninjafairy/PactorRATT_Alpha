@@ -1,6 +1,6 @@
 # Alpha TNC Init Sequence
 
-Ordered steps used by `TncInitializer` after **TNC → Connect**. COM framing is whatever the user set under Settings → COM Port (default 9600 8N1).
+Ordered steps used by `TncInitializer` after **TNC → Connect**. COM framing is whatever the user set under Settings → Modem (default 9600 8N1).
 
 ## 1. Open serial
 
@@ -71,9 +71,9 @@ Case-sensitive Host mnemonics.
 | `PH0` | PTHUFF off |
 | `WON` | WORDOUT off |
 | `ML<call>` / `Mf<call>` | MYCALL / MYPTCALL from config (if set) |
-| `AA<n>` | Wrap columns from config (decimal) |
+| `AA<n>` | Wrap columns from Settings → Modem (decimal) |
 | `Pt` | Pactor standby |
-| `XOY` | XMITOK on, only if **XMIT enable on launch** is checked in Program settings (default off). Sent last, before `[INIT]` |
+| `XOY` | XMITOK on, only if **XMIT enable on launch** is checked in Settings → Modem (default off). Sent last, before `[INIT]` |
 
 Then **`config/config.ini` `[INIT]`** (if the file has uncommented command lines): each line is a Host command, ACK wait, same as coded init. Missing file is created with comments only. `OP` / `MM` / `AE` skipped with a warning. Extra spaces collapsed with a warning. Bad ACK aborts Connect.
 
@@ -88,5 +88,5 @@ Set `tncConnected = true`. Main-window **Connect** remains ARQ-only; use **TNC �
 | **TNC → Connect** | This init sequence |
 | **TNC → Disconnect** | Close Host session / abort in-flight connect |
 | **TNC → XMIT Inhibit** | Checkbox, enabled only when connected. Checked sends `XON` (XMITOK OFF, PTT disabled); unchecked sends `XOY`. Not saved: after setup and `[INIT]`, Connect queries `XO` and sets the box from the TNC. Connect sends `XOY` only if **XMIT enable on launch** is checked. Never sent on disconnect or exit. Status shows `TNC: XMIT inhib` while checked, and Begin ARQ, Send FEC, and CQ are disabled. |
-| **TNC → Debug Monitor…** | Live raw serial hex + ASCII; manual **Cmd** + **Payload** Send (Host CTL `0x4F`, mnemonic + args with no space). If connect fails while this window is open, the serial session stays open for debugging until the monitor is closed (or **TNC → Disconnect**). |
+| **TNC → Debug Monitor…** | Live raw serial hex + ASCII; manual **Command** + **Payload** Send (Host CTL `0x4F`, mnemonic + args with no space). If connect fails while this window is open, the serial session stays open for debugging until the monitor is closed (or **TNC → Disconnect**). |
 | Main **Connect** button | Start ARQ (`PTConn`) — requires `tncConnected` |

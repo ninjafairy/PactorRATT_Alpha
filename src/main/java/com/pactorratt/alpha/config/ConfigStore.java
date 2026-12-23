@@ -9,6 +9,8 @@ import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 
@@ -23,7 +25,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 
 /**
@@ -70,18 +74,27 @@ public final class ConfigStore {
 
     /**
      * @param config   the settings to start with: what the file held, and defaults for the rest
-     * @param toPrompt settings that were missing or unreadable and that the user must be asked for;
-     *                 empty unless {@code state} is {@code LOADED}
+     * @param toPrompt settings that were missing or unreadable and that the user must be asked for,
+     *                 with the selected modem's options last; empty unless {@code state} is {@code LOADED}
+     * @param optionsToPrompt the same for each modem's own options, by its ID, in case the user is asked
+     *                 for the modem too and picks another
      * @param notes    lines for the debug log, such as silent defaults
      * @param strict   false when the file wasn't strict JSON in UTF-8, so startup saves it once
      */
     public record LoadResult(LoadState state, AppConfig config, List<KnownSettings.Setting> toPrompt,
+                             Map<String, List<KnownSettings.Setting>> optionsToPrompt,
                              List<String> notes, boolean strict) {
+
+        private static LoadResult defaults(LoadState state, AppConfig config, List<String> notes, boolean strict) {
+            return new LoadResult(state, config, List.of(), Map.of(), notes, strict);
+        }
     }
 
     /** What {@link #setAside()} managed. */
     public enum SetAside { RENAMED, COPIED, FAILED }
 
+    private final ModemDrivers modems;
+    private final KnownSettings known;
     private final Path configDir;
     private final Path settingsFile;
     private final Path buddiesFile;
@@ -98,7 +111,10 @@ public final class ConfigStore {
         return portableRoot.resolve("config");
     }
 
-    public ConfigStore(Path portableRoot) {
+    /** @param modems whose options to read and save */
+    public ConfigStore(Path portableRoot, ModemDrivers modems) {
+        this.modems = modems;
+        this.known = new KnownSettings(modems);
         this.configDir = configDir(portableRoot);
         this.settingsFile = configDir.resolve(SETTINGS_FILE);
         this.buddiesFile = configDir.resolve("buddies.json");
@@ -196,7 +212,7 @@ public final class ConfigStore {
         settingsBase = null;
         savesBlocked = null;
         if (!Files.isRegularFile(settingsFile)) {
-            return new LoadResult(LoadState.NO_FILE, config, List.of(), List.of(), true);
+            return LoadResult.defaults(LoadState.NO_FILE, config, List.of(), true);
         }
         List<String> notes = new ArrayList<>();
         byte[] bytes;
@@ -205,7 +221,7 @@ public final class ConfigStore {
         } catch (IOException e) {
             savesBlocked = SETTINGS_FILE + " couldn't be read at startup, so it isn't saved over.";
             notes.add("Couldn't read " + SETTINGS_FILE + " (" + e + "); using defaults and not saving over it");
-            return new LoadResult(LoadState.READ_FAILED, config, List.of(), notes, true);
+            return LoadResult.defaults(LoadState.READ_FAILED, config, notes, true);
         }
         boolean strict = true;
         String text;
@@ -236,32 +252,45 @@ public final class ConfigStore {
             }
         }
         if (root == null || !root.isJsonObject()) {
-            return new LoadResult(LoadState.UNPARSEABLE, config, List.of(), notes, strict);
+            return LoadResult.defaults(LoadState.UNPARSEABLE, config, notes, strict);
         }
         JsonObject settings = root.getAsJsonObject();
-        List<KnownSettings.Setting> toPrompt = new ArrayList<>();
-        for (KnownSettings.Setting setting : KnownSettings.ALL) {
-            KnownSettings.Read read = setting.read(settings, config);
-            if (read == KnownSettings.Read.OK) {
-                continue;
-            }
-            String what = read == KnownSettings.Read.MISSING
-                    ? "missing"
-                    : "unreadable (" + settings.get(setting.key()) + ")";
-            KnownSettings.Kind kind = read == KnownSettings.Read.MISSING ? setting.kind() : setting.whenUnreadable();
-            if (kind == KnownSettings.Kind.PROMPT) {
-                toPrompt.add(setting);
-                notes.add(SETTINGS_FILE + ": " + setting.key() + " is " + what + "; asking at startup");
-            } else {
-                notes.add(SETTINGS_FILE + ": " + setting.key() + " is " + what
-                        + "; using the default " + setting.value(config));
-            }
+        List<KnownSettings.Setting> toPrompt = new ArrayList<>(readAll(known.program(), settings, config, notes));
+        Map<String, List<KnownSettings.Setting>> optionsToPrompt = new LinkedHashMap<>();
+        for (ModemType type : modems.types()) {
+            // Another modem's are only of interest once it is picked.
+            boolean selected = type.id().equals(config.getModem());
+            optionsToPrompt.put(type.id(),
+                    readAll(known.options(type.id()), settings, config, selected ? notes : new ArrayList<>()));
         }
+        toPrompt.addAll(optionsToPrompt.getOrDefault(config.getModem(), List.of()));
         if (!strict) {
             notes.add(SETTINGS_FILE + " wasn't strict JSON; it is saved once at startup");
         }
         settingsBase = settings;
-        return new LoadResult(LoadState.LOADED, config, List.copyOf(toPrompt), notes, strict);
+        return new LoadResult(LoadState.LOADED, config, List.copyOf(toPrompt), optionsToPrompt, notes, strict);
+    }
+
+    /** Reads these settings into {@code config}. @return the ones to ask the user for */
+    private static List<KnownSettings.Setting> readAll(List<KnownSettings.Setting> known, JsonObject settings,
+                                                       AppConfig config, List<String> notes) {
+        List<KnownSettings.Setting> toPrompt = new ArrayList<>();
+        for (KnownSettings.Setting setting : known) {
+            KnownSettings.Read read = setting.read(settings, config);
+            if (read == KnownSettings.Read.OK) {
+                continue;
+            }
+            boolean missing = read == KnownSettings.Read.MISSING;
+            String what = SETTINGS_FILE + ": " + setting.key() + " is "
+                    + (missing ? "missing" : "unreadable (" + setting.saved(settings) + ")");
+            if ((missing ? setting.kind() : setting.whenUnreadable()) == KnownSettings.Kind.PROMPT) {
+                toPrompt.add(setting);
+                notes.add(what + "; asking at startup");
+            } else {
+                notes.add(what + "; using the default " + setting.value(config));
+            }
+        }
+        return toPrompt;
     }
 
     /** Parses with Gson's strict reader, which rejects raw control characters in strings. */
@@ -307,7 +336,7 @@ public final class ConfigStore {
             throw new IOException(savesBlocked);
         }
         JsonObject out = settingsBase == null ? new JsonObject() : settingsBase.deepCopy();
-        for (KnownSettings.Setting setting : KnownSettings.ALL) {
+        for (KnownSettings.Setting setting : known.all()) {
             setting.write(out, config);
         }
         Files.createDirectories(settingsFile.getParent());

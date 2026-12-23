@@ -1,6 +1,6 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.config.AppConfig;
+import com.pactorratt.alpha.serial.PortSettings;
 import com.pactorratt.alpha.hostmode.HostFrameCodec;
 
 import java.io.IOException;
@@ -57,7 +57,7 @@ final class ScriptedLink extends TestLink {
     }
 
     @Override
-    public void open(AppConfig config) {
+    public void open(PortSettings settings) {
         open = true;
     }
 

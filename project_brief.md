@@ -277,14 +277,16 @@ INI (not JSON) at `{jarDir}/config/config.ini`. Created on app start if missing 
 | Bad Host ACK | **abort** TNC Connect; FAILED dialog shows command + `0x` status |
 | `#` comments / blank lines | OK |
 
-Code: [`HostCommandIni`](src/main/java/com/pactorratt/alpha/config/HostCommandIni.java), [`TncInitializer.runUserInit`](src/main/java/com/pactorratt/alpha/hostmode/TncInitializer.java), [`InitWarningUi`](src/main/java/com/pactorratt/alpha/hostmode/InitWarningUi.java) (blocking warn on EDT via `invokeAndWait`). Hand-edit only; no Settings UI yet.
+Code: [`HostCommandIni`](src/main/java/com/pactorratt/alpha/hostmode/HostCommandIni.java), [`TncInitializer.runUserInit`](src/main/java/com/pactorratt/alpha/hostmode/TncInitializer.java), [`InitWarningUi`](src/main/java/com/pactorratt/alpha/hostmode/InitWarningUi.java) (blocking warn on EDT via `invokeAndWait`). Hand-edit only; no Settings UI yet.
 
 ### Phase 1 — Offline UI shell (done)
 
 | Package | Role |
 |---|---|
 | `app` | Entry, `AppController`, `AppMode`, TNC + ARQ Host actions, inbound listener |
-| `ui` | Main / connection windows, settings, Debug + Status Monitor, startup warning, `WrapLayout` |
+| `ui` | Main / connection windows, settings, Debug Monitor, startup warning, `WrapLayout` |
+| `modem` | What the program asks of any modem ([`docs/Modem_Driver_API.md`](docs/Modem_Driver_API.md)) |
+| `modem.pk232` | The PK-232 driver, with its tool windows |
 | `config` | Portable `config/settings.json` + `config/buddies.json` + `config/heard.json` + `config/mentioned.json` + `config/config.ini` |
 | `util` | Per-launch debug log under **`config/`** (when enabled in Program settings) |
 | `hostmode` | Framing, demux, session, compat, init, data send, **OPMODE `PN`/`Pt`/`PG`/`PD`**, **`$50` CONNECTED / DISCONNECTED / Timeout**, Heard/Mentioned/`<C>onnect` parse |
@@ -463,7 +465,7 @@ Canned strings: `cannedHandoverText` / `cannedDisconnectText` (defaults `KKK` / 
 ## What is intentionally not done yet
 
 - Listen/FEC live send — later (still App TX + Send + FEC / End TX)
-- Settings → TNC large parameter editor (not implementing yet)
+- Large TNC parameter editor in Settings → Modem (not implementing yet)
 - Other `config.ini` groups besides `[INIT]`; Settings UI for host-command groups (hand-edit only for now)
 - Name Pactor trailer bytes 2 and 4 — wait for a capture where either byte is **not** `$30`, or a firmware/manual name. Parser already keeps them; Status Monitor only shows raw trailer hex when *u* does not parse. No code until a second value appears.
 - Status-bar packet-type ticker from UBIT 10 `$50 n` (event stream is hardware-proven; UI still stubbed). Not in coded init yet.
@@ -491,7 +493,7 @@ The version in `version.properties` is set by hand; no Maven run changes it. **`
 
 1. Status-bar packet-type ticker from UBIT 10 `$50 n` (Pactor hardware-proven; UI stubbed; not in coded init yet).
 2. Listen/FEC live send — when wanted (leave FEC/End TX as-is until then).
-3. Settings → TNC large parameter editor; extra `config.ini` groups + Settings UI for host commands (not implementing yet).
+3. Large TNC parameter editor in Settings → Modem; extra `config.ini` groups + Settings UI for host commands (not implementing yet).
 4. Name Pactor trailer bytes 2 and 4 **if** a capture shows a value other than `$30`, or a document names them.
 5. Git is managed outside Cursor.
 
@@ -539,24 +541,29 @@ app/CallsignLineParser.java Listen inbound de CALL / bare CALL; which connect-fr
   TncInitializer.java       full connect/init; coded init then runUserInit
   InitWarningUi.java        blocking INIT skip/extra-space warnings on EDT
   CompatChecker.java        fingerprint policy
+  HostCommandIni            parse/ensure config/config.ini ([INIT] Host extras after coded init)
+modem/pk232/
+  Pk232Modem                options, features, tools, wording
+  Pk232ModemDriver          every command, for one connection
+  Pk232Link                 decodes what the TNC sends, and polls it
+  StatusMonitorWindow       OPMODE-only stream + Mode: line
+  Ubit10MonitorWindow       UBIT 10 radios (`UB10 ON`/`UB10 OFF`); `$50` frames + decode
+  DisplayMonitorWindow, PdBugCheck
 serial/
   SerialPortService.java    jSerialComm; volatile opened; native I/O off ioLock
 config/
   AppConfig, ConfigStore    {jarDir}/config/settings.json (opPoll, fec200, fecRetries, cannedCqText, cqRepeat)
                             + config/buddies.json (CRLF defaults)
                             + config/heard.json + mentioned.json (cap 12)
-                            + config/config.ini ([INIT] Host extras after coded init)
-  HostCommandIni            parse/ensure config.ini
 ui/
   MainWindow.java           tree, ARQ Connect, Calling…/Cancel, <call> no answer, Listen, LP: checkbox, mycall:
-                            Heard/Mentioned/<C>onnect/Buddies right-click (clear, add buddy, move/remove)
+                            Heard/Mentioned/Connect/Buddies right-click (clear, add buddy, move/remove)
                             (Debug Monitor + Status Monitor + UBIT 10)
   ConnectionWindow.java     ARQ App TX + Send + Flush ISS (Line/Message); Listen App TX + FEC + CQ
                             + OPMODE-driven ISS/IRS + HO lock + inbound $08
                             + ensureTranscriptNewline / applyInboundTranscript
   DebugMonitorWindow.java   coalesced RX; hides OPMODE frames
-  StatusMonitorWindow.java  OPMODE-only stream + Mode: line
-  Ubit10MonitorWindow.java  UBIT 10 radios (`UB10 ON`/`UB10 OFF`); `$50` frames + decode
+  ModemSettingsDialog.java  which modem, and its own options (COM port, wrap, XMIT enable, Display Startup)
   ProgramSettingsDialog.java  canned text (HO/Disc/CQ), CQ repeat, FEC 200/Retries, OPPOLL
   StartupWarningDialog.java warning + Java + Build: <version>  datetime
 util/

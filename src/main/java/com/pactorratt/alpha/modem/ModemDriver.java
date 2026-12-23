@@ -1,17 +1,13 @@
 package com.pactorratt.alpha.modem;
 
-import com.pactorratt.alpha.config.AppConfig;
-
 import java.io.IOException;
 import java.util.List;
-import java.util.Set;
 
 /**
- * One connection to one modem. A new one is made for each connect and is not used again once closed.
+ * One connection to one modem. {@link ModemType#driver} makes a new one for each connect, and it is not
+ * used again once closed.
  *
- * <p><b>Calls block</b>, so never make them on the event thread. {@link #features}, {@link #fecModes},
- * {@link #noAnswerSeconds}, {@link #notReady} and {@link #isOpen} are the exceptions, and the first four
- * can be asked before {@link #open}.
+ * <p><b>Calls block</b>, so never make them on the event thread, except {@link #isOpen}.
  *
  * <p><b>Actions</b> return once the modem has accepted them, which is before anything is on the air. Each
  * returns what it did in the modem's own words, such as the commands it sent, for the program to put in a
@@ -23,19 +19,6 @@ import java.util.Set;
  */
 public interface ModemDriver {
 
-    // ---- before connecting
-
-    Set<Feature> features();
-
-    /** The ways to send FEC, in the order to show them. */
-    List<FecMode> fecModes();
-
-    /** How long the modem keeps calling a station that doesn't answer. */
-    int noAnswerSeconds();
-
-    /** Why these settings can't be used to connect yet, in words for the user, or null when they can. */
-    String notReady(AppConfig settings);
-
     // ---- the connection
 
     /**
@@ -45,10 +28,12 @@ public interface ModemDriver {
      * <p>Unless the result is connected, the connection may still be open, so its raw traffic can be
      * examined. {@link #close} ends that.
      *
+     * @param callsign the station's own; may be empty
+     * @param options  this modem's, as they were when connecting started
      * @param listener told what the modem reports, from the end of setup until {@link #close}
      * @throws InterruptedException when the user cancelled. The connection is closed.
      */
-    OpenResult open(AppConfig settings, ModemPrompts prompts, ModemListener listener)
+    OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException;
 
     /** True while the connection to the modem is up, set up or not. Never blocks. */
@@ -71,7 +56,7 @@ public interface ModemDriver {
     // ---- listening
 
     /**
-     * Turns listening for other stations on or off. The driver keeps the modem that way: during a call, a
+     * {@link Feature#LISTEN}. Turns listening for other stations on or off. The driver keeps the modem that way: during a call, a
      * link or an FEC send it only takes note, and sees to it when that ends.
      *
      * @throws IOException also when the modem is in a mode it can't listen from. Listening is then off.
@@ -80,7 +65,11 @@ public interface ModemDriver {
 
     // ---- a call
 
-    /** Starts calling. {@link ModemListener#linkUp} or {@link ModemListener#callFailed} follows. */
+    /**
+     * Starts calling. {@link ModemListener#linkUp} or {@link ModemListener#callFailed} follows.
+     *
+     * @param longPath only with {@link Feature#LONG_PATH}
+     */
     void call(String callsign, boolean longPath) throws IOException, InterruptedException;
 
     String cancelCall() throws IOException, InterruptedException;
@@ -105,7 +94,7 @@ public interface ModemDriver {
     /** Drops what hasn't been sent and hands the link over. */
     String changeoverNow() throws IOException, InterruptedException;
 
-    /** Takes the link while the other end is sending. */
+    /** {@link Feature#SEIZE}. Takes the link while the other end is sending. */
     String seize() throws IOException, InterruptedException;
 
     // ---- FEC
@@ -113,7 +102,7 @@ public interface ModemDriver {
     /**
      * Sends text to anyone listening. {@link ModemListener#fecEnded} follows when it is over.
      *
-     * @param mode one of {@link #fecModes}
+     * @param mode one of {@link ModemType#fecModes}
      */
     String sendFec(String text, FecMode mode) throws IOException, InterruptedException;
 
@@ -151,4 +140,25 @@ public interface ModemDriver {
 
     /** {@link Feature#MAILBOX}. Checks that it took. */
     void turnMailboxOff() throws IOException, InterruptedException;
+
+    // ---- commands the user writes
+
+    /**
+     * Runs a macro line that is a command for the modem, and waits until the modem has accepted it.
+     *
+     * @param command the line without the backslash it starts with
+     */
+    default void macroCommand(String command) throws IOException, InterruptedException {
+        throw new IOException("this modem takes no commands from macros.");
+    }
+
+    /**
+     * Sends a command typed in the Debug Monitor, and doesn't wait for an answer. Works whenever the
+     * connection is open, set up or not.
+     *
+     * @param typed what is in each of {@link ModemType#commandBoxes}
+     */
+    default void sendTyped(List<String> typed) throws IOException, InterruptedException {
+        throw new IOException("This modem takes no typed commands.");
+    }
 }

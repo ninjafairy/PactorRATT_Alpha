@@ -1,9 +1,10 @@
 package com.pactorratt.alpha.ui;
 
+import com.pactorratt.alpha.modem.CommandBox;
+import com.pactorratt.alpha.modem.ToolHost;
+import com.pactorratt.alpha.modem.TrafficLine;
+import com.pactorratt.alpha.modem.TrafficReader;
 import com.pactorratt.alpha.app.AppController;
-import com.pactorratt.alpha.hostmode.HostFrameCodec;
-import com.pactorratt.alpha.hostmode.OpmodeParser;
-import com.pactorratt.alpha.serial.SerialByteListener;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -26,17 +27,15 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Live view of serial port traffic (hex + ASCII). RX Host blocks are coalesced
- * to one line per complete SOH…ETB frame so OS chunk splits (e.g. lone {@code 01})
- * do not appear as separate packets. Non-framed bytes (pre-Host ASCII) still display.
+ * Live view of the raw traffic with the modem, as hex and as text, one line for each message. The modem's
+ * {@link TrafficReader} decides what a message is.
  */
-public final class DebugMonitorWindow extends JFrame implements SerialByteListener {
+public final class DebugMonitorWindow extends JFrame implements ToolHost.Watcher {
 
     private static final int MAX_CHARS = 200_000;
     private static final int RX_IDLE_FLUSH_MS = 250;
@@ -44,35 +43,30 @@ public final class DebugMonitorWindow extends JFrame implements SerialByteListen
     private final AppController app;
     private final JTextArea textArea = new JTextArea();
     private final JButton pauseButton = new JButton("Pause");
-    private final JTextField cmdField = new JTextField(4);
-    private final JTextField payloadField = new JTextField(20);
+    /** What the modem needs filled in to send a command. */
+    private final List<JTextField> commandFields = new ArrayList<>();
+    private final JPanel sendRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
     private final JButton sendButton = new JButton("Send");
     private volatile boolean paused;
 
-    private final HostFrameCodec.FrameParser rxCoalesceParser = new HostFrameCodec.FrameParser();
-    private final ByteArrayOutputStream rxLooseBytes = new ByteArrayOutputStream();
-    private final Object rxCoalesceLock = new Object();
+    private volatile TrafficReader reader;
     private final Timer rxIdleFlushTimer;
 
     public DebugMonitorWindow(AppController app) {
         super("TNC Debug Monitor");
         this.app = app;
-        app.addSerialByteListener(this);
         rxIdleFlushTimer = new Timer(RX_IDLE_FLUSH_MS, e -> flushRxIdle());
         rxIdleFlushTimer.setRepeats(false);
-        // Names let a test build find these. Nothing in the program reads them.
-        cmdField.setName("command");
-        payloadField.setName("payload");
+        applyModem();
         buildUi();
-        sendButton.setEnabled(true);
+        Runnable stopWatching = app.toolHost().watch(this);
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
                 rxIdleFlushTimer.stop();
                 flushRxIdle();
-                app.removeSerialByteListener(DebugMonitorWindow.this);
-                app.onDebugMonitorClosed(DebugMonitorWindow.this);
+                stopWatching.run();
             }
         });
         setSize(720, 420);
@@ -116,14 +110,7 @@ public final class DebugMonitorWindow extends JFrame implements SerialByteListen
         controlsRow.add(clearButton);
         controlsRow.add(pauseButton);
 
-        JPanel sendRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         sendRow.setBackground(UiColors.PANEL_BG);
-        sendRow.add(new JLabel("Cmd"));
-        sendRow.add(cmdField);
-        sendRow.add(new JLabel("Payload"));
-        sendRow.add(payloadField);
-        sendRow.add(sendButton);
-
         sendButton.addActionListener(e -> onSendClicked());
 
         south.add(controlsRow);
@@ -134,89 +121,55 @@ public final class DebugMonitorWindow extends JFrame implements SerialByteListen
         add(south, BorderLayout.SOUTH);
     }
 
+    /** Reads and sends in the selected modem's way from now on. EDT. */
+    public void applyModem() {
+        reader = app.modemType().trafficReader();
+        sendRow.removeAll();
+        commandFields.clear();
+        for (CommandBox box : app.modemType().commandBoxes()) {
+            JTextField field = new JTextField(box.columns());
+            // Lets a test build find it. Nothing in the program reads it.
+            field.setName(box.label().toLowerCase(Locale.ROOT));
+            commandFields.add(field);
+            sendRow.add(new JLabel(box.label()));
+            sendRow.add(field);
+        }
+        sendRow.add(sendButton);
+        sendRow.setVisible(!commandFields.isEmpty());
+        sendRow.revalidate();
+        sendRow.repaint();
+    }
+
     private void onSendClicked() {
-        String cmd = cmdField.getText().trim();
-        if (cmd.length() != 2) {
-            JOptionPane.showMessageDialog(this,
-                    "Host command must be exactly 2 characters (e.g. HP, MM, AE).",
-                    "TNC Debug Monitor",
-                    JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        String payload = payloadField.getText().trim();
-        String error = app.sendDebugHostCommand(cmd, payload);
-        if (error != null) {
-            JOptionPane.showMessageDialog(this,
-                    error,
-                    "TNC Debug Monitor",
-                    JOptionPane.ERROR_MESSAGE);
-        }
+        app.sendTyped(commandFields.stream().map(JTextField::getText).toList(), error -> {
+            if (error != null) {
+                JOptionPane.showMessageDialog(this, error, "TNC Debug Monitor", JOptionPane.ERROR_MESSAGE);
+            }
+        });
     }
 
     @Override
-    public void onSerialBytes(boolean transmit, byte[] data, int offset, int length) {
-        if (paused || length <= 0) {
+    public void traffic(boolean transmit, byte[] bytes) {
+        if (paused) {
             return;
         }
-        if (transmit) {
-            byte[] chunk = Arrays.copyOfRange(data, offset, offset + length);
-            if (OpmodeParser.isCompleteOpmodeBlock(chunk)) {
-                return;
-            }
-            String line = HostMonitorFormat.formatLine(true, chunk);
-            SwingUtilities.invokeLater(() -> appendLine(line));
-            return;
+        show(transmit, reader.read(transmit, bytes));
+        if (!transmit) {
+            SwingUtilities.invokeLater(rxIdleFlushTimer::restart);
         }
-
-        List<String> lines = new ArrayList<>();
-        synchronized (rxCoalesceLock) {
-            int end = offset + length;
-            for (int i = offset; i < end; i++) {
-                byte b = data[i];
-                if (rxCoalesceParser.awaitingSoh() && b != HostFrameCodec.SOH) {
-                    rxLooseBytes.write(b);
-                    continue;
-                }
-                flushLooseLocked(lines);
-                HostFrameCodec.Frame frame = rxCoalesceParser.feed(b);
-                if (frame != null && !OpmodeParser.isOpmodeFrame(frame)) {
-                    lines.add(HostMonitorFormat.formatLine(false, frame.raw));
-                }
-            }
-        }
-        for (String line : lines) {
-            SwingUtilities.invokeLater(() -> appendLine(line));
-        }
-        SwingUtilities.invokeLater(rxIdleFlushTimer::restart);
     }
 
     private void flushRxIdle() {
-        List<String> lines = new ArrayList<>();
-        synchronized (rxCoalesceLock) {
-            flushLooseLocked(lines);
-            // Drop incomplete Host block state so garbage does not stick.
-            if (!rxCoalesceParser.awaitingSoh()) {
-                rxCoalesceParser.reset();
-            }
-        }
-        for (String line : lines) {
-            if (SwingUtilities.isEventDispatchThread()) {
-                appendLine(line);
-            } else {
-                SwingUtilities.invokeLater(() -> appendLine(line));
-            }
+        show(false, reader.quiet());
+    }
+
+    private void show(boolean transmit, List<byte[]> messages) {
+        for (byte[] message : messages) {
+            appendNote(TrafficLine.of(transmit, message));
         }
     }
 
-    private void flushLooseLocked(List<String> lines) {
-        if (rxLooseBytes.size() == 0) {
-            return;
-        }
-        lines.add(HostMonitorFormat.formatLine(false, rxLooseBytes.toByteArray()));
-        rxLooseBytes.reset();
-    }
-
-    /** App note, not a serial byte. Shown even while Pause is held. */
+    /** A line of the program's own. Shown even while Pause is held. */
     public void appendNote(String line) {
         if (line == null || line.isEmpty()) {
             return;

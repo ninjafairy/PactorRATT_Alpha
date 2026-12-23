@@ -1,7 +1,7 @@
 package com.pactorratt.alpha.hostmode;
 
-import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.serial.ByteLink;
+import com.pactorratt.alpha.serial.PortSettings;
 import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.util.DebugLog;
 
@@ -117,9 +117,9 @@ public final class HostSession implements AutoCloseable {
         serial.removeByteListener(listener);
     }
 
-    public synchronized void open(AppConfig config) throws IOException {
+    public synchronized void open(PortSettings port) throws IOException {
         close();
-        serial.open(config);
+        serial.open(port);
         parser.reset();
         drainWaiterQueues();
         state = TncState.UNKNOWN;
@@ -127,7 +127,7 @@ public final class HostSession implements AutoCloseable {
         readerThread = new Thread(this::readerLoop, "hostmode-reader");
         readerThread.setDaemon(true);
         readerThread.start();
-        debugLog.info("HostSession opened on " + serial.portName() + " (" + config.serialSummary() + ")");
+        debugLog.info("HostSession opened on " + serial.portName() + " (" + port.summary() + ")");
     }
 
     @Override

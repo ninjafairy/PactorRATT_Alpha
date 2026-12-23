@@ -1,11 +1,11 @@
 package com.pactorratt.alpha.ui;
 
-import com.fazecast.jSerialComm.SerialPort;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.config.KnownSettings;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.ModemOption;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -46,11 +46,6 @@ import java.util.function.Supplier;
  */
 public final class MissingSettingsDialog extends JDialog {
 
-    private static final Integer[] BAUD_RATES = {300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200};
-    private static final Integer[] DATA_BITS = {7, 8};
-    private static final Integer[] STOP_BITS = {1, 2};
-    private static final String[] PARITIES = {"NONE", "EVEN", "ODD"};
-    private static final String[] FLOW_CONTROLS = {"NONE", "RTS_CTS", "XON_XOFF"};
     private static final String[] COMMIT_LABELS = {"Line (Enter commits line)", "Message (Send commits compose)"};
 
     private record Row(KnownSettings.Setting setting, Supplier<Object> value) {
@@ -58,13 +53,24 @@ public final class MissingSettingsDialog extends JDialog {
 
     private final AppConfig config;
     private final ConfigStore store;
+    private final ModemDrivers modems;
+    private final ConfigStore.LoadResult loaded;
     private final List<Row> rows = new ArrayList<>();
+    /** The options of the modem that is picked. Empty when it lacks none. */
+    private final JPanel optionsForm = new JPanel(new GridBagLayout());
+    private final List<Row> optionRows = new ArrayList<>();
+    /** The picker, when the modem has to be asked for too. */
+    private String pickedModem;
     private boolean accepted;
 
-    private MissingSettingsDialog(AppConfig config, List<KnownSettings.Setting> settings, ConfigStore store) {
+    private MissingSettingsDialog(AppConfig config, ConfigStore.LoadResult loaded, ConfigStore store,
+                                  ModemDrivers modems) {
         super((Frame) null, "PactorRATT — Check settings", true);
         this.config = config;
         this.store = store;
+        this.modems = modems;
+        this.loaded = loaded;
+        this.pickedModem = config.getModem();
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 
         JLabel intro = new JLabel("<html><body style='width:420px'>"
@@ -77,9 +83,17 @@ public final class MissingSettingsDialog extends JDialog {
         JPanel form = new JPanel(new GridBagLayout());
         form.setBorder(BorderFactory.createEmptyBorder(4, 12, 8, 12));
         int y = 0;
-        for (KnownSettings.Setting setting : settings) {
-            addRow(form, y++, setting);
+        for (KnownSettings.Setting setting : loaded.toPrompt()) {
+            if (setting.option() == null) {
+                addRow(form, y++, setting);
+            }
         }
+        showOptions();
+        GridBagConstraints below = new GridBagConstraints();
+        below.gridy = y;
+        below.gridwidth = 2;
+        below.fill = GridBagConstraints.HORIZONTAL;
+        form.add(optionsForm, below);
 
         JScrollPane scroll = new JScrollPane(form,
                 ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
@@ -107,18 +121,20 @@ public final class MissingSettingsDialog extends JDialog {
     }
 
     /**
-     * Shows the prompt for {@code settings}, applies the user's values to {@code config} and saves
+     * Shows the prompt for what {@code loaded} lacks, applies the user's values to {@code config} and saves
      * them on OK.
      *
      * @return true on OK, false on Exit or close
      */
-    public static boolean ask(AppConfig config, List<KnownSettings.Setting> settings, ConfigStore store) {
-        MissingSettingsDialog dialog = new MissingSettingsDialog(config, settings, store);
+    public static boolean ask(AppConfig config, ConfigStore.LoadResult loaded, ConfigStore store,
+                              ModemDrivers modems) {
+        MissingSettingsDialog dialog = new MissingSettingsDialog(config, loaded, store, modems);
         dialog.setVisible(true);
         return dialog.accepted;
     }
 
     private void accept() {
+        rows.addAll(optionRows);
         for (Row row : rows) {
             row.setting().apply(config, row.value().get());
         }
@@ -132,6 +148,23 @@ public final class MissingSettingsDialog extends JDialog {
         }
         accepted = true;
         dispose();
+    }
+
+    /** Asks for what the picked modem lacks, which may not be what the last one did. */
+    private void showOptions() {
+        optionsForm.removeAll();
+        optionRows.clear();
+        for (KnownSettings.Setting setting : loaded.optionsToPrompt().getOrDefault(pickedModem, List.of())) {
+            OptionEditor<?> editor = editor(setting.option(), setting.value(config));
+            editor.addTo(optionsForm, optionRows.size());
+            optionRows.add(new Row(setting, editor::value));
+        }
+    }
+
+    /** Safe, because the value is the setting's own. */
+    @SuppressWarnings("unchecked")
+    private static <T> OptionEditor<T> editor(ModemOption<T> option, Object value) {
+        return new OptionEditor<>(option, (T) value);
     }
 
     private void addRow(JPanel form, int y, KnownSettings.Setting setting) {
@@ -169,59 +202,17 @@ public final class MissingSettingsDialog extends JDialog {
                 editor = new JScrollPane(area);
                 read = area::getText;
             }
-            case COM_PORT -> {
-                JComboBox<String> ports = new JComboBox<>();
-                ports.setEditable(true);
-                try {
-                    SerialPort[] found = SerialPort.getCommPorts();
-                    if (found != null) {
-                        for (SerialPort port : found) {
-                            ports.addItem(port.getSystemPortName());
-                        }
-                    }
-                } catch (Throwable t) {
-                    ports.setToolTipText("Could not list serial ports. You can still type a port name (e.g. COM3).");
-                }
-                ports.setSelectedItem(String.valueOf(value));
-                editor = ports;
-                read = () -> {
-                    Object selected = ports.getEditor().getItem();
-                    return selected == null ? "" : selected.toString().trim();
-                };
-            }
-            case BAUD_RATE -> {
-                JComboBox<Integer> combo = integerCombo(BAUD_RATES, (Integer) value);
-                editor = combo;
-                read = combo::getSelectedItem;
-            }
-            case DATA_BITS -> {
-                JComboBox<Integer> combo = integerCombo(DATA_BITS, (Integer) value);
-                editor = combo;
-                read = combo::getSelectedItem;
-            }
-            case STOP_BITS -> {
-                JComboBox<Integer> combo = integerCombo(STOP_BITS, (Integer) value);
-                editor = combo;
-                read = combo::getSelectedItem;
-            }
-            case PARITY -> {
-                JComboBox<String> combo = new JComboBox<>(PARITIES);
-                combo.setSelectedItem(value);
-                editor = combo;
-                read = combo::getSelectedItem;
-            }
-            case FLOW_CONTROL -> {
-                JComboBox<String> combo = new JComboBox<>(FLOW_CONTROLS);
-                combo.setSelectedItem(value);
-                editor = combo;
-                read = combo::getSelectedItem;
-            }
             case MODEM -> {
-                List<String> ids = List.copyOf(ModemDrivers.names().keySet());
-                JComboBox<String> combo = new JComboBox<>(ModemDrivers.names().values().toArray(new String[0]));
-                combo.setSelectedIndex(Math.max(0, ids.indexOf(value)));
+                JComboBox<String> combo = new JComboBox<>();
+                modems.types().forEach(type -> combo.addItem(type.name()));
+                combo.setSelectedIndex(Math.max(0, modems.types().indexOf(modems.type(pickedModem))));
+                combo.addActionListener(e -> {
+                    pickedModem = modems.types().get(combo.getSelectedIndex()).id();
+                    showOptions();
+                    pack();
+                });
                 editor = combo;
-                read = () -> ids.get(combo.getSelectedIndex());
+                read = () -> pickedModem;
             }
             case COMMIT_MODE -> {
                 JComboBox<String> combo = new JComboBox<>(COMMIT_LABELS);
@@ -235,18 +226,6 @@ public final class MissingSettingsDialog extends JDialog {
                 editor = leftAligned(spinner);
                 read = spinner::getValue;
             }
-            case NUMBER -> {
-                int fallback = value instanceof Integer i ? i : 0;
-                JTextField text = new JTextField(Integer.toString(fallback), 5);
-                editor = leftAligned(text);
-                read = () -> {
-                    try {
-                        return Integer.parseInt(text.getText().trim());
-                    } catch (NumberFormatException e) {
-                        return fallback;
-                    }
-                };
-            }
             default -> {
                 JTextField text = new JTextField(String.valueOf(value), 20);
                 editor = text;
@@ -256,22 +235,6 @@ public final class MissingSettingsDialog extends JDialog {
         form.add(new JLabel(setting.label()), label);
         form.add(editor, field);
         rows.add(new Row(setting, read));
-    }
-
-    private static JComboBox<Integer> integerCombo(Integer[] choices, Integer value) {
-        JComboBox<Integer> combo = new JComboBox<>(choices);
-        boolean listed = false;
-        for (Integer choice : choices) {
-            if (choice.equals(value)) {
-                listed = true;
-                break;
-            }
-        }
-        if (!listed && value != null) {
-            combo.addItem(value);
-        }
-        combo.setSelectedItem(value);
-        return combo;
     }
 
     /** Keeps a small field at its preferred width instead of stretching across the row. */

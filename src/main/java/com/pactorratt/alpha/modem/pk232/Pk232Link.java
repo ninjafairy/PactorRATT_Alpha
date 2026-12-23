@@ -57,6 +57,10 @@ final class Pk232Link {
     private static final Pattern VIA_LONGPATH = Pattern.compile("(?i)\\s+via LONGPATH$");
 
     private final ModemListener listener;
+    /** UBIT 10 status bytes. */
+    static final int IDLE = 0x33;
+    static final int TRAFFIC = 0x34;
+
     private final Poll poll;
     private final DebugLog debugLog;
     private final Consumer<String> monitorNote;
@@ -306,8 +310,8 @@ final class Pk232Link {
             case 0x30 -> Activity.STANDBY;
             case 0x31 -> Activity.PHASING;
             case 0x32 -> Activity.CHANGEOVER;
-            case 0x33 -> Activity.IDLE;
-            case 0x34 -> Activity.TRAFFIC;
+            case IDLE -> Activity.IDLE;
+            case TRAFFIC -> Activity.TRAFFIC;
             case 0x35 -> Activity.ERROR;
             case 0x36 -> Activity.REQUEST;
             default -> Activity.SYNC;

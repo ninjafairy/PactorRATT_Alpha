@@ -15,15 +15,15 @@ Everything that is true of only one modem lives in that modem's driver package:
 
 The program never asks which modem is selected. If a new modem needs a change anywhere outside its package, the API is wrong and gets fixed there.
 
-`ModemBoundaryTest` enforces this on every build. It counts lines outside the drivers that name a driver's classes, contain its commands, or use its words. `src/test/resources/modem-boundary-allowed.txt` lists what is left from before there were drivers. Those numbers can only go down.
+`ModemBoundaryTest` enforces this on every build. It counts lines outside the drivers that name a driver's classes, contain its commands, or use its words. `src/test/resources/modem-boundary-allowed.txt` lists what is left from before there were drivers. Those numbers can only go down. The list is empty now, apart from `hostmode` itself, which the check still counts as driver code until it moves.
 
-A word list can't catch everything, so there is a second guard: `FakeModemDriver`, an invented modem that is nothing like a PK-232. Tests run the real controller with it.
+A word list can't catch everything, so there is a second guard: `FakeModem`, an invented modem that is nothing like a PK-232. Tests run the real controller and windows with it. One version can do most things. The other can only call and answer, so everything else must be hidden.
 
 ## Adding a modem
 
 1. Put its protocol manual in the repo. Don't guess at a protocol.
-2. Write a `ModemDriver` in a new package, `com.pactorratt.alpha.modem.<name>`, with everything it needs.
-3. Add one line to `ModemDrivers`: its ID, its name, and how to make its driver. The ID goes into users' settings files, so never change it.
+2. In a new package, `com.pactorratt.alpha.modem.<name>`, write a `ModemType` that describes it and a `ModemDriver` that runs one connection, with everything they need. `Pk232Modem` is the example.
+3. Add the type to `ModemDrivers.builtIn`. Its ID goes into users' settings files, so never change it.
 4. Add its commands and words to `ModemBoundaryTest`.
 
 ## What is there now
@@ -32,20 +32,40 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 | Type | What it is |
 |---|---|
+| `ModemType` | One kind of modem: what the program must know without a connection. Its ID, name, options, features, FEC modes, tools, wording, and how to make a driver |
 | `ModemDriver` | One connection to one modem, and everything it can be asked to do |
 | `ModemListener` | What a connected modem reports: text, a connect frame heard, link up, link down, call failed, FEC ended, state changed, connection lost |
 | `LinkState` | Mode, ISS or IRS, activity and speed. Any part is null when it isn't known, or when an event has no news of it |
 | `OpenResult` | Connected (model, callsign read back), refused, failed or cancelled |
 | `Feature`, `FecMode` | What only some modems can do, and the ways a modem can send FEC |
+| `ModemOption`, `OptionValues` | Something the user can set for one modem, and the values. `ComPortOptions` has the usual ones for a modem on a COM port |
+| `ModemAction`, `StartupWarning` | What a driver can explain in a button's tip, and its part of the warning at every start |
+| `ModemTool`, `ToolHost` | An entry in Dev Tools that belongs to the modem, and what it gets from the program |
+| `TrafficReader`, `CommandBox` | How the Debug Monitor splits this modem's traffic into messages, and what to fill in to send a command |
 | `ModemPrompts` | How a driver talks to the user while connecting. `ModemPromptDialogs` shows them |
 | `DriverContext` | What a driver is given: debug log, config folder, COM ports, who hears the raw bytes, and a way to add a note to the Debug Monitor |
-| `ModemDrivers` | The list of modems |
+| `ModemDrivers` | The list of modem types |
 
 **Opening.** The driver reaches the modem, checks it, then sets it up. A question to the user comes between the check and the setup, so "no" leaves the modem as it was. After a failed open the connection may stay up, so a monitor window can still show its traffic.
 
 **Closing.** `close(programExit)` says whether the program is ending, because the PK-232 turns UBIT 10 off only then.
 
 **The `modem` setting.** Missing means `pk232`, since every older file is from a PK-232. A name this version doesn't know is asked about at startup, before anything connects: a guess would send one modem's commands to another. The PK-232 keeps its settings where they always were, so an older version still finds the right port.
+
+**Options.** Each modem lists its own, and **Settings → Modem…** and the startup prompt are built from that list. A modem without a COM port simply has no COM port field. Every modem but the PK-232 saves its options in an object with its ID as the name, so no older version ever opens another modem's port. Only the selected modem's options are asked for when they are missing.
+
+| Marked | Means |
+|---|---|
+| `askedWhenMissing` | A wrong value could change what goes on the air, so the user is asked at startup when it is missing or unreadable |
+| `ofConnection` | How the modem is reached. Changing it disconnects. The rest take effect at the next connect |
+
+**Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. With no FEC modes the FEC buttons go, and with one there is no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
+
+**Picking another modem** works only while disconnected. Its tool windows close, the Debug Monitor switches over, and every open window shows what the new modem can do.
+
+**Tools** are windows of the modem's own. They can be opened before connecting and stay open through a disconnect, so a failed connect can be watched. One that shows traffic keeps the port open after a failed connect, until it is closed.
+
+**Wording.** A button's tip is the program's explanation, then the driver's detail: "Hand the link over now and drop unsent text (TC, then CTRL-Z)."
 
 **Events.** The program doesn't decode anything or poll for anything. The driver tells it what happened, whether the modem said so or had to be asked. In the PK-232 driver that is `Pk232Link`. It polls `OP` after each UBIT 10 push, and once a Pactor cycle while this end is IRS and idle, because the TNC doesn't announce a changeover then.
 
@@ -65,12 +85,12 @@ The API grows as code moves, so it never has an action that no driver performs y
 | `abort` | Force a link or an FEC send down, trying for a while |
 | `transmitInhibited`, `setTransmitInhibit` | Only with that feature |
 | `mailboxOn`, `turnMailboxOff` | Only with that feature |
+| `macroCommand` | Run a `\` macro line. A modem that takes none refuses, which stops the macro |
+| `sendTyped` | Send what was typed in the Debug Monitor, connected or not |
 
 An action returns what it did in the modem's own words. The program writes the rest: "Seize — sent AG."
 
 **Text can't act as a command.** The PK-232 driver leaves out CTRL-B, C, D, E, F, T, X and Z, which the TNC would act on.
-
-**Borrowed for now.** The PK-232 tool windows and the `\` macro lines still use the session inside the driver. `Pk232ModemDriver.session()` exists only for them and goes away in step 4.
 
 ## Threading
 
@@ -89,11 +109,9 @@ An action returns what it did in the modem's own words. The program writes the r
 | 1 | Connect, check, setup, close, the `modem` setting | Built, and matches the baseline on two real TNCs |
 | 2 | Decoding what the modem sends, polling, link state, connect frames | Built, and matches the baseline on two real TNCs |
 | 3 | Every action | Done. Two-station run matches the baseline |
-| 4 | Tool windows, settings, macros, `[INIT]`, tips and wording | |
-| 5 | `hostmode` itself, leaving the allowed list empty | |
+| 4 | Tool windows, settings, macros, `[INIT]`, tips and wording | Done. Two-station run matches the baseline |
+| 5 | `hostmode` itself, so the check has no exception left. Then both manuals | |
 | 6 | A second modem, once its model is chosen and its manual is in the repo | |
-
-Still to come: hiding what a modem doesn't have, and one **Settings → Modem…** window for the COM port and the PK-232's own settings.
 
 What has changed for the user so far:
 
@@ -106,6 +124,11 @@ What has changed for the user so far:
 - Step 3: FEC text waits until the TNC reports that it is ready, usually under a tenth of a second, and nothing else is sent meanwhile. Sent at once, it could lose its first characters ([BugsQuirks.md](BugsQuirks.md)).
 - Step 3: after a call that nobody answers, the TNC goes back to Listen if Listen is on. It used to stay in standby, hearing nothing, while the screen said Listen. The same goes for an FEC window that opens again when an ARQ window is closed.
 - Step 3: some notices are worded differently, such as "Seize — sent AG." for "Seize — sent."
+- Step 4: **Settings → Modem…** replaces **COM Port…** and the empty **TNC…** item. Wrap, XMIT enable on launch and Display Startup are there now, not in Program and Debug settings. Saved values are kept.
+- Step 4: saving there disconnects only when a connection setting changed. The COM Port window always disconnected.
+- Step 4: button tips say what the button does in plain words, then the commands. The Connect list is called **Connect**, not `<C>onnect`.
+- Step 4: the Debug Monitor's command box is labeled Command, and an error when sending no longer has its own warning for the wrong length.
+- Step 4: the PD bug check waits until the TNC is ready before it sends its text, the same as an FEC send.
 
 ## PK-232 control map
 

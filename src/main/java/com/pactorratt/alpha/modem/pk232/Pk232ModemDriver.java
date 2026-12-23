@@ -2,11 +2,11 @@ package com.pactorratt.alpha.modem.pk232;
 
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.hostmode.CompatResult;
+import com.pactorratt.alpha.hostmode.HostCommandIni;
 import com.pactorratt.alpha.hostmode.HostSession;
 import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.hostmode.TncInitializer;
 import com.pactorratt.alpha.modem.DriverContext;
-import com.pactorratt.alpha.modem.Feature;
 import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.LinkState.Mode;
@@ -14,27 +14,30 @@ import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
+import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.ToolHost;
 import com.pactorratt.alpha.util.DebugLog;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.EnumSet;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
-/** The AEA PK-232 family in Host Mode, over a COM port. */
-public final class Pk232ModemDriver implements ModemDriver {
+/** One connection to a PK-232. What it can do is in {@link Pk232Modem}. */
+final class Pk232ModemDriver implements ModemDriver {
 
-    private static final long COMMAND_TIMEOUT_MS = 2000;
+    static final long COMMAND_TIMEOUT_MS = 2000;
+    /** What a tool window says when it has no TNC to ask. */
+    static final String NO_SESSION = "No open TNC serial session.";
     private static final int FIRMWARE_NOTICE_SECONDS = 4;
     private static final int IN_TESTING_NOTICE_SECONDS = 5;
 
@@ -93,70 +96,64 @@ public final class Pk232ModemDriver implements ModemDriver {
     private volatile boolean listenWanted;
     private volatile boolean fecActive;
     /** Set for the length of {@link #open}. */
-    private volatile AppConfig settings;
+    private volatile boolean displayStartup;
     private volatile ModemPrompts prompts;
 
-    public Pk232ModemDriver(DriverContext context) {
+    Pk232ModemDriver(DriverContext context) {
         debugLog = context.debugLog();
         monitorNote = context.monitorNote();
         initializer = new TncInitializer(debugLog, context.comPorts(), context.traffic(),
                 signOn -> {
-                    if (settings.isDisplayStartup()) {
+                    if (displayStartup) {
                         prompts.tell("PK-232 Startup Message", signOn);
                     }
                 },
                 firmware -> {
-                    if (settings.isDisplayStartup()) {
+                    if (displayStartup) {
                         prompts.notice("TNC Firmware / Hardware", firmware, FIRMWARE_NOTICE_SECONDS);
                     }
                 },
-                inTesting -> prompts.notice("TNC compatibility",
-                        inTesting + CompatResult.NOTIFY_BUGS_SUFFIX, IN_TESTING_NOTICE_SECONDS),
+                inTesting -> inTestingNotice(prompts, inTesting),
                 (title, message) -> prompts.warn(title, message),
                 context.configDir());
     }
 
-    // ---- before connecting
-
-    @Override
-    public Set<Feature> features() {
-        return EnumSet.of(Feature.XMIT_INHIBIT, Feature.MAILBOX);
-    }
-
-    @Override
-    public List<FecMode> fecModes() {
+    static List<FecMode> fecModes() {
         return List.copyOf(FEC_COMMANDS.keySet());
     }
 
-    /** ARQTMO's default. */
-    @Override
-    public int noAnswerSeconds() {
-        return 60;
+    /** What a connect shows for firmware that is still in testing. */
+    static void inTestingNotice(ModemPrompts prompts, String firmware) {
+        prompts.notice("TNC compatibility", firmware + CompatResult.NOTIFY_BUGS_SUFFIX, IN_TESTING_NOTICE_SECONDS);
     }
 
-    @Override
-    public String notReady(AppConfig settings) {
-        return settings.getComPort() == null || settings.getComPort().isBlank()
-                ? "Select a COM port under Settings → COM Port before connecting."
-                : null;
+    /** The open Host session a tool can use, set up or not, or null. */
+    static HostSession sessionOf(ToolHost host) {
+        return host.modem() instanceof Pk232ModemDriver driver && driver.isOpen() ? driver.session : null;
+    }
+
+    static String reason(IOException e) {
+        return e.getMessage() == null ? "Host I/O failed." : e.getMessage();
     }
 
     // ---- the connection
 
     @Override
-    public OpenResult open(AppConfig settings, ModemPrompts prompts, ModemListener listener)
+    public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
-        this.settings = settings;
+        displayStartup = options.get(Pk232Modem.DISPLAY_STARTUP);
+        TncInitializer.Setup setup = new TncInitializer.Setup(Pk232Modem.PORT.settings(options), callsign,
+                options.get(Pk232Modem.WRAP_COLUMNS), options.get(Pk232Modem.XMIT_ENABLE_ON_LAUNCH));
         this.prompts = prompts;
         this.listener = listener;
         try {
-            TncInitializer.InitResult result = initializer.connect(settings);
+            TncInitializer.InitResult result = initializer.connect(setup);
             session = result.session;
             if (result.outcome == TncInitializer.Outcome.WARN_NEEDS_CONFIRM) {
                 if (!confirmUnknownTnc(result.compat)) {
                     return OpenResult.cancelled();
                 }
-                result = initializer.continueAfterWarn(session, settings, result.compat);
+                result = initializer.continueAfterWarn(session, setup, result.compat);
             }
             return switch (result.outcome) {
                 case SUCCESS -> connected(result.firmwareLabel);
@@ -434,20 +431,7 @@ public final class Pk232ModemDriver implements ModemDriver {
         try {
             Pk232Link current = linkOrFail();
             fecActive = true;
-            open().undisturbed(() -> {
-                int idles = current.idles();
-                command(command);
-                long started = System.nanoTime();
-                while (!current.awaitIdle(idles, FEC_READY_CHECK_MS)) {
-                    stopIfAborting();
-                    open();
-                    if (System.nanoTime() - started > FEC_READY_MS * 1_000_000) {
-                        debugLog.info("The TNC didn't report idle after " + command + "; sending anyway");
-                        break;
-                    }
-                }
-                send(data);
-            });
+            startFec(current, command, data);
         } catch (IOException | InterruptedException | RuntimeException e) {
             fecActive = false;
             restoreListenSoon();
@@ -459,6 +443,36 @@ public final class Pk232ModemDriver implements ModemDriver {
         watch.setDaemon(true);
         watch.start();
         return command + " + " + (data.length - 1) + " char(s) + CTRL-D";
+    }
+
+    /** Sends the command, waits until the TNC is ready for text, and sends that, with nothing in between. */
+    private void startFec(Pk232Link current, String command, byte[] data) throws IOException, InterruptedException {
+        open().undisturbed(() -> {
+            int idles = current.idles();
+            command(command);
+            long started = System.nanoTime();
+            while (!current.awaitIdle(idles, FEC_READY_CHECK_MS)) {
+                stopIfAborting();
+                open();
+                if (System.nanoTime() - started > FEC_READY_MS * 1_000_000) {
+                    debugLog.info("The TNC didn't report idle after " + command + "; sending anyway");
+                    break;
+                }
+            }
+            send(data);
+        });
+    }
+
+    /** For the PD bug check: no event when it is over, and Listen isn't turned back on. */
+    void sendUnwatchedFec(String command, byte[] text) throws IOException, InterruptedException {
+        byte[] data = Arrays.copyOf(text, text.length + 1);
+        data[text.length] = CTRL_D;
+        begin();
+        try {
+            startFec(linkOrFail(), command, data);
+        } finally {
+            action.unlock();
+        }
     }
 
     /** Polls {@code OP} until the TNC has left FEC. It stays in FEC, idle, for a moment after the text. */
@@ -682,11 +696,36 @@ public final class Pk232ModemDriver implements ModemDriver {
         return out.toByteArray();
     }
 
-    /**
-     * The open Host Mode session, or null. Lent to {@code AppController} for the PK-232 tools and macro
-     * commands, and to be removed once those have moved into this driver.
-     */
-    public HostSession session() {
-        return session;
+    // ---- commands the user writes
+
+    /** Written like a line of {@code config.ini}, and waits for the ack like one. */
+    @Override
+    public void macroCommand(String command) throws IOException, InterruptedException {
+        HostCommandIni.InitLine line = HostCommandIni.parseCommandLine(command);
+        if (line == null || line.invalid()) {
+            throw new IOException("Host command needs a 2-character mnemonic.");
+        }
+        if (line.banned()) {
+            throw new IOException(line.mnemonic() + " is not allowed.");
+        }
+        if (line.extraSpaces()) {
+            debugLog.info("Macro host command had extra spaces: " + command);
+        }
+        begin();
+        try {
+            command(line.wire());
+        } finally {
+            action.unlock();
+        }
+    }
+
+    /** A mnemonic and its payload, joined without a space. */
+    @Override
+    public void sendTyped(List<String> typed) throws IOException {
+        String mnemonic = typed.get(0).trim();
+        if (mnemonic.length() != 2) {
+            throw new IOException("Host command must be exactly 2 characters (e.g. HP, MM, AE).");
+        }
+        open().sendHostCommandFireAndForget(mnemonic + typed.get(1).trim());
     }
 }

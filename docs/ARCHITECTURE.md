@@ -53,10 +53,10 @@ One JVM process. Layered packages (no Spring):
 | `app` | Lifecycle, mode coordinator, window orchestration |
 | `ui` | Main / Listen / ARQ windows, dialogs, status bar (EDT only) |
 | `modem` | What the program asks of any modem, and the list of modems. See [`Modem_Driver_API.md`](Modem_Driver_API.md) |
-| `modem.pk232` | The PK-232 driver. Connects, checks, sets up, closes, decodes what the TNC sends, and polls it. The commands are moving in next |
-| `hostmode` | The PK-232 driver's insides: frame codec, command send, event demux, init/compat, outbound drain |
+| `modem.pk232` | The PK-232 driver: every command, decoding and polling, its options and wording, and its tool windows (Status Monitor, UBIT 10, PD bug check, Display) |
+| `hostmode` | The PK-232 driver's insides: frame codec, command send, event demux, init/compat, `config.ini`. Moves into `modem.pk232` next |
 | `serial` | jSerialComm port open/read/write (used only by drivers) |
-| `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, `config.ini` |
+| `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, macros. Each modem's options come from its `ModemType` |
 | `radio` | Dial frequency parsing, display, and ham bands. No I/O and no link to the TNC |
 | `logging` | Logging program choice, one contact, and the DXKeeper message and sender. No link to the TNC |
 | `util` | Per-launch debug log under `{jarDir}/config/` (when enabled) |
@@ -93,7 +93,7 @@ Copying the jar (typical testbed: Downloads, or `Builds/`) creates `config/` **b
   docs/                                optional in a release zip; not written by the app
 ```
 
-**Not here:** Save-chat uses a user-chosen path. `<C>onnect` is session-only (no file). `version.properties` lives in the source/build tree, not in `config/`.
+**Not here:** Save-chat uses a user-chosen path. The Connect list is session-only (no file). `version.properties` lives in the source/build tree, not in `config/`.
 
 ---
 
@@ -130,8 +130,8 @@ stateDiagram-v2
 
 ### Main window (AIM-like)
 
-- Menu: File (Exit), Settings (COM / Program / TNC stub), Help (About).
-- Collapsible sections (persist expand state): **Buddies**, **Heard** (whole-word `de CALL`), **Mentioned** (bare CALL), **`<C>onnect`** (session-only connect frames).
+- Menu: File (Exit), Settings (Modem / Program), Help (About).
+- Collapsible sections (persist expand state): **Buddies**, **Heard** (whole-word `de CALL`), **Mentioned** (bare CALL), **Connect** (session-only connect frames, for a modem that reports them).
 - Callsign field + **Connect**; **Listen** toggle; **LP:** + checkbox; mode label; TNC-connected indicator + **mycall:** from Host `ML` query.
 - **Frequency row** (`FrequencyRow`): dial frequency, band, favorites. Never disabled with the TNC. Operator changes go through `AppController.setFrequency`, which is where CAT control will send from.
 
@@ -229,9 +229,8 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 
 | Settings submenu | Alpha |
 |---|---|
-| **COM Port** | Port selector; default **9600 8N1**; speed/bits/parity/stop/flow popup |
+| **Modem** | Which modem, and that modem's own options. For the PK-232: port (default **9600 8N1**), wrap, XMIT enable on launch, Display Startup |
 | **Program** | Line/Message commit, listen-on-start, debug log on/off, canned with-text strings, canned CQ + CQ repeat, FEC 200/Retries, OPPOLL |
-| **TNC** | Stub / later growth for large param editor; Alpha uses coded init + hand-edited `[INIT]` |
 
 **Files**
 
@@ -241,7 +240,7 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 | `buddies.json` | Buddy list (CRLF). Created with defaults if missing; never overwritten if present |
 | `frequencies.txt` | Favorite frequencies (CRLF), always in kHz. Created when one is added |
 | `heard.json` / `mentioned.json` | Listen inbound lists, cap 12 |
-| `config.ini` | Created on app start if missing. **Re-read every TNC Connect.** `[INIT]` runs after coded init. Unknown sections ignored. Settings UI later |
+| `config.ini` | The PK-232's only. Created on app start if missing. **Re-read every TNC Connect.** `[INIT]` runs after coded init. Unknown sections ignored. Settings UI later |
 | `debug-YYYYMMDD-HHMMSS.log` | Toggleable; new file each launch; no size limit/rotate; written only when enabled |
 
 **Debug log:** Program settings toggle; `DebugLog` opens `{jarDir}/config/debug-YYYYMMDD-HHMMSS.log` when enabled. Not a `logs/` directory.
@@ -256,7 +255,7 @@ Defer implementation details until docs/hardware trials exist:
 - Link block text for incoming ARQ detect
 - `Rcve` (`RC`) = disconnect-now?
 - Heard / Mentioned: Listen inbound only; persist `{jarDir}/config/heard.json` + `mentioned.json` (cap 12)
-- `<C>onnect` frames: Listen inbound `?>… <C>`; session-only; never Mentioned
+- Connect frames: Listen inbound `?>… <C>`; session-only; never Mentioned
 - Full Settings→TNC parameter push UI
 
 Skeleton may show placeholder status values. Local outbound stays grey (no confirm recolor).

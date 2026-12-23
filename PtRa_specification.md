@@ -73,7 +73,7 @@ Station A and Station B each run PactorRATT_Alpha on a supported PK-232. A confi
 | Host link-block formats for incoming ARQ string | To be captured from hardware |
 | `Rcve` (`RC`) as “disconnect immediately” | Must be confirmed manually on Pactor |
 | Mentioned-list regex beyond planned patterns | Need monitor samples |
-| Settings → TNC large parameter editor | Phase 2 growth |
+| Large TNC parameter editor in Settings → Modem | Phase 2 growth |
 
 ---
 
@@ -130,7 +130,7 @@ Portable root is the folder that **contains the running jar** (`PactorRattAlphaA
   docs/                                optional in a release zip; not written by the app
 ```
 
-Save-chat uses a user-chosen path. `<C>onnect` is session-only (no file). No mandatory install to Program Files / Applications.
+Save-chat uses a user-chosen path. The Connect list is session-only (no file). No mandatory install to Program Files / Applications.
 
 ### 4.2 License
 
@@ -231,9 +231,8 @@ Exactly one **active air mode** at a time:
 
 1. Menu bar  
    - **File → Exit**  
-   - **Settings → COM Port…**  
+   - **Settings → Modem…** (which modem, and its own options)  
    - **Settings → Program…**  
-   - **Settings → TNC…** (Alpha: stub or minimal; large param UI later)  
    - **Help → About** (include contact email)
 2. Mode / TNC status indicator (Idle / Listen / FEC / ARQ + connected flag)
 3. Three collapsible list sections (user expand/collapse; **persist** state across launches):
@@ -560,13 +559,14 @@ Unused bits are don’t-care. A match occurs if **either**:
 
 ## 12. Configuration specification
 
-### 12.1 Settings → COM Port
+### 12.1 Settings → Modem
 
-Popup to select and apply:
+The modem to use, and the options that modem has. Another modem can be picked only while disconnected. Changing how the modem is reached disconnects it. The other options take effect at the next connect. For the PK-232:
 
 - Port name
 - Baud / framing **defaults: 9600 baud, 8 data bits, no parity, 1 stop bit (9600 8N1)**
 - Flow control (hardware/software as applicable)
+- Wrap columns (sent as `AA`), XMIT enable on launch, Display Startup
 
 Persist last successful settings.
 
@@ -585,12 +585,11 @@ Note: Host Mode still sends `AWLEN 8` / `PARITY 0` on the TNC during Connect. Fi
 | Canned CQ text | String (Listen CQ button) |
 | CQ repeat | Integer 0–10 (copies of canned CQ; 0 = send nothing) |
 | UI list expand states | Persisted booleans |
-| Wrap columns (if mirrored) | Integer / follow TNC |
 
-### 12.3 Settings → TNC
+### 12.3 TNC parameters
 
-Alpha: placeholder for future large parameter list that would be sent on connect.  
-Alpha still performs **coded** compat + init on open, then hand-edited `{jarDir}/config/config.ini` `[INIT]` (re-read every TNC Connect). Unknown INI sections ignored. Settings UI for host-command groups is later.
+There is no editor for the TNC's many parameters yet.  
+Alpha performs **coded** compat + init on open, then hand-edited `{jarDir}/config/config.ini` `[INIT]` (re-read every TNC Connect). Unknown INI sections ignored. Settings UI for host-command groups is later.
 
 ### 12.4 Buddies file
 
@@ -620,7 +619,7 @@ User-saved; not derived from air.
 - A line may add to both lists. Lists are independent (a call may sit on both).
 - Persist `{jarDir}/config/mentioned.json`; cap 12; most recent at top.
 
-### 13.4 `<C>onnect` frames
+### 13.4 Connect frames
 
 - Listen inbound only (same newline / `$08` scan). Air: FEC/PTL beacons, not ARQ.
 - Line shape: `?>` + token + ` <C>`. `<C>` means connect/calling frame, **not** a complete copy.

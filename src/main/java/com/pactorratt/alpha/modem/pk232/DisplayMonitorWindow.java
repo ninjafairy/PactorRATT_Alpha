@@ -1,6 +1,10 @@
-package com.pactorratt.alpha.ui;
+package com.pactorratt.alpha.modem.pk232;
 
-import com.pactorratt.alpha.app.AppController;
+import com.pactorratt.alpha.hostmode.HostFrameCodec;
+import com.pactorratt.alpha.hostmode.HostSession;
+import com.pactorratt.alpha.hostmode.LinkMessageParser;
+import com.pactorratt.alpha.modem.ToolHost;
+import com.pactorratt.alpha.ui.UiColors;
 import com.pactorratt.alpha.hostmode.DigitalLedState;
 import com.pactorratt.alpha.hostmode.DigitalLedState.Lamp;
 
@@ -12,6 +16,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSlider;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
@@ -38,11 +43,12 @@ import java.util.Map;
  * display area; overlay circles sit on the physical LED lenses. Analog DCD and
  * the tuning bargraph are not controlled.
  */
-public final class DisplayMonitorWindow extends JFrame {
+final class DisplayMonitorWindow extends JFrame implements ToolHost.Watcher {
 
-    private static final String FACEPLATE_RESOURCE = "/pk232-faceplate.jpg";
+    private static final String FACEPLATE_RESOURCE = "faceplate.jpg";
 
-    private final AppController app;
+    private final ToolHost host;
+    private final HostFrameCodec.FrameParser received = new HostFrameCodec.FrameParser();
     private final JButton readButton = new JButton("Read");
     private final JSlider autoSlider = new JSlider(0, 4, 0);
     private final JLabel autoLabel = new JLabel("Auto: 0 Hz");
@@ -59,9 +65,10 @@ public final class DisplayMonitorWindow extends JFrame {
     private int demoIndex;
     private boolean demoTurningOff;
 
-    public DisplayMonitorWindow(AppController app) {
+    DisplayMonitorWindow(ToolHost host) {
         super("TNC Display");
-        this.app = app;
+        this.host = host;
+        Runnable stopWatching = host.watch(this);
         autoTimer = new Timer(1000, e -> requestPeek(false));
         autoTimer.setRepeats(true);
         demoTimer = new Timer(DEMO_MS, e -> demoTick());
@@ -73,13 +80,13 @@ public final class DisplayMonitorWindow extends JFrame {
             public void windowClosed(WindowEvent e) {
                 stopLampDemo();
                 autoTimer.stop();
-                app.onDisplayMonitorClosed(DisplayMonitorWindow.this);
+                stopWatching.run();
             }
         });
         pack();
         setMinimumSize(new Dimension(720, 260));
         setLocationByPlatform(true);
-        if (!app.isTncConnected()) {
+        if (!host.connected()) {
             startLampDemo();
         }
     }
@@ -157,15 +164,22 @@ public final class DisplayMonitorWindow extends JFrame {
         }
     }
 
-    /**
-     * Silent peek for UBIT 10 {@code $50 n}. EDT. No-op if this window is gone.
-     * Overlapping peeks queue one follow-up.
-     */
-    public void refreshFromHost() {
-        if (!isDisplayable()) {
+    /** Reads the lamps again whenever the TNC reports a change. Not during a connect, which has its own commands. */
+    @Override
+    public void traffic(boolean transmit, byte[] bytes) {
+        if (transmit) {
             return;
         }
-        requestPeek(false);
+        for (byte b : bytes) {
+            HostFrameCodec.Frame frame = received.feed(b);
+            if (frame != null && LinkMessageParser.ubit10StatusByte(frame) >= 0 && host.connected()) {
+                SwingUtilities.invokeLater(() -> {
+                    if (isDisplayable()) {
+                        requestPeek(false);
+                    }
+                });
+            }
+        }
     }
 
     private void requestPeek(boolean manual) {
@@ -177,22 +191,45 @@ public final class DisplayMonitorWindow extends JFrame {
         peekInFlight = true;
         peekFollowup = false;
         readButton.setEnabled(false);
-        app.peekDigitalLeds(result -> {
-            peekInFlight = false;
-            readButton.setEnabled(true);
-            if (result.error != null) {
-                if (manual) {
-                    JOptionPane.showMessageDialog(this, result.error, "TNC Display",
-                            JOptionPane.ERROR_MESSAGE);
-                }
-            } else if (result.state != null) {
-                faceplate.applyState(result.state);
+        HostSession session = Pk232ModemDriver.sessionOf(host);
+        if (session == null) {
+            SwingUtilities.invokeLater(() -> peeked(null, Pk232ModemDriver.NO_SESSION, manual));
+            return;
+        }
+        Thread worker = new Thread(() -> {
+            DigitalLedState state = null;
+            String error = null;
+            try {
+                int[] ports = session.readLedDrivePorts(Pk232ModemDriver.COMMAND_TIMEOUT_MS);
+                state = DigitalLedState.fromPorts(ports[0], ports[1]);
+                host.debugLog().info(String.format("LED peek B=$%02X C=$%02X", ports[0], ports[1]));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                error = "LED peek interrupted.";
+            } catch (IOException e) {
+                error = Pk232ModemDriver.reason(e);
+                host.debugLog().info("LED peek failed: " + error);
             }
-            if (peekFollowup) {
-                peekFollowup = false;
-                requestPeek(false);
-            }
-        });
+            DigitalLedState read = state;
+            String failure = error;
+            SwingUtilities.invokeLater(() -> peeked(read, failure, manual));
+        }, "led-peek");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void peeked(DigitalLedState state, String error, boolean manual) {
+        peekInFlight = false;
+        readButton.setEnabled(true);
+        if (state != null) {
+            faceplate.applyState(state);
+        } else if (manual) {
+            JOptionPane.showMessageDialog(this, error, "TNC Display", JOptionPane.ERROR_MESSAGE);
+        }
+        if (peekFollowup) {
+            peekFollowup = false;
+            requestPeek(false);
+        }
     }
 
     static final class FaceplatePanel extends JPanel {

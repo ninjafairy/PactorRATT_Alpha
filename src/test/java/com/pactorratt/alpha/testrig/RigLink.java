@@ -1,7 +1,7 @@
 package com.pactorratt.alpha.testrig;
 
-import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.serial.ByteLink;
+import com.pactorratt.alpha.serial.PortSettings;
 
 import java.io.IOException;
 import java.util.function.Function;
@@ -20,16 +20,16 @@ final class RigLink extends TestLink {
     }
 
     @Override
-    public void open(AppConfig config) throws IOException {
-        ByteLink opened = links.apply(config.getComPort());
+    public void open(PortSettings settings) throws IOException {
+        ByteLink opened = links.apply(settings.port());
         try {
-            opened.open(config);
+            opened.open(settings);
         } catch (IOException e) {
             capture.shown("port not opened: " + e.getMessage());
             throw e;
         }
         link = opened;
-        capture.shown("port opened: " + config.serialSummary());
+        capture.shown("port opened: " + settings.summary());
     }
 
     @Override

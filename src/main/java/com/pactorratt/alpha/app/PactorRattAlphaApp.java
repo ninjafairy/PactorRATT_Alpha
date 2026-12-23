@@ -116,12 +116,13 @@ public final class PactorRattAlphaApp {
         Path configDir = ConfigStore.configDir(portableRoot);
         DebugLog.sweepOldLogs(configDir);
 
-        ConfigStore configStore = new ConfigStore(portableRoot);
+        ConfigStore configStore = new ConfigStore(portableRoot, modems);
         ConfigStore.LoadResult loaded = configStore.read();
         AppConfig config = loaded.config();
 
         status.setWaitingForUserInput(true);
-        if (!StartupWarningDialog.confirmContinue(config.getCallsign())) {
+        if (!StartupWarningDialog.confirmContinue(config.getCallsign(),
+                modems.type(config.getModem()).startupWarning())) {
             return Started.CANCELLED;
         }
         status.setWaitingForUserInput(false);
@@ -136,7 +137,7 @@ public final class PactorRattAlphaApp {
             status.setWaitingForUserInput(false);
         } else if (loaded.state() == ConfigStore.LoadState.LOADED && !loaded.toPrompt().isEmpty()) {
             status.setWaitingForUserInput(true);
-            if (!MissingSettingsDialog.ask(config, loaded.toPrompt(), configStore)) {
+            if (!MissingSettingsDialog.ask(config, loaded, configStore, modems)) {
                 return Started.CANCELLED;
             }
             saved = true;

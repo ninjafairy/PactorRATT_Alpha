@@ -1,67 +1,57 @@
 package com.pactorratt.alpha.modem;
 
-import com.pactorratt.alpha.modem.pk232.Pk232ModemDriver;
+import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.serial.ByteLink;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * The modems this build can use. To add one, write its driver in a package of its own and add a line
- * to {@link #BUILT_IN}. Nothing else in the program names a modem.
+ * The modems this build can use. To add one, write its driver in a package of its own and add its
+ * {@link ModemType} to {@link #builtIn}. Nothing else in the program names a modem.
  */
 public final class ModemDrivers {
-
-    /**
-     * @param id     its value for the {@code modem} setting. Never change one: it is in users' files.
-     * @param name   what the user sees
-     * @param driver makes a driver for one connection
-     */
-    public record Modem(String id, String name, Function<DriverContext, ModemDriver> driver) {
-    }
-
-    private static final List<Modem> BUILT_IN = List.of(
-            new Modem("pk232", "PK-232", Pk232ModemDriver::new));
 
     /** Taken when {@code settings.json} has no {@code modem}, as every file before 0.0.121 doesn't. */
     public static final String DEFAULT_ID = "pk232";
 
-    private final List<Modem> modems;
+    private final List<ModemType> types;
     private final Supplier<ByteLink> comPorts;
 
     /** @param comPorts makes an unopened COM port */
     public static ModemDrivers builtIn(Supplier<ByteLink> comPorts) {
-        return new ModemDrivers(BUILT_IN, comPorts);
+        return new ModemDrivers(List.of(new Pk232Modem()), comPorts);
     }
 
-    public ModemDrivers(List<Modem> modems, Supplier<ByteLink> comPorts) {
-        this.modems = List.copyOf(modems);
+    public ModemDrivers(List<ModemType> types, Supplier<ByteLink> comPorts) {
+        this.types = List.copyOf(types);
         this.comPorts = comPorts;
     }
 
-    /** Every built-in modem's name by its ID, in the order to list them. */
-    public static Map<String, String> names() {
-        Map<String, String> names = new LinkedHashMap<>();
-        for (Modem modem : BUILT_IN) {
-            names.put(modem.id(), modem.name());
-        }
-        return names;
+    /** In the order to list them. */
+    public List<ModemType> types() {
+        return types;
+    }
+
+    public boolean has(String id) {
+        return types.stream().anyMatch(type -> type.id().equals(id));
+    }
+
+    /** The modem with this ID, or the first when there is none. */
+    public ModemType type(String id) {
+        return types.stream().filter(type -> type.id().equals(id)).findFirst().orElse(types.getFirst());
+    }
+
+    /**
+     * The object in {@code settings.json} that holds a modem's options, or empty for the file's own top
+     * level. The PK-232's were there before there was a choice, and builds up to 0.0.120 still read them
+     * there. No other modem's are, so those builds never open another modem's port.
+     */
+    public static String settingsSection(String id) {
+        return DEFAULT_ID.equals(id) ? "" : id;
     }
 
     public Supplier<ByteLink> comPorts() {
         return comPorts;
-    }
-
-    /** A driver for one connection to the modem with this ID. */
-    public ModemDriver create(String id, DriverContext context) {
-        for (Modem modem : modems) {
-            if (modem.id().equals(id)) {
-                return modem.driver().apply(context);
-            }
-        }
-        throw new IllegalArgumentException("No driver for modem \"" + id + "\"");
     }
 }
