@@ -7,6 +7,7 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.logging.LoggingProgram;
+import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.LinkState;
 
 import javax.swing.BorderFactory;
@@ -87,7 +88,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -190,9 +193,7 @@ public final class ConnectionWindow extends JFrame {
     private Instant linkStartedAt;
     private Instant linkEndedAt;
     /** Listen only. Chosen on the window; not saved. */
-    private JRadioButton fecFast;
-    private JRadioButton fecNormal;
-    private JRadioButton fecBaud200;
+    private final Map<JRadioButton, FecMode> fecButtons = new LinkedHashMap<>();
     private JPanel macroPanel;
     private JSplitPane contentSplit;
     private JPanel bottomPane;
@@ -200,8 +201,8 @@ public final class ConnectionWindow extends JFrame {
     private boolean buttonAreasFitted;
 
     private volatile boolean sessionActive = true;
-    /** Phase 1 offline default: hold commits in App TX buffer (IRS). */
-    private boolean localIsIrs = true;
+    /** ARQ only: null until the modem says. Until then text is held as if IRS. */
+    private LinkState.Role role;
     /** The link's speed, or null until the modem says. */
     private LinkState.Speed speed;
     /**
@@ -295,7 +296,7 @@ public final class ConnectionWindow extends JFrame {
         applyConnectionMinimumWidth();
         applyControlLocks();
         if (kind == Kind.ARQ) {
-            beginTmailMailboxCheck();
+            beginMailboxCheck();
         }
     }
 
@@ -312,8 +313,8 @@ public final class ConnectionWindow extends JFrame {
                 if (handoverLocked && handoverSeenIssSinceLock) {
                     handoverSawIrs = true;
                 }
-                localIsIrs = true;
-            } else if (localIsIrs) {
+                role = LinkState.Role.IRS;
+            } else if (!isIss()) {
                 if (handoverLocked) {
                     handoverSeenIssSinceLock = true;
                     if (handoverSawIrs) {
@@ -333,8 +334,14 @@ public final class ConnectionWindow extends JFrame {
         return kind;
     }
 
-    public boolean isLocalIrs() {
-        return localIsIrs;
+    /** False too while the role isn't known. */
+    public boolean isIss() {
+        return role == LinkState.Role.ISS;
+    }
+
+    /** Null until the modem says. */
+    public LinkState.Role role() {
+        return role;
     }
 
     public boolean isHandoverLocked() {
@@ -362,7 +369,7 @@ public final class ConnectionWindow extends JFrame {
      * {@link #flushIss()} once, so that path does not send twice.
      */
     public void unlockHandoverControls() {
-        boolean flushQueued = handoverLocked && sessionActive && !localIsIrs;
+        boolean flushQueued = handoverLocked && sessionActive && isIss();
         handoverLocked = false;
         handoverSawIrs = false;
         handoverSeenIssSinceLock = false;
@@ -380,7 +387,7 @@ public final class ConnectionWindow extends JFrame {
      * XMIT Inhibit is on. Save transcript is not in {@link #controlButtons}.
      */
     private void applyControlLocks() {
-        boolean holdControls = kind == Kind.ARQ && sessionActive && (localIsIrs || handoverLocked);
+        boolean holdControls = kind == Kind.ARQ && sessionActive && (!isIss() || handoverLocked);
         boolean fecAbort = kind == Kind.LISTEN && app.isFecSendInProgress() && !app.hasActiveArq();
         boolean xmitInhibited = app.isXmitInhibited();
         for (JButton b : controlButtons) {
@@ -410,7 +417,7 @@ public final class ConnectionWindow extends JFrame {
 
     /** IRS, or a handover that has not yet been consumed. Chat stays in App TX. */
     private boolean holdsOutboundChat() {
-        return kind != Kind.ARQ || localIsIrs || handoverLocked;
+        return kind != Kind.ARQ || !isIss() || handoverLocked;
     }
 
     public boolean isSessionActive() {
@@ -638,7 +645,7 @@ public final class ConnectionWindow extends JFrame {
             mailboxButton.setAlignmentX(Component.CENTER_ALIGNMENT);
             mailboxButton.setFont(sendButton.getFont().deriveFont(Font.BOLD));
             mailboxButton.setVisible(false);
-            mailboxButton.addActionListener(e -> disableTmailMailbox());
+            mailboxButton.addActionListener(e -> turnMailboxOff());
             sendCol.add(Box.createVerticalStrut(4));
             sendCol.add(mailboxButton);
         }
@@ -831,7 +838,7 @@ public final class ConnectionWindow extends JFrame {
                     showEditor(e);
                 }
             });
-            split.left().add(fecModeBox());
+            split.left().add(fecModeBox(app.fecModes()));
             awayCheck = new JCheckBox("Away");
             awayCheck.setOpaque(false);
             awayCheck.setToolTipText(
@@ -1150,39 +1157,32 @@ public final class ConnectionWindow extends JFrame {
         }
     }
 
-    /** Fast {@code PD1,1}, Normal {@code PD} (default), 200 baud {@code PD2,2}. */
-    private JPanel fecModeBox() {
+    /** The modem's own list of ways to send FEC. */
+    private JPanel fecModeBox(List<FecMode> modes) {
         JPanel box = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         box.setOpaque(false);
         box.setBorder(BorderFactory.createTitledBorder("FEC mode"));
-        fecFast = new JRadioButton("Fast");
-        fecNormal = new JRadioButton("Normal", true);
-        fecBaud200 = new JRadioButton("200 baud");
-        fecFast.setToolTipText("Host PD1,1");
-        fecNormal.setToolTipText("Host PD");
-        fecBaud200.setToolTipText("Host PD2,2");
-        fecFast.setOpaque(false);
-        fecNormal.setOpaque(false);
-        fecBaud200.setOpaque(false);
         ButtonGroup group = new ButtonGroup();
-        group.add(fecFast);
-        group.add(fecNormal);
-        group.add(fecBaud200);
-        box.add(fecFast);
-        box.add(fecNormal);
-        box.add(fecBaud200);
+        for (FecMode mode : modes) {
+            JRadioButton button = new JRadioButton(mode.name(), mode.standard());
+            button.setToolTipText(mode.tip());
+            button.setOpaque(false);
+            group.add(button);
+            box.add(button);
+            fecButtons.put(button, mode);
+        }
+        // Nothing to choose from.
+        box.setVisible(modes.size() > 1);
         return box;
     }
 
-    /** Command for the radio selected now. Normal ({@code PD}) when the box was not built. */
-    private String selectedFecCommand() {
-        if (fecFast != null && fecFast.isSelected()) {
-            return "PD1,1";
+    private FecMode selectedFecMode() {
+        for (Map.Entry<JRadioButton, FecMode> button : fecButtons.entrySet()) {
+            if (button.getKey().isSelected()) {
+                return button.getValue();
+            }
         }
-        if (fecBaud200 != null && fecBaud200.isSelected()) {
-            return "PD2,2";
-        }
-        return "PD";
+        return fecButtons.values().iterator().next();
     }
 
     /** Titled column. A top glue is already in place; {@link #closeSideBox} adds the bottom glue. */
@@ -1520,7 +1520,7 @@ public final class ConnectionWindow extends JFrame {
         if (pending == null) {
             pending = "";
         }
-        localIsIrs = false;
+        role = LinkState.Role.ISS;
         ensureTranscriptNewline();
         if (pending.isBlank()) {
             refreshStatus();
@@ -1618,7 +1618,7 @@ public final class ConnectionWindow extends JFrame {
         ensureTranscriptNewline();
         appendTranscript(forTranscript, outgoingColor());
         refreshStatus();
-        app.listenFecEndTx(this, pending, actionName, selectedFecCommand());
+        app.sendFec(this, pending, actionName, selectedFecMode());
     }
 
     private void editAppTxBuffer() {
@@ -2311,7 +2311,7 @@ public final class ConnectionWindow extends JFrame {
         if (appTxBorder == null) {
             return;
         }
-        String title = kind == Kind.ARQ && handoverLocked && !localIsIrs
+        String title = kind == Kind.ARQ && handoverLocked && isIss()
                 ? APP_TX_QUEUED_TITLE
                 : APP_TX_TITLE;
         if (title.equals(appTxBorder.getTitle())) {
@@ -2326,11 +2326,11 @@ public final class ConnectionWindow extends JFrame {
     private void refreshStatus() {
         applyControlLocks();
         refreshAppTxTitle();
-        String role = localIsIrs ? "IRS" : "ISS";
+        String shownRole = kind == Kind.LISTEN ? "IRS" : role == null ? "checking" : role.name();
         String shownSpeed = speed == null ? "--" : speed.label();
         String tnc = app.isTncConnected() ? "connected" : "offline";
         if (!statusPreview) {
-            statusPrefix.setText(String.format(" %s | ", role));
+            statusPrefix.setText(String.format(" %s | ", shownRole));
         }
         if (kind == Kind.ARQ && directionArrow != null) {
             statusBeforeCall.setText(String.format(" | speed %s | ", shownSpeed));
@@ -2339,8 +2339,8 @@ public final class ConnectionWindow extends JFrame {
             statusSuffix.setText(String.format(" | TNC %s", tnc));
             if (!statusPreview) {
                 directionArrow.setStepMillis(DirectionArrow.stepMillis(speed));
-                directionArrow.setTowardLocal(localIsIrs);
-                directionArrow.setRunning(sessionActive && !linkStatusFrozen);
+                directionArrow.setTowardLocal(!isIss());
+                directionArrow.setRunning(sessionActive && !linkStatusFrozen && role != null);
             }
         } else {
             statusSuffix.setText(String.format(
@@ -2438,11 +2438,11 @@ public final class ConnectionWindow extends JFrame {
      * Host {@code TL} query after every ARQ window create. TMail ON → flashing disable
      * button; query fail → purple unknown; OFF → no button.
      */
-    private void beginTmailMailboxCheck() {
+    private void beginMailboxCheck() {
         if (mailboxButton == null) {
             return;
         }
-        app.queryTmail(enabled -> {
+        app.queryMailbox(enabled -> {
             if (mailboxUiClosed || mailboxButton == null) {
                 return;
             }
@@ -2502,12 +2502,12 @@ public final class ConnectionWindow extends JFrame {
         mailboxHideTimer.start();
     }
 
-    private void disableTmailMailbox() {
+    private void turnMailboxOff() {
         if (mailboxButton == null || !mailboxButton.isEnabled()) {
             return;
         }
         showMailboxDisabledSolid();
-        app.disableTmail(error -> {
+        app.turnMailboxOff(error -> {
             if (mailboxUiClosed || mailboxButton == null) {
                 return;
             }

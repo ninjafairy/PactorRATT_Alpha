@@ -76,15 +76,15 @@ Print a capture as readable steps:
 
 Two correct runs never match byte for byte, so the comparison uses the commands and text each action sent, in order. Three things are left out: `OP` polls, which depend on timing; repeated `TC`, `RC` rounds in one abort; and the random text of the PD bug check. Callsigns don't have to match.
 
-A renamed button counts as a difference, because the button press is part of the script. Record the scenario again when that is on purpose.
+A renamed button counts as a difference, because the button press is part of the script. Record the scenario again when a change is on purpose, in both baselines: `-Only <scenario> -SaveBaseline <folder>`.
 
 ## In the unit tests
 
 `BaselineTest` uses the recordings in every build, with no hardware. It replays the connect sequence and checks that the program still sends exactly the same bytes, and it checks that every frame the two TNCs sent is understood. As each flow moves into the driver, its recording gets replayed the same way.
 
-## A failure that isn't your change
+## Measuring instead of comparing
 
-An FEC scenario can fail now and then because the TNC loses a character or two at the start of the text. It happened once in 12 checked FEC sends. See "Text right after `PD` can lose characters" in [`BugsQuirks.md`](BugsQuirks.md). Run the scenario again before looking for a cause in the code.
+`-Only fec-repeat` sends 60 short FEC messages from each end (about 13 minutes) and lists the ones that arrived damaged. It was written for the fault in "Text right after `PD` can lose characters" in [`BugsQuirks.md`](BugsQuirks.md). It isn't part of a normal run and has no baseline. The simulated TNC has the fault too, and always loses what comes too early: characters of the text, or a whole command.
 
 ## Limits
 

@@ -30,6 +30,9 @@ public interface ModemListener {
     /** An outgoing call got no answer. The modem has stopped calling. */
     void callFailed(String detail);
 
+    /** An FEC send is over, whether it finished or was aborted. */
+    void fecEnded();
+
     /** The modem said something new about what it is doing. */
     void stateChanged(LinkState news);
 

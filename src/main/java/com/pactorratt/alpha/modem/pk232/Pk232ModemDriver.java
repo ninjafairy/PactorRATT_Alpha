@@ -6,15 +6,29 @@ import com.pactorratt.alpha.hostmode.HostSession;
 import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.hostmode.TncInitializer;
 import com.pactorratt.alpha.modem.DriverContext;
+import com.pactorratt.alpha.modem.Feature;
+import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.LinkState;
+import com.pactorratt.alpha.modem.LinkState.Mode;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.util.DebugLog;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 /** The AEA PK-232 family in Host Mode, over a COM port. */
@@ -24,14 +38,60 @@ public final class Pk232ModemDriver implements ModemDriver {
     private static final int FIRMWARE_NOTICE_SECONDS = 4;
     private static final int IN_TESTING_NOTICE_SECONDS = 5;
 
+    /** RECeive character: ends a link or an FEC send once the TNC's buffer is empty. */
+    private static final byte CTRL_D = 0x04;
+    /** PTOver character: hands the link over once the TNC's buffer is empty. */
+    private static final byte CTRL_Z = 0x1A;
+    /**
+     * Characters the TNC acts on in Pactor text: HEReis, CTRL-C, RECeive, WRU, Morse ID, TIme, CANline and
+     * PTOver.
+     */
+    private static final String ACTS_ON = "\u0002\u0003\u0004\u0005\u0006\u0014\u0018\u001A";
+
+    private static final Map<FecMode, String> FEC_COMMANDS = new LinkedHashMap<>();
+
+    static {
+        FEC_COMMANDS.put(new FecMode("Fast", "Host PD1,1", false), "PD1,1");
+        FEC_COMMANDS.put(new FecMode("Normal", "Host PD", true), "PD");
+        FEC_COMMANDS.put(new FecMode("200 baud", "Host PD2,2", false), "PD2,2");
+    }
+
+    /**
+     * How long to wait for the TNC to report idle once it has accepted an FEC command. It mostly takes 16 to
+     * 100 ms, but took 1.06 s once in 280 times. Whatever is sent before that can lose characters, a poll as
+     * much as the text ({@code docs/BugsQuirks.md}).
+     */
+    private static final long FEC_READY_MS = 3000;
+    /** How often that wait looks for an abort. */
+    private static final long FEC_READY_CHECK_MS = 100;
+    private static final long FEC_POLL_MS = 500;
+    /** Wait this long for {@code OP} to show FEC, and then for it to end. */
+    private static final long FEC_START_MS = 10_000;
+    private static final long FEC_END_MS = 300_000;
+
+    private static final int ABORT_TRIES = 10;
+    private static final long ABORT_PAUSE_MS = 500;
+
     private final DebugLog debugLog;
     private final TncInitializer initializer;
-
     private final Consumer<String> monitorNote;
+    private final ExecutorService listenWorker = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "pk232-listen");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** Held for the length of an action, so the steps of two never mix. */
+    private final ReentrantLock action = new ReentrantLock(true);
+    /** An abort is waiting or running. An action that is partway stops at its next step. */
+    private volatile boolean aborting;
 
     private volatile HostSession session;
+    private volatile ModemListener listener;
     /** Set once connected. */
     private volatile Pk232Link link;
+    private volatile boolean listenWanted;
+    private volatile boolean fecActive;
     /** Set for the length of {@link #open}. */
     private volatile AppConfig settings;
     private volatile ModemPrompts prompts;
@@ -56,6 +116,24 @@ public final class Pk232ModemDriver implements ModemDriver {
                 context.configDir());
     }
 
+    // ---- before connecting
+
+    @Override
+    public Set<Feature> features() {
+        return EnumSet.of(Feature.XMIT_INHIBIT, Feature.MAILBOX);
+    }
+
+    @Override
+    public List<FecMode> fecModes() {
+        return List.copyOf(FEC_COMMANDS.keySet());
+    }
+
+    /** ARQTMO's default. */
+    @Override
+    public int noAnswerSeconds() {
+        return 60;
+    }
+
     @Override
     public String notReady(AppConfig settings) {
         return settings.getComPort() == null || settings.getComPort().isBlank()
@@ -63,11 +141,14 @@ public final class Pk232ModemDriver implements ModemDriver {
                 : null;
     }
 
+    // ---- the connection
+
     @Override
     public OpenResult open(AppConfig settings, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
         this.settings = settings;
         this.prompts = prompts;
+        this.listener = listener;
         try {
             TncInitializer.InitResult result = initializer.connect(settings);
             session = result.session;
@@ -78,7 +159,7 @@ public final class Pk232ModemDriver implements ModemDriver {
                 result = initializer.continueAfterWarn(session, settings, result.compat);
             }
             return switch (result.outcome) {
-                case SUCCESS -> connected(result.firmwareLabel, listener);
+                case SUCCESS -> connected(result.firmwareLabel);
                 case HARD_REFUSE -> OpenResult.refused(result.message);
                 default -> OpenResult.failed(result.message);
             };
@@ -88,9 +169,9 @@ public final class Pk232ModemDriver implements ModemDriver {
         }
     }
 
-    private OpenResult connected(String firmware, ModemListener listener) throws InterruptedException {
+    private OpenResult connected(String firmware) throws InterruptedException {
         HostSession connected = session;
-        link = new Pk232Link(listener, this::linkState, debugLog, monitorNote);
+        link = new Pk232Link(listener, this::linkState, this::restoreListenSoon, debugLog, monitorNote);
         connected.addListener(link::hostEvent);
         String callsign = readCallsign(connected);
         return connected.isOpen()
@@ -125,16 +206,6 @@ public final class Pk232ModemDriver implements ModemDriver {
         }
     }
 
-    /** {@code OP} query. Its reply is the state itself, not an OK. */
-    @Override
-    public LinkState linkState() throws IOException, InterruptedException {
-        HostSession open = session;
-        if (open == null) {
-            throw new IOException("TNC not connected.");
-        }
-        return Pk232Link.state(OpmodeParser.decode(open.sendCommand("OP", COMMAND_TIMEOUT_MS).frame));
-    }
-
     @Override
     public boolean isOpen() {
         HostSession open = session;
@@ -148,14 +219,472 @@ public final class Pk232ModemDriver implements ModemDriver {
         if (stopping != null) {
             stopping.stop();
         }
+        listenWorker.shutdown();
         HostSession closing = session;
         session = null;
         initializer.abort(closing, programExit);
     }
 
+    /** {@code OP} query. Its reply is the state itself, not an OK. */
+    @Override
+    public LinkState linkState() throws IOException, InterruptedException {
+        return Pk232Link.state(OpmodeParser.decode(open().sendCommand("OP", COMMAND_TIMEOUT_MS).frame));
+    }
+
+    // ---- listening
+
+    @Override
+    public void setListen(boolean on) throws IOException, InterruptedException {
+        listenWanted = on;
+        begin();
+        try {
+            if (busy()) {
+                return;
+            }
+            LinkState found = applyListen();
+            if (on && found.mode() != Mode.STANDBY && found.mode() != Mode.LISTEN) {
+                throw new IOException("The TNC is not in Pactor standby.\nCurrent mode: "
+                        + (found.modeName() == null ? "unknown" : found.modeName()));
+            }
+        } catch (IOException | InterruptedException e) {
+            // Or it would come on by itself after the next call.
+            listenWanted = false;
+            throw e;
+        } finally {
+            action.unlock();
+        }
+    }
+
     /**
-     * The open Host Mode session, or null. Lent to {@code AppController} for what hasn't moved into
-     * this driver yet, and to be removed once everything has.
+     * Puts the TNC in or out of Listen ({@code PN}, {@code Pt}) if it is in the other one. A call from this
+     * end and an FEC send both leave it in standby. In any other mode it is left alone. Caller holds the
+     * action lock.
+     *
+     * @return what it was doing before
+     */
+    private LinkState applyListen() throws IOException, InterruptedException {
+        LinkState found = linkState();
+        String change = found.mode() == Mode.STANDBY && listenWanted ? "PN"
+                : found.mode() == Mode.LISTEN && !listenWanted ? "Pt" : null;
+        if (change != null) {
+            command(change);
+            // For the listener.
+            linkState();
+        }
+        debugLog.info("Listen " + (listenWanted ? "on" : "off") + ", TNC was in " + found.modeName()
+                + (change == null ? "" : "; sent " + change));
+        return found;
+    }
+
+    /** After a call, a link or an FEC send. Not on the caller's thread, which may be the reader's. */
+    private void restoreListenSoon() {
+        try {
+            listenWorker.execute(this::restoreListen);
+        } catch (RejectedExecutionException closed) {
+            // Nothing to restore.
+        }
+    }
+
+    private void restoreListen() {
+        try {
+            begin();
+            try {
+                if (!busy()) {
+                    applyListen();
+                }
+            } finally {
+                action.unlock();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException e) {
+            debugLog.info("Listen not restored: " + e.getMessage());
+        }
+    }
+
+    private boolean busy() {
+        Pk232Link current = link;
+        return fecActive || current != null && current.busy();
+    }
+
+    // ---- a call
+
+    @Override
+    public void call(String callsign, boolean longPath) throws IOException, InterruptedException {
+        begin();
+        try {
+            // Before the command, so an answer can't come first.
+            Pk232Link current = linkOrFail();
+            current.calling();
+            try {
+                command("PG" + (longPath ? "!" : "") + callsign);
+            } catch (IOException | InterruptedException e) {
+                current.abandoned();
+                throw e;
+            }
+        } finally {
+            action.unlock();
+        }
+    }
+
+    @Override
+    public String cancelCall() throws IOException, InterruptedException {
+        begin();
+        try {
+            command("TC");
+            command("RC");
+            linkOrFail().abandoned();
+        } finally {
+            action.unlock();
+        }
+        restoreListenSoon();
+        return "TC then RC";
+    }
+
+    // ---- a link
+
+    @Override
+    public String sendText(String text) throws IOException, InterruptedException {
+        byte[] data = data(text);
+        begin();
+        try {
+            send(data);
+        } finally {
+            action.unlock();
+        }
+        return data.length + " char(s)";
+    }
+
+    @Override
+    public String sendThenDisconnect(String text) throws IOException, InterruptedException {
+        sendWith(text, CTRL_D);
+        return "CTRL-D ($04)";
+    }
+
+    @Override
+    public String sendThenChangeover(String text) throws IOException, InterruptedException {
+        sendWith(text, CTRL_Z);
+        return "CTRL-Z ($1A)";
+    }
+
+    /** One block, so nothing can come between the text and the control character. */
+    private void sendWith(String text, byte control) throws IOException, InterruptedException {
+        begin();
+        try {
+            send(data(text, control));
+        } finally {
+            action.unlock();
+        }
+    }
+
+    /**
+     * Only the sending end can disconnect, so as IRS, or while the role isn't known, this takes the link
+     * first. If that is refused, nothing else is sent.
+     */
+    @Override
+    public String disconnectNow(String farewell) throws IOException, InterruptedException {
+        begin();
+        try {
+            boolean take = !linkOrFail().sending();
+            if (take) {
+                command("AG");
+            }
+            command("TC");
+            send(data(farewell, CTRL_D));
+            return (take ? "AG, TC, then " : farewell.isEmpty() ? "TC then " : "TC, then ")
+                    + (farewell.isEmpty() ? "" : farewell + " + ") + "CTRL-D ($04)";
+        } finally {
+            action.unlock();
+        }
+    }
+
+    @Override
+    public String changeoverNow() throws IOException, InterruptedException {
+        begin();
+        try {
+            command("TC");
+            send(new byte[] {CTRL_Z});
+        } finally {
+            action.unlock();
+        }
+        return "TC then CTRL-Z ($1A)";
+    }
+
+    @Override
+    public String seize() throws IOException, InterruptedException {
+        begin();
+        try {
+            command("AG");
+        } finally {
+            action.unlock();
+        }
+        return "AG";
+    }
+
+    // ---- FEC
+
+    @Override
+    public String sendFec(String text, FecMode mode) throws IOException, InterruptedException {
+        String command = FEC_COMMANDS.get(mode);
+        if (command == null) {
+            throw new IOException("The TNC has no FEC mode \"" + mode.name() + "\".");
+        }
+        byte[] data = data(text, CTRL_D);
+        begin();
+        try {
+            Pk232Link current = linkOrFail();
+            fecActive = true;
+            open().undisturbed(() -> {
+                int idles = current.idles();
+                command(command);
+                long started = System.nanoTime();
+                while (!current.awaitIdle(idles, FEC_READY_CHECK_MS)) {
+                    stopIfAborting();
+                    open();
+                    if (System.nanoTime() - started > FEC_READY_MS * 1_000_000) {
+                        debugLog.info("The TNC didn't report idle after " + command + "; sending anyway");
+                        break;
+                    }
+                }
+                send(data);
+            });
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            fecActive = false;
+            restoreListenSoon();
+            throw e;
+        } finally {
+            action.unlock();
+        }
+        Thread watch = new Thread(this::watchFec, "pk232-fec");
+        watch.setDaemon(true);
+        watch.start();
+        return command + " + " + (data.length - 1) + " char(s) + CTRL-D";
+    }
+
+    /** Polls {@code OP} until the TNC has left FEC. It stays in FEC, idle, for a moment after the text. */
+    private void watchFec() {
+        long started = System.nanoTime();
+        boolean seen = false;
+        try {
+            while (isOpen()) {
+                Mode now = linkState().mode();
+                long elapsed = (System.nanoTime() - started) / 1_000_000;
+                if (now == Mode.FEC) {
+                    seen = true;
+                } else if (seen || now == Mode.STANDBY || elapsed >= FEC_START_MS) {
+                    break;
+                }
+                if (elapsed >= FEC_END_MS) {
+                    debugLog.info("Still in FEC after " + FEC_END_MS / 1000 + " s; no longer watching");
+                    break;
+                }
+                Thread.sleep(FEC_POLL_MS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException e) {
+            debugLog.info("FEC watch stopped: " + e.getMessage());
+        }
+        fecActive = false;
+        listener.fecEnded();
+        restoreListenSoon();
+    }
+
+    // ---- getting out
+
+    @Override
+    public boolean abort(AbortWhat what, AbortProgress progress) throws InterruptedException {
+        Mode unwanted = what == AbortWhat.FEC ? Mode.FEC : Mode.ARQ;
+        aborting = true;
+        action.lockInterruptibly();
+        try {
+            aborting = false;
+            // A link the TNC has already ended needs no commands.
+            if (what == AbortWhat.LINK && !linkedNow() && isDown(unwanted)) {
+                return true;
+            }
+            for (int tries = 1; tries <= ABORT_TRIES; tries++) {
+                try {
+                    command("TC");
+                    Thread.sleep(ABORT_PAUSE_MS);
+                    command("RC");
+                    Thread.sleep(ABORT_PAUSE_MS);
+                    progress.attempted();
+                    if (isDown(unwanted)) {
+                        Pk232Link current = link;
+                        if (current != null) {
+                            current.abandoned();
+                        }
+                        return true;
+                    }
+                    debugLog.info("Abort: still up, or mode unknown (try " + tries + ")");
+                } catch (IOException e) {
+                    debugLog.info("Abort failed: " + e.getMessage() + " (try " + tries + ")");
+                }
+                if (tries < ABORT_TRIES) {
+                    progress.retrying();
+                }
+            }
+            return false;
+        } finally {
+            aborting = false;
+            action.unlock();
+        }
+    }
+
+    private boolean linkedNow() {
+        Pk232Link current = link;
+        return current != null && current.linked();
+    }
+
+    private boolean isDown(Mode unwanted) throws InterruptedException {
+        try {
+            Mode now = linkState().mode();
+            return now != null && now != unwanted;
+        } catch (IOException e) {
+            debugLog.info("Abort: mode not read: " + e.getMessage());
+            return false;
+        }
+    }
+
+    // ---- transmit inhibit and mailbox
+
+    /** {@code XO} query. The TNC keeps XMITOK through a power cycle, so it can't be assumed. */
+    @Override
+    public boolean transmitInhibited() throws IOException, InterruptedException {
+        String value = open().sendCommand("XO", COMMAND_TIMEOUT_MS).text();
+        Boolean ok = onOff("XMITOK", value);
+        debugLog.info("XO query: " + (value.isEmpty() ? "(empty)" : value)
+                + (ok == null ? " (unknown, assuming XMITOK ON)" : ""));
+        return Boolean.FALSE.equals(ok);
+    }
+
+    @Override
+    public void setTransmitInhibit(boolean on) throws IOException, InterruptedException {
+        set(on ? "XON" : "XOY", "XMITOK", !on);
+    }
+
+    @Override
+    public Boolean mailboxOn() throws IOException, InterruptedException {
+        Boolean on = onOff("TMAIL", open().sendCommand("TL", COMMAND_TIMEOUT_MS).text());
+        debugLog.info("TMail query: " + (on == null ? "(unknown)" : on));
+        return on;
+    }
+
+    @Override
+    public void turnMailboxOff() throws IOException, InterruptedException {
+        set("TLN", "TMail", false);
+    }
+
+    /** Sends a Y/N setting. The TNC answers with an OK or with the setting as it now is. */
+    private void set(String command, String name, boolean wanted) throws IOException, InterruptedException {
+        begin();
+        try {
+            HostSession.CommandResponse response = open().sendCommand(command, COMMAND_TIMEOUT_MS);
+            Boolean now = onOff(name, response.text());
+            if (!response.ok() && now == null) {
+                throw refused(command, response);
+            }
+            if (now != null && now != wanted) {
+                throw new IOException("TNC " + name + " is still " + (now ? "ON" : "OFF") + " after " + command + ".");
+            }
+            debugLog.info(name + " " + (wanted ? "ON" : "OFF") + " (" + command + ")");
+        } finally {
+            action.unlock();
+        }
+    }
+
+    /** {@code Y}, {@code ON}, {@code N} or {@code OFF}, perhaps after the setting's name. Null for the rest. */
+    static Boolean onOff(String name, String reply) {
+        if (reply == null) {
+            return null;
+        }
+        String value = reply.strip().toUpperCase(Locale.ROOT);
+        String prefix = name.toUpperCase(Locale.ROOT);
+        if (value.startsWith(prefix)) {
+            value = value.substring(prefix.length()).strip();
+        }
+        return switch (value) {
+            case "Y", "ON", "YES" -> Boolean.TRUE;
+            case "N", "OFF", "NO" -> Boolean.FALSE;
+            default -> null;
+        };
+    }
+
+    // ---- sending
+
+    /** Takes the action lock. An abort that is waiting goes first. */
+    private void begin() throws IOException, InterruptedException {
+        action.lockInterruptibly();
+        try {
+            stopIfAborting();
+        } catch (IOException e) {
+            action.unlock();
+            throw e;
+        }
+    }
+
+    private void stopIfAborting() throws IOException {
+        if (aborting) {
+            throw new IOException("stopped by Abort.");
+        }
+    }
+
+    private HostSession open() throws IOException {
+        HostSession open = session;
+        if (open == null || !open.isOpen()) {
+            throw new IOException("TNC not connected.");
+        }
+        return open;
+    }
+
+    private Pk232Link linkOrFail() throws IOException {
+        Pk232Link current = link;
+        if (current == null) {
+            throw new IOException("TNC not connected.");
+        }
+        return current;
+    }
+
+    private void command(String command) throws IOException, InterruptedException {
+        stopIfAborting();
+        HostSession.CommandResponse response = open().sendCommand(command, COMMAND_TIMEOUT_MS);
+        if (!response.ok()) {
+            throw refused(command, response);
+        }
+    }
+
+    private static IOException refused(String command, HostSession.CommandResponse response) {
+        return new IOException(command + " failed, status=0x" + Integer.toHexString(response.statusCode));
+    }
+
+    private void send(byte[] data) throws IOException, InterruptedException {
+        stopIfAborting();
+        open().sendData(0, data, COMMAND_TIMEOUT_MS);
+    }
+
+    /** ASCII with CR line ends, the last line included. Nothing for no text. */
+    static byte[] data(String text) {
+        StringBuilder out = new StringBuilder();
+        text.replace("\r\n", "\n").replace('\r', '\n').chars()
+                .filter(c -> ACTS_ON.indexOf(c) < 0)
+                .forEach(c -> out.append(c == '\n' ? '\r' : (char) c));
+        if (!out.isEmpty() && out.charAt(out.length() - 1) != '\r') {
+            out.append('\r');
+        }
+        return out.toString().getBytes(StandardCharsets.US_ASCII);
+    }
+
+    private static byte[] data(String text, byte control) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(data(text));
+        out.write(control);
+        return out.toByteArray();
+    }
+
+    /**
+     * The open Host Mode session, or null. Lent to {@code AppController} for the PK-232 tools and macro
+     * commands, and to be removed once those have moved into this driver.
      */
     public HostSession session() {
         return session;

@@ -32,10 +32,11 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 | Type | What it is |
 |---|---|
-| `ModemDriver` | One connection to one modem: `notReady`, `open`, `linkState`, `isOpen`, `close` |
-| `ModemListener` | What a connected modem reports: text, a connect frame heard, link up, link down, call failed, state changed, connection lost |
+| `ModemDriver` | One connection to one modem, and everything it can be asked to do |
+| `ModemListener` | What a connected modem reports: text, a connect frame heard, link up, link down, call failed, FEC ended, state changed, connection lost |
 | `LinkState` | Mode, ISS or IRS, activity and speed. Any part is null when it isn't known, or when an event has no news of it |
 | `OpenResult` | Connected (model, callsign read back), refused, failed or cancelled |
+| `Feature`, `FecMode` | What only some modems can do, and the ways a modem can send FEC |
 | `ModemPrompts` | How a driver talks to the user while connecting. `ModemPromptDialogs` shows them |
 | `DriverContext` | What a driver is given: debug log, config folder, COM ports, who hears the raw bytes, and a way to add a note to the Debug Monitor |
 | `ModemDrivers` | The list of modems |
@@ -50,13 +51,32 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 **Connect frames** (`>CALL <C>`) come as their own event, not as text, so the program never has to know what one looks like. The TNC sends each in one piece: all 26 on record did. Other monitor text is split anywhere.
 
-**Borrowed for now.** `AppController` still sends most PK-232 commands itself, on the session inside the driver. `Pk232ModemDriver.session()` exists only for that and goes away with the last flow.
+**Actions.** Each button asks for what the user wants, and the driver knows the steps.
+
+| Action | What it does |
+|---|---|
+| `setListen` | Keeps the modem listening or not. During a call, link or FEC send the driver only takes note, and sees to it afterwards |
+| `call`, `cancelCall` | Start and stop calling a station |
+| `sendText` | Send committed text |
+| `sendThenDisconnect`, `sendThenChangeover` | Send text, then disconnect or hand over once it has all been sent |
+| `disconnectNow` | Drop unsent text and disconnect, whichever end is sending. May sign off first |
+| `changeoverNow`, `seize` | Hand the link over now, or take it |
+| `sendFec` | Send FEC. An event says when it is over |
+| `abort` | Force a link or an FEC send down, trying for a while |
+| `transmitInhibited`, `setTransmitInhibit` | Only with that feature |
+| `mailboxOn`, `turnMailboxOff` | Only with that feature |
+
+An action returns what it did in the modem's own words. The program writes the rest: "Seize — sent AG."
+
+**Text can't act as a command.** The PK-232 driver leaves out CTRL-B, C, D, E, F, T, X and Z, which the TNC would act on.
+
+**Borrowed for now.** The PK-232 tool windows and the `\` macro lines still use the session inside the driver. `Pk232ModemDriver.session()` exists only for them and goes away in step 4.
 
 ## Threading
 
 - Calls block. Never make them on the event thread, except `isOpen`.
 - Interrupting the thread cancels an open.
-- One action at a time. The driver's own polls may run between the steps of one, and abort goes ahead of actions that are waiting.
+- One action at a time. The driver's own polls may run between the steps of one. An abort stops an action that is partway, and any that are waiting.
 - A send returns when the modem has accepted the text, not when it is on the air.
 - Events arrive one at a time, in order, on a driver thread. The program moves them to the event thread.
 - After `close`, no more events come.
@@ -68,29 +88,28 @@ The API grows as code moves, so it never has an action that no driver performs y
 | 0 | Test rig and recorded baseline ([Test_Rig.md](Test_Rig.md)) | Done |
 | 1 | Connect, check, setup, close, the `modem` setting | Built, and matches the baseline on two real TNCs |
 | 2 | Decoding what the modem sends, polling, link state, connect frames | Built, and matches the baseline on two real TNCs |
-| 3 | The actions below, one at a time | |
+| 3 | Every action | Done. Two-station run matches the baseline |
 | 4 | Tool windows, settings, macros, `[INIT]`, tips and wording | |
 | 5 | `hostmode` itself, leaving the allowed list empty | |
 | 6 | A second modem, once its model is chosen and its manual is in the repo | |
 
-Actions still to come: Listen, call, cancel, send text, send then disconnect, send then change over, disconnect now, change over now, seize, FEC, abort, mailbox, and XMIT Inhibit. Listen, FEC and its speeds, long path, seize, mailbox and XMIT Inhibit are optional. The program hides what a modem doesn't have.
+Still to come: hiding what a modem doesn't have, and one **Settings → Modem…** window for the COM port and the PK-232's own settings.
 
-Changes in behavior that come with later steps:
-
-1. A new link shows its role as "checking" until the modem answers, not as IRS.
-2. Exiting while IRS sends `AG` then `TC`, the same as Emergency Disconnect. Today it is the other way round.
-3. Control characters pasted into text are removed, so a pasted CTRL-D can't disconnect.
-4. COM port and PK-232 settings move into one **Settings → Modem…** window.
-
-Already changed:
+What has changed for the user so far:
 
 - Step 1: the firmware window that **Display Startup** shows counts down on its OK button, like the in-testing notice already did.
 - Step 2: if the TNC's own disconnect message is missed, the link also ends on screen when the TNC is back in Listen. Before, it ended only when the TNC was in standby, and otherwise stayed "linked".
 - Step 2: the message when Listen can't be turned on says "Current mode" instead of "Current OPMODE".
+- Step 3: a new link shows its role as "checking" until the modem answers. It used to show IRS, right or not.
+- Step 3: exiting while IRS sends `AG` then `TC`, the same as Emergency Disconnect. It used to be the other way round.
+- Step 3: characters the modem would act on are left out of text, so a pasted CTRL-D can't disconnect.
+- Step 3: FEC text waits until the TNC reports that it is ready, usually under a tenth of a second, and nothing else is sent meanwhile. Sent at once, it could lose its first characters ([BugsQuirks.md](BugsQuirks.md)).
+- Step 3: after a call that nobody answers, the TNC goes back to Listen if Listen is on. It used to stay in standby, hearing nothing, while the screen said Listen. The same goes for an FEC window that opens again when an ARQ window is closed.
+- Step 3: some notices are worded differently, such as "Seize — sent AG." for "Seize — sent."
 
 ## PK-232 control map
 
-What the program sends today, taken from the recordings in `src/test/resources/pk232-baseline`. `OP` polls are left out.
+What the program sends, taken from the recordings in `src/test/resources/pk232-baseline`. `OP` polls are left out.
 
 | Action | Sent |
 |---|---|
@@ -100,6 +119,7 @@ What the program sends today, taken from the recordings in `src/test/resources/p
 | Listen on / off | `PN` / `Pt` |
 | Call | `PG` + callsign, with `!` in front for long path |
 | Cancel a call | `TC`, `RC`, then `PN` if Listen is on |
+| No answer, Listen on | `PN`, once the TNC gives up |
 | Send text | Channel 0 data, CR line ends, 330 characters a block |
 | CHO after traffic | Compose text if any, then `$1A` in a block of its own |
 | Dump traffic & CHO NOW! | `TC`, `$1A` |
@@ -109,7 +129,7 @@ What the program sends today, taken from the recordings in `src/test/resources/p
 | Canned text disc. | Canned text + `$04` in one block |
 | Emergency Disconnect | `AG` if IRS, `TC`, `$04` |
 | Close the window, Disconnect | `AG` if IRS, `TC`, `de CALL SK` + `$04` in one block |
-| Exit during a link, Disconnect | `TC`, `AG` if IRS, `$04` |
+| Exit during a link, Disconnect | `AG` if IRS, `TC`, `$04` |
 | Seize | `AG` |
 | Abort | `TC`, `RC`, up to 10 rounds until `OP` shows the link or FEC is down |
 | FEC and CQ | `PD`, `PD1,1` (Fast) or `PD2,2` (200 baud), then text + `$04` in one block |

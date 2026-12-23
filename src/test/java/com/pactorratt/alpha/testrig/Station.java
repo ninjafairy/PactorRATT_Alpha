@@ -70,13 +70,17 @@ final class Station {
         }
 
         boolean iss() {
-            JsonObject arq = window("arq");
-            return linked() && arq != null && !flagOf(arq, "irs");
+            return role().equals("ISS");
         }
 
         boolean irs() {
+            return role().equals("IRS");
+        }
+
+        /** Empty while the program doesn't know. */
+        private String role() {
             JsonObject arq = window("arq");
-            return linked() && arq != null && flagOf(arq, "irs");
+            return linked() && arq != null ? arq.get("role").getAsString() : "";
         }
 
         String field(String kind, String name) {
@@ -287,6 +291,17 @@ final class Station {
     void settle(int quietMillis) {
         sleep(300);
         waitFor("quiet", 60, s -> s.json().get("quietMillis").getAsLong() >= quietMillis);
+    }
+
+    /** Waits until the program has sent this command, looking from {@code from} in the capture on. */
+    void waitForCommand(String command, long from, int seconds) throws IOException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (!CaptureScript.of(captureSince(from), call, "-").contains("cmd " + command)) {
+            if (System.nanoTime() > deadline) {
+                throw new Failed(name + ": " + command + " not sent within " + seconds + " s");
+            }
+            sleep(200);
+        }
     }
 
     long captureSize() throws IOException {

@@ -3,6 +3,7 @@ package com.pactorratt.alpha.modem;
 import com.pactorratt.alpha.config.AppConfig;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 
@@ -40,6 +41,104 @@ final class FakeModemDriver implements ModemDriver {
 
     static List<String> calls() {
         return new CopyOnWriteArrayList<>();
+    }
+
+    @Override
+    public Set<Feature> features() {
+        return Set.of();
+    }
+
+    @Override
+    public List<FecMode> fecModes() {
+        return List.of(new FecMode("Only", "the one way", true));
+    }
+
+    @Override
+    public int noAnswerSeconds() {
+        return 30;
+    }
+
+    @Override
+    public void setListen(boolean on) {
+        calls.add("listen " + on);
+    }
+
+    @Override
+    public void call(String callsign, boolean longPath) {
+        calls.add("call " + callsign + (longPath ? " long path" : ""));
+    }
+
+    @Override
+    public String cancelCall() {
+        return did("cancel call");
+    }
+
+    @Override
+    public String sendText(String text) {
+        return did("text " + text);
+    }
+
+    @Override
+    public String sendThenDisconnect(String text) {
+        return did("text " + text + ", disconnect");
+    }
+
+    @Override
+    public String sendThenChangeover(String text) {
+        return did("text " + text + ", changeover");
+    }
+
+    @Override
+    public String disconnectNow(String farewell) {
+        return did("disconnect now " + farewell);
+    }
+
+    @Override
+    public String changeoverNow() {
+        return did("changeover now");
+    }
+
+    @Override
+    public String seize() {
+        return did("seize");
+    }
+
+    @Override
+    public String sendFec(String text, FecMode mode) {
+        return did("fec " + mode.name() + " " + text);
+    }
+
+    @Override
+    public boolean abort(AbortWhat what, AbortProgress progress) {
+        calls.add("abort " + what);
+        return true;
+    }
+
+    private String did(String what) {
+        calls.add(what);
+        return "FAKE:" + what;
+    }
+
+    // Nothing may ask for these, because the fake modem doesn't have the features.
+
+    @Override
+    public boolean transmitInhibited() {
+        throw new AssertionError("no transmit inhibit");
+    }
+
+    @Override
+    public void setTransmitInhibit(boolean on) {
+        throw new AssertionError("no transmit inhibit");
+    }
+
+    @Override
+    public Boolean mailboxOn() {
+        throw new AssertionError("no mailbox");
+    }
+
+    @Override
+    public void turnMailboxOff() {
+        throw new AssertionError("no mailbox");
     }
 
     @Override

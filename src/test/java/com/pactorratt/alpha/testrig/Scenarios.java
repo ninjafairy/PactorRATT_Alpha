@@ -3,6 +3,7 @@ package com.pactorratt.alpha.testrig;
 import com.pactorratt.alpha.testrig.Rig.Setup;
 import com.pactorratt.alpha.testrig.Rig.Steps;
 
+import java.io.IOException;
 import java.util.List;
 
 /**
@@ -295,14 +296,57 @@ final class Scenarios {
             })
     );
 
+    /** Run only when named. These measure something, and have no baseline. */
+    static final List<Scenario> EXTRA = List.of(
+            new Scenario("fec-repeat", "60 short FEC messages from each end, counting damaged ones", r -> {
+                r.listen(r.a, true);
+                r.listen(r.b, true);
+                String fromA = sendMany(r, r.a, r.b);
+                String fromB = sendMany(r, r.b, r.a);
+                Rig.check(fromA.isEmpty() && fromB.isEmpty(), "damaged from A: " + fromA + "; from B: " + fromB);
+            })
+    );
+
+    /** Fewer for a quick try. */
+    private static final int REPEATS = Integer.getInteger("ptr.testrig.repeats", 60);
+
+    /** @return what arrived damaged, or empty when nothing did */
+    private static String sendMany(Rig r, Station from, Station to) {
+        from.press("fec", "Fast");
+        List<String> messages = new java.util.ArrayList<>();
+        for (int i = 1; i <= REPEATS; i++) {
+            String message = String.format("%s%02d THE QUICK FOX", from.name, i);
+            messages.add(message);
+            r.send(from, "fec", message);
+            from.press("fec", "Send FEC");
+            from.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
+            from.waitFor("end of FEC", r.secs(20, 120), s -> !s.flag("fecSending"));
+            // Until the sender listens again, so the next one starts the way a real one does.
+            from.settle(400);
+        }
+        Station.sleep(r.secs(500, 4000));
+        List<String> heard = to.state().field("fec", "transcript").lines().toList();
+        List<String> bad = messages.stream().filter(m -> !heard.contains(m)).map(m -> m.substring(0, 3)).toList();
+        List<String> instead = heard.stream()
+                .filter(l -> l.contains("QUICK") && l.contains("FOX") || l.startsWith(from.name))
+                .filter(l -> !messages.contains(l)).toList();
+        return bad.isEmpty() ? "" : bad.size() + " of " + REPEATS + " " + bad + ", heard instead " + instead;
+    }
+
     private Scenarios() {
     }
 
-    private static void noAnswer(Rig r, boolean listening) {
+    private static void noAnswer(Rig r, boolean listening) throws IOException {
         r.listen(r.a, listening);
+        long before = r.a.captureSize();
         r.startCall(r.a, NOBODY);
         r.a.waitFor("\"no answer\"", r.secs(15, 90),
                 s -> s.field("main", "calling").contains("no answer"));
+        if (listening) {
+            // The TNC gives up a moment after the program does, and is then in standby. The screen says
+            // Listen all along, so only the command shows that it is true again.
+            r.a.waitForCommand("PN", before, 20);
+        }
         r.settle(r.a);
     }
 

@@ -8,7 +8,21 @@ Seen once, 2026-12-22, on v7.2 (`98 08 10 C2`), in 12 FEC sends whose text was c
 
 The first 8-character block arrived as `F Normal`, full and in order, so the `EC` was most likely gone before the TNC built the block, not lost on the way across. The Host data ack was a normal `$00`.
 
-The program sends the text as soon as `PD` is acknowledged. In every recording, the text is still arriving, or has only just arrived, when the TNC reports its own change to FEC (`$50 3`, about 15 to 100 ms after the text starts). The likely cause is that the TNC misses serial characters while it changes modes. That is not proven. If it is right, waiting for the `$50 3` or for an `OP` reply of `PD` before sending the text would prevent it.
+The program sends the text as soon as `PD` is acknowledged. In every recording, the text is still arriving, or has only just arrived, when the TNC reports its own change to FEC (`$50 3`, about 15 to 100 ms after the text starts). The likely cause is that the TNC misses serial characters while it changes modes. That is not proven.
+
+**Fixed in the driver** (`Pk232ModemDriver.sendFec`): after `PD` it waits for that `$50 3`, and holds the session so that nothing else is sent before the text. No poll, and no command from another window.
+
+Holding the session matters. With the wait alone, the `OP` poll that follows `$50 0` went out in the same few milliseconds. 3 of 80 polls were lost, each held the text back for its 2 s timeout, and by then the TNC was already sending idles. Two of those messages never arrived, and three arrived behind `____`.
+
+Measured on two TNCs over an audio cable with `fec-repeat`, comparing each message with what the other station received:
+
+| Driver | Damaged or lost |
+|---|---|
+| Text sent at once (up to 0.0.120) | 1 of 80 |
+| Waiting, but polls still sent | 5 of 80 |
+| Waiting with nothing else sent | 0 of 240 |
+
+The `$50 3` normally comes 16 to 100 ms after `PD` is accepted. On v7.0a it took 1.06 s once and 1.04 s once in about 400 starts. The driver waits up to 3 s, then sends anyway. A TNC that isn't ready isn't transmitting yet, so waiting costs nothing.
 
 The recording is in `src/test/resources/pk232-fec-lost-characters`.
 

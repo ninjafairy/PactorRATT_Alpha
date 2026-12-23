@@ -330,6 +330,19 @@ public final class HostSession implements AutoCloseable {
         }
     }
 
+    /** Commands and data that belong together. */
+    @FunctionalInterface
+    public interface Steps {
+        void run() throws IOException, InterruptedException;
+    }
+
+    /** Runs {@code steps} with nothing else sent in between: no poll, and no command from another window. */
+    public void undisturbed(Steps steps) throws IOException, InterruptedException {
+        synchronized (hostIoLock) {
+            steps.run();
+        }
+    }
+
     /**
      * Send a global Host command and wait for a matching 0x4F response.
      *

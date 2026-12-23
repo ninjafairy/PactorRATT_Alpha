@@ -37,10 +37,12 @@ class Pk232LinkTest {
     private final RecordingListener heard = new RecordingListener();
     private final List<Long> polls = new CopyOnWriteArrayList<>();
     private final List<String> notes = new CopyOnWriteArrayList<>();
+    private final List<String> freed = new CopyOnWriteArrayList<>();
     private Pk232Link link;
 
     private Pk232Link link() {
-        link = new Pk232Link(heard, () -> polls.add(System.nanoTime()), new DebugLog(folder), notes::add);
+        link = new Pk232Link(heard, () -> polls.add(System.nanoTime()), () -> freed.add("freed"),
+                new DebugLog(folder), notes::add);
         return link;
     }
 
@@ -76,6 +78,7 @@ class Pk232LinkTest {
         tnc(0x50, "DISCONNECTED: N0BBB\r\n");
         tnc(0x50, "Timeout\r\n");
         assertEquals(List.of("call failed", "up N0BBB", "down DISCONNECTED: N0BBB", "call failed"), heard.events);
+        assertEquals(3, freed.size(), "after each failed call and each link");
     }
 
     /** As after an abort, which sends no {@code DISCONNECTED:}. A later call must not look like a link. */
@@ -197,6 +200,7 @@ class Pk232LinkTest {
         for (Path file : files) {
             RecordingListener events = new RecordingListener();
             Pk232Link decoder = new Pk232Link(events, () -> {
+            }, () -> {
             }, new DebugLog(folder), note -> {
             });
             HostFrameCodec.FrameParser parser = new HostFrameCodec.FrameParser();

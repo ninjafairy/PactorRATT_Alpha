@@ -193,7 +193,7 @@ final class WindowDriver {
         out.add("labels", labels);
         if (w instanceof ConnectionWindow c) {
             out.addProperty("live", c.isSessionActive());
-            out.addProperty("irs", c.isLocalIrs());
+            out.addProperty("role", c.role() == null ? "" : c.role().name());
         }
         return out;
     }

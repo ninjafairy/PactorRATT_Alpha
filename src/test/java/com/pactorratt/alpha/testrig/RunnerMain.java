@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /** Runs the scenarios on two stations and writes the captures and a report. See {@code docs/Test_Rig.md}. */
 public final class RunnerMain {
@@ -79,6 +80,10 @@ public final class RunnerMain {
         List<Scenario> chosen = choose(options.get("only"));
         if (options.containsKey("list")) {
             for (Scenario s : Scenarios.ALL) {
+                System.out.printf("%-26s %s%n", s.name(), s.about());
+            }
+            System.out.println("Only when named:");
+            for (Scenario s : Scenarios.EXTRA) {
                 System.out.printf("%-26s %s%n", s.name(), s.about());
             }
             return 0;
@@ -245,7 +250,7 @@ public final class RunnerMain {
         }
         List<Scenario> out = new ArrayList<>();
         for (String name : only.split(",")) {
-            out.add(Scenarios.ALL.stream().filter(s -> s.name().equals(name.trim())).findFirst()
+            out.add(Stream.concat(Scenarios.ALL.stream(), Scenarios.EXTRA.stream()).filter(s -> s.name().equals(name.trim())).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("No scenario named " + name)));
         }
         return out;

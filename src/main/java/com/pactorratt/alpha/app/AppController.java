@@ -9,6 +9,8 @@ import com.pactorratt.alpha.config.SavedFrequency;
 import com.pactorratt.alpha.hostmode.DigitalLedState;
 import com.pactorratt.alpha.hostmode.HostSession;
 import com.pactorratt.alpha.modem.DriverContext;
+import com.pactorratt.alpha.modem.Feature;
+import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDrivers;
@@ -55,6 +57,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.function.Supplier;
 
 /**
@@ -63,26 +67,8 @@ import java.util.function.Supplier;
 public final class AppController {
 
     private static final long ARQ_HOST_TIMEOUT_MS = 2000;
-    /** Pause after a {@code TC} ack and again after an {@code RC} ack before the next abort step. */
-    private static final long ABORT_POST_ACK_MS = 500;
-    /** Failed {@code TC}, {@code RC}, or {@code OP} attempts before the abort-failure banner. */
-    private static final int ABORT_MAX_TRIES = 10;
-    /**
-     * Fallback outbound-call UI timer. TNC ARQTMO default is 60 s and reports
-     * {@code $50 Timeout} (no {@code DISCONNECTED:}) when the call dies; this timer
-     * covers a missed frame. Neither path Aborts the TNC (Cancel still does that).
-     */
-    private static final int CALLING_TIMEOUT_MS = 60_000;
     /** Default RECeive character (CTRL-D) — disconnect / FEC end after TNC TX clears. */
     private static final byte RECEIVE_CHAR_CTRL_D = 0x04;
-    /** Default PTOver character (CTRL-Z) — ARQ ISS→IRS changeover. */
-    private static final byte PTOVER_CHAR_CTRL_Z = 0x1A;
-    /** OP poll while waiting for PTSend ({@code PD}) to leave the air. */
-    private static final long FEC_WATCH_POLL_MS = 500;
-    /** Wait this long for the first {@code PD} OPMODE after PTSend. */
-    private static final long FEC_WAIT_ENTER_MS = 10_000;
-    /** After seeing {@code PD}, wait this long for end (Idle then {@code Pt} or {@code PN}). */
-    private static final long FEC_WAIT_LEAVE_MS = 300_000;
     /** Host PTSend used only by the PD bug check (100 baud, 3 repeats). */
     private static final String PD_BUG_COMMAND = "PD1,3";
     private static final int PD_BUG_PAYLOAD_LEN = 32;
@@ -138,8 +124,12 @@ public final class AppController {
     private final AtomicBoolean tncBusy = new AtomicBoolean(false);
     /** Guards overlapping Listen FEC / End TX. */
     private final AtomicBoolean fecBusy = new AtomicBoolean(false);
-    /** Guards overlapping Listen ON/OFF Host {@code OP}/{@code PN}/{@code Pt} round-trips. */
-    private final AtomicBoolean listenHostBusy = new AtomicBoolean(false);
+    /** Listen changes run here in order, so the last one asked for wins. */
+    private final ExecutorService listenExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "listen");
+        t.setDaemon(true);
+        return t;
+    });
     /** One user macro at a time; Host commands and ISS sends share the single Host session. */
     private final AtomicBoolean macroBusy = new AtomicBoolean(false);
     private final MacroFile macroFile;
@@ -919,15 +909,13 @@ public final class AppController {
     }
 
     /**
-     * TNC → XMIT Inhibit. {@code inhibit} sends Host {@code XON} (XMITOK OFF, PTT disabled);
-     * otherwise {@code XOY}. Y/N switch, no space (Ch. 4 §4.2). Connected session only.
-     * On failure the state is unchanged and an error dialog is shown; either way the main and
-     * FEC windows are refreshed so the menu checkbox, Begin ARQ, Send FEC, and CQ match
-     * {@link #isXmitInhibited()}.
+     * TNC → XMIT Inhibit. Connected only. On failure the state is unchanged and an error dialog is
+     * shown; either way the main and FEC windows are refreshed so the menu checkbox, Begin ARQ, Send
+     * FEC, and CQ match {@link #isXmitInhibited()}.
      */
     public void setXmitInhibit(boolean inhibit) {
-        HostSession session = hostSession;
-        if (!tncConnected || session == null || !session.isOpen()) {
+        ModemDriver asked = modem;
+        if (!tncConnected || asked == null) {
             runOnEdt(() -> {
                 if (mainWindow != null) {
                     mainWindow.refreshConnectionState();
@@ -935,29 +923,12 @@ public final class AppController {
             });
             return;
         }
-        String cmd = inhibit ? "XON" : "XOY";
         Thread worker = new Thread(() -> {
-            String error = null;
-            try {
-                HostSession.CommandResponse response = session.sendCommand(cmd, ARQ_HOST_TIMEOUT_MS);
-                Boolean xmitOk = parseXmitOk(response.text());
-                if (!response.ok() && xmitOk == null) {
-                    error = cmd + " failed, status=0x" + Integer.toHexString(response.statusCode);
-                } else if (xmitOk != null && xmitOk == inhibit) {
-                    error = "TNC XMITOK is still " + (xmitOk ? "ON" : "OFF") + " after " + cmd + ".";
-                } else {
-                    xmitInhibited = inhibit;
-                    debugLog.info("XMIT inhibit " + (inhibit ? "ON" : "OFF") + " (" + cmd + ")");
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                error = cmd + " interrupted.";
-            } catch (IOException e) {
-                error = e.getMessage() == null ? "Host I/O failed." : e.getMessage();
-            }
-            String failure = error;
-            if (failure != null) {
-                debugLog.info("XMIT inhibit " + cmd + " failed: " + failure);
+            String failure = attempt(() -> asked.setTransmitInhibit(inhibit));
+            if (failure == null) {
+                xmitInhibited = inhibit;
+            } else {
+                debugLog.info("XMIT inhibit " + (inhibit ? "on" : "off") + " failed: " + failure);
             }
             runOnEdt(() -> {
                 if (mainWindow != null) {
@@ -976,69 +947,64 @@ public final class AppController {
         worker.start();
     }
 
+    @FunctionalInterface
+    private interface ModemStep {
+        void run() throws IOException, InterruptedException;
+    }
+
+    /** @return why it failed, or null when it didn't */
+    private static String attempt(ModemStep step) {
+        try {
+            step.run();
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "interrupted.";
+        } catch (IOException e) {
+            return reason(e);
+        }
+    }
+
+    private static String reason(IOException e) {
+        return e.getMessage() == null ? "the connection to the TNC failed." : e.getMessage();
+    }
+
     /**
-     * Query Host {@code TL} (TMail). {@code callback} runs on the EDT with {@code true}/
-     * {@code false}, or {@code null} if the TNC is offline or the reply could not be parsed.
+     * Whether the modem's own mailbox is on, which could answer calls by itself. {@code callback} runs
+     * on the EDT, with null when that can't be told.
      */
-    public void queryTmail(Consumer<Boolean> callback) {
+    public void queryMailbox(Consumer<Boolean> callback) {
         Objects.requireNonNull(callback, "callback");
-        HostSession session = openHostSessionOrNull();
-        if (session == null) {
-            runOnEdt(() -> callback.accept(null));
+        ModemDriver asked = modem;
+        if (asked == null || !asked.features().contains(Feature.MAILBOX)) {
+            Boolean known = asked == null ? null : Boolean.FALSE;
+            runOnEdt(() -> callback.accept(known));
             return;
         }
         Thread worker = new Thread(() -> {
-            Boolean enabled = null;
-            try {
-                HostSession.CommandResponse response = session.sendCommand("TL", ARQ_HOST_TIMEOUT_MS);
-                enabled = parseTmailEnabled(response.text());
-                debugLog.info("TMail query: " + (enabled == null ? "(unknown)" : enabled));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("TMail query interrupted");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "failed" : e.getMessage();
-                debugLog.info("TMail query failed: " + msg);
+            Boolean[] on = {null};
+            String failure = attempt(() -> on[0] = asked.mailboxOn());
+            if (failure != null) {
+                debugLog.info("Mailbox query failed: " + failure);
             }
-            Boolean result = enabled;
-            runOnEdt(() -> callback.accept(result));
-        }, "tmail-query");
+            runOnEdt(() -> callback.accept(on[0]));
+        }, "mailbox-query");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /**
-     * Disable TMail via Host {@code TLN}. {@code onDone} runs on the EDT with {@code null}
-     * on success, or an error string.
-     */
-    public void disableTmail(Consumer<String> onDone) {
+    /** {@code onDone} runs on the EDT with null on success, or an error string. */
+    public void turnMailboxOff(Consumer<String> onDone) {
         Objects.requireNonNull(onDone, "onDone");
-        HostSession session = openHostSessionOrNull();
-        if (session == null) {
-            runOnEdt(() -> onDone.accept("No open TNC serial session."));
+        ModemDriver asked = modem;
+        if (asked == null) {
+            runOnEdt(() -> onDone.accept("TNC not connected."));
             return;
         }
         Thread worker = new Thread(() -> {
-            String error = null;
-            try {
-                HostSession.CommandResponse response = session.sendCommand("TLN", ARQ_HOST_TIMEOUT_MS);
-                Boolean parsed = parseTmailEnabled(response.text());
-                if (!response.ok() && parsed == null) {
-                    error = "TLN failed, status=0x" + Integer.toHexString(response.statusCode);
-                } else if (parsed != null && parsed) {
-                    error = "TNC TMail is still ON after TLN.";
-                } else {
-                    debugLog.info("TMail disabled (TLN)");
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                error = "TMail disable interrupted.";
-            } catch (IOException e) {
-                error = e.getMessage() == null ? "Host I/O failed." : e.getMessage();
-            }
-            String result = error;
-            runOnEdt(() -> onDone.accept(result));
-        }, "tmail-disable");
+            String failure = attempt(asked::turnMailboxOff);
+            runOnEdt(() -> onDone.accept(failure));
+        }, "mailbox-off");
         worker.setDaemon(true);
         worker.start();
     }
@@ -1067,94 +1033,31 @@ public final class AppController {
         return null;
     }
 
-    /**
-     * Host {@code TL} / {@code TLN} value: {@code Y}/{@code ON} or {@code N}/{@code OFF},
-     * optionally prefixed by verbose {@code TMail}.
-     */
-    static Boolean parseTmailEnabled(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String v = raw.trim().toUpperCase(Locale.ROOT);
-        if (v.startsWith("TMAIL")) {
-            v = v.substring(5).trim();
-        }
-        if (v.equals("Y") || v.equals("ON") || v.equals("YES")) {
-            return Boolean.TRUE;
-        }
-        if (v.equals("N") || v.equals("OFF") || v.equals("NO")) {
-            return Boolean.FALSE;
-        }
-        return null;
-    }
-
-    /**
-     * Host {@code XO} (XMITOK) value: {@code Y}/{@code ON} (transmit allowed) or
-     * {@code N}/{@code OFF} (PTT disabled), optionally prefixed by verbose {@code XMITOK}.
-     */
-    static Boolean parseXmitOk(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String v = raw.trim().toUpperCase(Locale.ROOT);
-        if (v.startsWith("XMITOK")) {
-            v = v.substring(6).trim();
-        }
-        if (v.equals("Y") || v.equals("ON") || v.equals("YES")) {
-            return Boolean.TRUE;
-        }
-        if (v.equals("N") || v.equals("OFF") || v.equals("NO")) {
-            return Boolean.FALSE;
-        }
-        return null;
-    }
-
-    /** Disc. when finished — flush App TX, then ch0 {@code $04} in the same block. */
+    /** Disc. when finished — Compose, then App TX, then disconnect once the modem has sent it all. */
     public void arqDiscAfterTxClear(ConnectionWindow window) {
         if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()) {
             return;
         }
-        AtomicReference<String> notice = new AtomicReference<>(
-                "Disc. when finished — sent CTRL-D ($04).");
-        runArqHostAction(window, "Disc. when finished", session -> {
-            String compose = takeSendAllCompose(window);
-            sendComposeBeforeControl(session, compose);
+        String name = "Disc. when finished";
+        runArqAction(window, name, true, null, null, asked -> {
+            String compose = sendComposeFirst(asked, window);
             String pending = drainAppTxOnEdt(window);
-            if (!compose.isEmpty() && pending.isBlank()) {
-                notice.set("Disc. when finished — sent Compose + CTRL-D ($04).");
-            } else if (!compose.isEmpty()) {
-                notice.set("Disc. when finished — sent Compose, flushed App TX + CTRL-D ($04).");
-            } else if (!pending.isBlank()) {
-                notice.set("Disc. when finished — flushed App TX + CTRL-D ($04).");
-            }
-            session.sendData(0,
-                    hostDataWithControl(pending, RECEIVE_CHAR_CTRL_D),
-                    ARQ_HOST_TIMEOUT_MS);
-        }, null, notice::get, null, true);
+            String detail = asked.sendThenDisconnect(pending);
+            return sent(name, compose, pending.isBlank() ? "" : "App TX", detail) + ".";
+        });
     }
 
-    /**
-     * Close-dialog Disconnect. IRS seizes first ({@code AG}, wait for ack) so the
-     * sign-off can go out; a failed seize does not {@code TC} or send. Then {@code TC},
-     * then {@code de &lt;call&gt; SK} plus {@code $04} in one ch0 block.
-     */
+    /** Close-dialog Disconnect: drops unsent text, signs off with {@code de CALL SK}, and disconnects. */
     public void arqCloseDisconnect(ConnectionWindow window) {
         if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()) {
             return;
         }
-        boolean seize = window.isLocalIrs();
         String signoff = closeSignoffText();
-        String doneNotice = seize
-                ? "Disconnect — sent AG, TC, then " + signoff + " + CTRL-D ($04)."
-                : "Disconnect — sent TC, then " + signoff + " + CTRL-D ($04).";
-        runArqHostAction(window, "Disconnect", session -> {
-            if (seize) {
-                sendHostOk(session, "AG");
-            }
-            sendHostOk(session, "TC");
-            session.sendData(0, hostDataWithControl(signoff, RECEIVE_CHAR_CTRL_D), ARQ_HOST_TIMEOUT_MS);
+        runArqAction(window, "Disconnect", true, null, null, asked -> {
+            String detail = asked.disconnectNow(signoff);
             runOnEdt(() -> paintCannedIfPresent(window, signoff));
-        }, null, () -> doneNotice, null, true);
+            return sent("Disconnect", detail) + ".";
+        });
     }
 
     /** Program callsign, or the TNC {@code MYCALL} when Program is blank. */
@@ -1166,93 +1069,69 @@ public final class AppController {
         return call.isEmpty() ? "de SK" : "de " + call + " SK";
     }
 
-    /**
-     * Disconnect now — Host {@code TC} (TClear), wait ACK, then ch0 data {@code $04}.
-     */
+    /** Disconnect now — drops unsent text and disconnects. */
     public void arqDisconnectNow(ConnectionWindow window) {
-        runArqHostAction(window, "Disconnect now", session -> {
-            sendHostOk(session, "TC");
-            sendCh0Control(session, RECEIVE_CHAR_CTRL_D);
-        }, null, "Disconnect now — sent TC then CTRL-D ($04).");
+        runArqAction(window, "Disconnect now", false, null, null,
+                asked -> sent("Disconnect now", asked.disconnectNow("")) + ".");
     }
 
-    /**
-     * Emergency Disconnect. Always clickable. IRS seizes first ({@code AG}, wait for ack)
-     * so {@code $04} can go out; a failed seize does not send {@code TC} or {@code $04}.
-     * Otherwise the same {@code TC} then {@code $04} as {@link #arqDisconnectNow}.
-     */
+    /** Emergency Disconnect. Always clickable, whichever end is sending. */
     public void arqEmergencyDisconnect(ConnectionWindow window) {
         if (window == null || window.kind() != ConnectionWindow.Kind.ARQ) {
             return;
         }
-        boolean seize = window.isLocalIrs();
-        runArqHostAction(window, "Disconnect", session -> {
-            if (seize) {
-                sendHostOk(session, "AG");
-            }
-            sendHostOk(session, "TC");
-            sendCh0Control(session, RECEIVE_CHAR_CTRL_D);
-        }, null, seize
-                ? "Disconnect — sent AG, TC, then CTRL-D ($04)."
-                : "Disconnect — sent TC then CTRL-D ($04).");
+        runArqAction(window, "Disconnect", false, null, null,
+                asked -> sent("Disconnect", asked.disconnectNow("")) + ".");
     }
 
     /**
-     * Dump traffic &amp; CHO NOW! — Host {@code TC} (TClear), wait ACK, then ch0 {@code $1A}.
+     * Dump traffic &amp; CHO NOW! — drops unsent text and hands the link over.
      * Locks Controls (except Abort, Seize, and Save transcript) until ISS again.
      */
     public void arqHandoverNow(ConnectionWindow window) {
-        if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()) {
+        String name = "Dump traffic & CHO NOW!";
+        if (!readyForChangeover(window, name)) {
             return;
         }
-        if (window.isLocalIrs()) {
-            noticeWindow(window, "Dump traffic & CHO NOW! — not ISS (use Seize to take the link).");
-            return;
+        runArqAction(window, name, false, null, window::unlockHandoverControls,
+                asked -> sent(name, asked.changeoverNow()) + "; controls locked until ISS again.");
+    }
+
+    /** Locks the controls for a changeover. Says why and returns false when there can't be one now. */
+    private boolean readyForChangeover(ConnectionWindow window, String name) {
+        if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()) {
+            return false;
+        }
+        if (!window.isIss()) {
+            noticeWindow(window, name + " — not ISS (use Seize to take the link).");
+            return false;
         }
         if (!window.lockHandoverControls()) {
-            noticeWindow(window, "Dump traffic & CHO NOW! — handover already pending.");
-            return;
+            noticeWindow(window, name + " — handover already pending.");
+            return false;
         }
-        runArqHostAction(window, "Dump traffic & CHO NOW!", session -> {
-            sendHostOk(session, "TC");
-            sendCh0Control(session, PTOVER_CHAR_CTRL_Z);
-        }, window::unlockHandoverControls,
-                "Dump traffic & CHO NOW! — sent TC then CTRL-Z ($1A); controls locked until ISS again.");
+        return true;
     }
 
     /**
-     * CHO after traffic — one ch0 data frame (CTL {@code $20}), payload CTRL-Z {@code $1A},
-     * then wait for the Host data-ack. Does not clear the TNC buffer or flush App TX.
-     * Locks Controls until ISS again. Refuses while IRS.
+     * CHO after traffic — hands the link over once the modem has sent what it has. Doesn't flush App TX.
+     * Locks Controls until ISS again. Refuses unless ISS.
      */
     public void arqHoAfterTxClear(ConnectionWindow window) {
-        if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()) {
+        String name = "CHO after traffic";
+        if (!readyForChangeover(window, name)) {
             return;
         }
-        if (window.isLocalIrs()) {
-            noticeWindow(window, "CHO after traffic — not ISS (use Seize to take the link).");
-            return;
-        }
-        if (!window.lockHandoverControls()) {
-            noticeWindow(window, "CHO after traffic — handover already pending.");
-            return;
-        }
-        AtomicReference<String> notice = new AtomicReference<>(
-                "CHO after traffic — sent CTRL-Z ($1A); controls locked, typed text queued until ISS again.");
-        runArqHostAction(window, "CHO after traffic", session -> {
-            String compose = takeSendAllCompose(window);
-            sendComposeBeforeControl(session, compose);
-            if (!compose.isEmpty()) {
-                notice.set("CHO after traffic — sent Compose then CTRL-Z ($1A); "
-                        + "controls locked, typed text queued until ISS again.");
-            }
-            sendCh0Control(session, PTOVER_CHAR_CTRL_Z);
-        }, window::unlockHandoverControls, notice::get, null, true);
+        runArqAction(window, name, true, null, window::unlockHandoverControls, asked -> {
+            String compose = sendComposeFirst(asked, window);
+            return sent(name, compose, asked.sendThenChangeover(""))
+                    + "; controls locked, typed text queued until ISS again.";
+        });
     }
 
-    /** Seize — Host {@code AG} (AChg). */
+    /** Seize — takes the link while the other station is sending. */
     public void arqSeize(ConnectionWindow window) {
-        runArqHostAction(window, "Seize", session -> sendHostOk(session, "AG"));
+        runArqAction(window, "Seize", false, null, null, asked -> sent("Seize", asked.seize()) + ".");
     }
 
     /**
@@ -1273,8 +1152,8 @@ public final class AppController {
     }
 
     /**
-     * Up to 10 tries of {@code TC}, 500 ms, {@code RC}, 500 ms, then {@code OP}.
-     * {@code onSuccess} runs on the EDT after a decoded OPMODE is not {@code PG}, or immediately
+     * The modem is told to drop the link until it does, for up to 10 tries.
+     * {@code onSuccess} runs on the EDT once it has, or immediately
      * when there is nothing to abort. Ten failures paint the banner and run {@code onFailure}
      * without marking the link dead. An interrupt runs {@code onFailure} and does not paint
      * the banner.
@@ -1306,52 +1185,13 @@ public final class AppController {
             });
             return;
         }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            runOnEdt(() -> {
-                noticeArq(window, "Abort — no open Host session; closing ARQ window.");
-                markArqDead(window);
-                finished.run();
-            });
-            return;
-        }
-
-        startAbortWorker(window, session, false, finished, failed);
-    }
-
-    /**
-     * One-press FEC abort kept for callers that are not the control button.
-     * The FEC Abort button uses {@link #confirmLinkAbort}. Both use the same retry loop.
-     * This path refuses while an ARQ link is up. Listen is restored only after OPMODE
-     * leaves {@code PD}.
-     */
-    public void fecAbort(ConnectionWindow window) {
-        if (window == null || window.kind() != ConnectionWindow.Kind.LISTEN) {
-            return;
-        }
-        if (hasActiveArq()) {
-            runOnEdt(() -> noticeWindow(window, "Abort — unavailable while ARQ is up."));
-            return;
-        }
-        if (!tncConnected) {
-            runOnEdt(() -> noticeWindow(window, "Abort — TNC not connected."));
-            return;
-        }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            runOnEdt(() -> noticeWindow(window, "Abort — no open Host session."));
-            return;
-        }
-        startAbortWorker(window, session, true, null, null);
+        startAbortWorker(window, false, finished, failed);
     }
 
     /**
      * Two-press abort from the ARQ or FEC control button.
-     * Up to 10 tries of {@code TC}, 500 ms, {@code RC}, 500 ms, then {@code OP}.
-     * ARQ is still linked on {@code PG}; FEC is still linked on {@code PD}.
-     * A decoded mode that is not still linked paints the green and red transcript lines.
-     * An ARQ link that is still the active window is then marked dead, which restores Listen.
-     * FEC, and an ARQ window already closed, restore Listen without marking a live window dead.
+     * Success paints the green and red transcript lines, and an ARQ link that is still the active window
+     * is marked dead.
      * Ten failures paint the banner and leave the link up. {@code onDone} runs on the EDT
      * after success, the banner, or an interrupt so the button can return to faint Abort.
      */
@@ -1392,120 +1232,52 @@ public final class AppController {
             });
             return;
         }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            runOnEdt(() -> {
-                noticeWindow(window, "Abort — no open Host session.");
-                finished.run();
-            });
-            return;
-        }
-
-        startAbortWorker(window, session, fec, finished, finished);
+        startAbortWorker(window, fec, finished, finished);
     }
 
-    /**
-     * Shared abort worker for the close dialog, the FEC one-press path, and both control buttons.
-     * Thread name stays {@code arq-abort} or {@code fec-abort}.
-     */
-    private void startAbortWorker(ConnectionWindow window, HostSession session, boolean fec,
-                                  Runnable onSuccess, Runnable onFailure) {
-        Thread worker = new Thread(() -> runAbortSequence(window, session, fec, onSuccess, onFailure),
-                fec ? "fec-abort" : "arq-abort");
+    /** Shared by the close dialog, the exit dialog and both control buttons. */
+    private void startAbortWorker(ConnectionWindow window, boolean fec, Runnable onSuccess, Runnable onFailure) {
+        ModemDriver asked = modem;
+        if (asked == null) {
+            abortInterrupted(window, onFailure);
+            return;
+        }
+        ModemDriver.AbortProgress progress = new ModemDriver.AbortProgress() {
+            @Override
+            public void attempted() {
+                runOnEdt(window::paintAbortAttempted);
+            }
+
+            @Override
+            public void retrying() {
+                runOnEdt(window::paintAbortRetrying);
+            }
+        };
+        Thread worker = new Thread(() -> {
+            try {
+                boolean down = asked.abort(
+                        fec ? ModemDriver.AbortWhat.FEC : ModemDriver.AbortWhat.LINK, progress);
+                runOnEdt(() -> {
+                    if (!down) {
+                        window.paintAbortFailureBanner();
+                        onFailure.run();
+                        return;
+                    }
+                    window.paintAbortSuccessful();
+                    window.paintAbortSequenceComplete();
+                    markArqDead(window);
+                    onSuccess.run();
+                });
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                abortInterrupted(window, onFailure);
+            }
+        }, fec ? "fec-abort" : "arq-abort");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /**
-     * One thread, up to {@link #ABORT_MAX_TRIES} tries. A try that gets both acks waits
-     * {@link #ABORT_POST_ACK_MS} after each ack, paints {@code [Abort attempted]}, then polls
-     * {@code OP}. ARQ is still linked on {@code PG}. FEC is still linked on {@code PD}.
-     * A missing decode, a timeout, or a bad status counts as a failed try. An interrupt stops
-     * immediately. When an ARQ window is already dead, one {@code OP} before {@code TC} can
-     * clear the link without sending {@code TC}/{@code RC}; a {@code PG} reply or a failed
-     * poll does not consume a try.
-     */
-    private void runAbortSequence(ConnectionWindow window, HostSession session, boolean fec,
-                                  Runnable onSuccess, Runnable onFailure) {
-        int failures = 0;
-        while (failures < ABORT_MAX_TRIES) {
-            try {
-                if (abortAlreadyDown(window, fec, onSuccess)) {
-                    return;
-                }
-                sendHostOk(session, "TC");
-                Thread.sleep(ABORT_POST_ACK_MS);
-                sendHostOk(session, "RC");
-                Thread.sleep(ABORT_POST_ACK_MS);
-                runOnEdt(window::paintAbortAttempted);
-                LinkState.Mode now = readLinkState().mode();
-                if (now != null && now != (fec ? LinkState.Mode.FEC : LinkState.Mode.ARQ)) {
-                    finishAbortCleared(window, onSuccess);
-                    return;
-                }
-                failures++;
-                debugLog.info("Abort sequence still linked or mode unknown (try " + failures + ")");
-            } catch (InterruptedException e) {
-                abortInterrupted(window, onFailure);
-                return;
-            } catch (IOException e) {
-                failures++;
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("Abort sequence failed: " + msg + " (try " + failures + ")");
-            }
-            if (failures >= ABORT_MAX_TRIES) {
-                runOnEdt(() -> {
-                    window.paintAbortFailureBanner();
-                    if (onFailure != null) {
-                        onFailure.run();
-                    }
-                });
-                return;
-            }
-            runOnEdt(window::paintAbortRetrying);
-        }
-    }
-
-    /**
-     * ARQ only. When this window is no longer {@code activeArqWindow}, poll {@code OP} before
-     * {@code TC}. A decoded mode other than {@code PG} clears the abort. {@code PG}, a missing
-     * decode, or an I/O error falls through and does not count as a try.
-     *
-     * @return {@code true} when the sequence already finished
-     */
-    private boolean abortAlreadyDown(ConnectionWindow window, boolean fec, Runnable onSuccess)
-            throws InterruptedException {
-        if (fec || window == activeArqWindow) {
-            return false;
-        }
-        LinkState.Mode now;
-        try {
-            now = readLinkState().mode();
-        } catch (IOException e) {
-            String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-            debugLog.info("Abort pre-check OP failed: " + msg);
-            return false;
-        }
-        if (now != null && now != LinkState.Mode.ARQ) {
-            finishAbortCleared(window, onSuccess);
-            return true;
-        }
-        return false;
-    }
-
-    private void finishAbortCleared(ConnectionWindow window, Runnable onSuccess) {
-        runOnEdt(() -> {
-            window.paintAbortSuccessful();
-            window.paintAbortSequenceComplete();
-            finishAbortLink(window);
-            if (onSuccess != null) {
-                onSuccess.run();
-            }
-        });
-    }
-
     private void abortInterrupted(ConnectionWindow window, Runnable onFailure) {
-        Thread.currentThread().interrupt();
         debugLog.info("Abort sequence interrupted");
         runOnEdt(() -> {
             noticeWindow(window, "Abort — interrupted.");
@@ -1516,104 +1288,77 @@ public final class AppController {
     }
 
     /**
-     * Exit-path graceful disconnect: {@code TC}, {@code AG} if IRS, then ch0 {@code $04}.
-     * Does not mark the window dead — wait for {@code DISCONNECTED} or abort.
+     * Exit-path graceful disconnect. Does not mark the window dead — wait for the link to end, or abort.
      */
     public void beginExitGracefulDisconnect(ConnectionWindow window) {
-        if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()) {
-            return;
-        }
-        boolean seize = window.isLocalIrs();
-        HostSession session = hostSession;
-        if (!tncConnected || session == null || !session.isOpen()) {
-            debugLog.info("Exit disconnect — no Host session");
+        ModemDriver asked = modem;
+        if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()
+                || asked == null) {
             return;
         }
         Thread worker = new Thread(() -> {
-            try {
-                sendHostOk(session, "TC");
-                if (seize) {
-                    sendHostOk(session, "AG");
-                }
-                sendCh0Control(session, RECEIVE_CHAR_CTRL_D);
-                debugLog.info("Exit disconnect — TC"
-                        + (seize ? " AG" : "") + " CTRL-D ($04)");
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("Exit disconnect interrupted");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("Exit disconnect failed: " + msg);
+            String failure = attempt(() -> debugLog.info("Exit disconnect — sent " + asked.disconnectNow("")));
+            if (failure != null) {
+                debugLog.info("Exit disconnect failed: " + failure);
             }
         }, "arq-exit-disc");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /** Canned CHO — canned handover + {@code $1A} in the same ch0 block. Locks controls until ISS again. */
+    /** Canned CHO — canned handover text, then the changeover. Locks controls until ISS again. */
     public void arqHoWithText(ConnectionWindow window) {
-        runHandoverAction(window, "Canned CHO", config.getCannedHandoverText(), PTOVER_CHAR_CTRL_Z);
+        String name = "Canned CHO";
+        if (!readyForChangeover(window, name)) {
+            return;
+        }
+        String canned = config.getCannedHandoverText();
+        boolean composeFirst = config.isSendAllOnCho() && window.hasComposeText();
+        runArqAction(window, name, true, composeFirst ? null : () -> paintCannedIfPresent(window, canned),
+                window::unlockHandoverControls, asked -> {
+                    String compose = sendComposeFirst(asked, window);
+                    if (composeFirst) {
+                        onEdt(() -> paintCannedIfPresent(window, canned));
+                    }
+                    return sent(name, compose, canned.isEmpty() ? "" : "canned text",
+                            asked.sendThenChangeover(canned)) + "; controls locked until ISS again.";
+                });
     }
 
-    /** Canned text disc. — canned disconnect + {@code $04} in the same ch0 block. */
+    /** Canned text disc. — canned disconnect text, then disconnect. */
     public void arqDiscWithText(ConnectionWindow window) {
+        String name = "Canned text disc.";
         String canned = config.getCannedDisconnectText();
-        boolean sendComposeFirst = config.isSendAllOnCho()
-                && window != null && window.hasComposeText();
-        AtomicReference<String> notice = new AtomicReference<>(
-                "Canned text disc. — sent canned text + CTRL-D ($04).");
-        byte[] payload = hostDataWithControl(canned, RECEIVE_CHAR_CTRL_D);
-        runArqHostAction(window, "Canned text disc.", session -> {
-            String compose = takeSendAllCompose(window);
-            sendComposeBeforeControl(session, compose);
-            if (!compose.isEmpty()) {
-                notice.set("Canned text disc. — sent Compose, then canned text + CTRL-D ($04).");
-            }
-            if (sendComposeFirst) {
-                onEdt(() -> paintCannedIfPresent(window, canned));
-            }
-            session.sendData(0, payload, ARQ_HOST_TIMEOUT_MS);
-        }, null, notice::get, sendComposeFirst ? null : () -> paintCannedIfPresent(window, canned), true);
+        boolean composeFirst = config.isSendAllOnCho() && window != null && window.hasComposeText();
+        runArqAction(window, name, true, composeFirst ? null : () -> paintCannedIfPresent(window, canned),
+                null, asked -> {
+                    String compose = sendComposeFirst(asked, window);
+                    if (composeFirst) {
+                        onEdt(() -> paintCannedIfPresent(window, canned));
+                    }
+                    return sent(name, compose, canned.isEmpty() ? "" : "canned text",
+                            asked.sendThenDisconnect(canned)) + ".";
+                });
     }
 
-    /**
-     * ISS flush / commit: send text as Host channel-0 data, chunked per Ch. 4 §4.8.
-     */
+    /** ISS flush / commit. */
     public void sendOutboundChat(ConnectionWindow window, String text) {
-        if (window == null) {
+        if (window == null || text == null || text.isEmpty()) {
             return;
         }
-        String payloadText = text == null ? "" : text;
-        if (payloadText.isEmpty()) {
-            return;
-        }
-        if (!tncConnected) {
+        ModemDriver asked = modem;
+        if (!tncConnected || asked == null) {
             noticeWindow(window, "ISS outbound — TNC not connected (transcript only).");
             return;
         }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            noticeWindow(window, "ISS outbound — no open Host session (transcript only).");
-            return;
-        }
         arqTxExecutor.execute(() -> {
-            try {
-                byte[] bytes = toHostDataBytes(payloadText);
-                if (bytes.length == 0) {
-                    return;
-                }
-                session.sendData(0, bytes, ARQ_HOST_TIMEOUT_MS);
-                int chars = bytes.length;
-                runOnEdt(() -> noticeWindow(window,
-                        "ISS outbound — sent " + chars + " char(s) to TNC."));
-            } catch (InterruptedException e) {
-                debugLog.info("ISS outbound interrupted");
-                runOnEdt(() -> noticeWindow(window, "ISS outbound — interrupted."));
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("ISS outbound failed: " + msg);
-                runOnEdt(() -> noticeWindow(window, "ISS outbound — " + msg));
+            String[] detail = {""};
+            String failure = attempt(() -> detail[0] = asked.sendText(text));
+            if (failure != null) {
+                debugLog.info("ISS outbound failed: " + failure);
             }
+            runOnEdt(() -> noticeWindow(window, "ISS outbound — "
+                    + (failure == null ? "sent " + detail[0] + " to TNC." : failure)));
         });
     }
 
@@ -1850,20 +1595,13 @@ public final class AppController {
         if (!tncConnected) {
             throw new IOException("TNC not connected.");
         }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            throw new IOException("no open Host session.");
+        ModemDriver asked = modem;
+        if (asked == null) {
+            throw new IOException("TNC not connected.");
         }
-        byte[] bytes = toHostDataBytes(text);
-        if (bytes.length == 0) {
-            return;
-        }
-        Future<?> queued = arqTxExecutor.submit(() -> {
-            session.sendData(0, bytes, ARQ_HOST_TIMEOUT_MS);
-            return null;
-        });
+        Future<String> queued = arqTxExecutor.submit(() -> asked.sendText(text));
         try {
-            queued.get();
+            debugLog.info("Macro outbound sent " + queued.get());
         } catch (InterruptedException e) {
             queued.cancel(true);
             throw e;
@@ -1878,7 +1616,6 @@ public final class AppController {
             String msg = cause == null || cause.getMessage() == null ? "Host send failed." : cause.getMessage();
             throw new IOException(msg, cause);
         }
-        debugLog.info("Macro outbound sent " + bytes.length + " char(s).");
     }
 
     private void sendMacroHost(String command) throws IOException, InterruptedException {
@@ -1906,39 +1643,27 @@ public final class AppController {
         runOnEdt(() -> noticeWindow(window, text));
     }
 
-    /**
-     * Listen FEC / End TX: Host {@code PD} (PTSend), then App TX text as ch0 data (chunked §4.8),
-     * then CTRL-D ({@code $04}) so the TNC returns to receive after TX clear.
-     * After OPMODE leaves {@code PD}, restore Listen only if the TNC landed on {@code Pt}
-     * (older firmware). Newer firmware returns to {@code PN} on its own — do not send {@code PN}.
-     * Caller paints grey transcript first. FEC / End TX also clears App TX; CQ does not.
-     */
-    public void listenFecEndTx(ConnectionWindow window, String text) {
-        listenFecEndTx(window, text, "FEC / End TX", "PD");
+    /** The ways the selected modem can send FEC, connected or not. */
+    public List<FecMode> fecModes() {
+        ModemDriver asked = modem;
+        return (asked == null ? modemDrivers.create(config.getModem(), driverContext) : asked).fecModes();
     }
 
     /**
-     * @param pdCommand Host PTSend spelling captured when FEC / End TX or CQ was clicked
-     *                  ({@code PD}, {@code PD1,1}, or {@code PD2,2})
+     * Listen FEC / End TX and CQ. The FEC buttons stay locked until the modem says the send is over.
+     * Caller paints grey transcript first. FEC / End TX also clears App TX; CQ does not.
      */
-    public void listenFecEndTx(ConnectionWindow window, String text, String actionName, String pdCommand) {
-        String action = actionName == null || actionName.isBlank() ? "FEC / End TX" : actionName;
-        final String pdCmd = pdCommand == null || pdCommand.isBlank() ? "PD" : pdCommand;
+    public void sendFec(ConnectionWindow window, String text, String action, FecMode fecMode) {
         if (window == null || window.kind() != ConnectionWindow.Kind.LISTEN) {
             return;
         }
-        String payloadText = text == null ? "" : text;
-        if (payloadText.isBlank()) {
+        if (text == null || text.isBlank()) {
             noticeWindow(window, action + " — nothing to send.");
             return;
         }
-        if (!tncConnected) {
+        ModemDriver asked = modem;
+        if (!tncConnected || asked == null) {
             noticeWindow(window, action + " — TNC not connected (transcript only).");
-            return;
-        }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            noticeWindow(window, action + " — no open Host session (transcript only).");
             return;
         }
         if (!fecBusy.compareAndSet(false, true)) {
@@ -1946,235 +1671,51 @@ public final class AppController {
             return;
         }
         refreshFecControlLocks();
+        mode = AppMode.UNPROTO;
+        if (mainWindow != null) {
+            mainWindow.refreshModeLabel();
+        }
 
         Thread worker = new Thread(() -> {
-            String resultNotice = null;
-            boolean sent = false;
-            try {
-                runOnEdt(() -> {
-                    mode = AppMode.UNPROTO;
-                    if (mainWindow != null) {
-                        mainWindow.refreshModeLabel();
-                    }
-                });
-                sendHostOk(session, pdCmd);
-                byte[] body = toHostDataBytes(payloadText);
-                byte[] withEnd = new byte[body.length + 1];
-                System.arraycopy(body, 0, withEnd, 0, body.length);
-                withEnd[body.length] = RECEIVE_CHAR_CTRL_D;
-                session.sendData(0, withEnd, ARQ_HOST_TIMEOUT_MS);
-                sent = true;
-                String sentNotice = action + " — sent " + pdCmd + " + " + body.length
-                        + " char(s) + CTRL-D (grey until TX-empty).";
-                runOnEdt(() -> noticeWindow(window, sentNotice));
-                watchPostFecListenCompat(session);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                resultNotice = sent ? null : action + " — interrupted.";
-                debugLog.info(action + " interrupted");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                if (!sent) {
-                    resultNotice = action + " — " + msg;
-                }
-                debugLog.info(action + " failed: " + msg);
-            } finally {
-                fecBusy.set(false);
-                refreshFecControlLocks();
-                if (!sent) {
-                    runOnEdt(() -> {
-                        if (mode == AppMode.UNPROTO) {
-                            boolean listenOn = mainWindow != null && mainWindow.isListenSelected();
-                            mode = listenOn ? AppMode.LISTEN : AppMode.IDLE;
-                        }
-                        if (mainWindow != null) {
-                            mainWindow.refreshModeLabel();
-                        }
-                    });
-                }
+            String[] detail = {""};
+            String failure = attempt(() -> detail[0] = asked.sendFec(text, fecMode));
+            if (failure == null) {
+                runOnEdt(() -> noticeWindow(window, action + " — sent " + detail[0] + " (grey until TX-empty)."));
+                return;
             }
-            if (resultNotice != null) {
-                final String notice = resultNotice;
-                runOnEdt(() -> noticeWindow(window, notice));
-            }
-        }, "listen-fec-end-tx");
+            debugLog.info(action + " failed: " + failure);
+            runOnEdt(() -> {
+                fecOver();
+                if (mode == AppMode.UNPROTO) {
+                    boolean listenOn = mainWindow != null && mainWindow.isListenSelected();
+                    mode = listenOn ? AppMode.LISTEN : AppMode.IDLE;
+                }
+                if (mainWindow != null) {
+                    mainWindow.refreshModeLabel();
+                }
+                noticeWindow(window, action + " — " + failure);
+            });
+        }, "send-fec");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /**
-     * Poll {@code OP} until PTSend ({@code PD}) has finished. Idle ({@code $33}) is still FEC
-     * (TX about to end). When the tag leaves {@code PD}:
-     * <ul>
-     *   <li>{@code Pt} and Listen still on → {@code PN} (older firmware stays in standby)</li>
-     *   <li>{@code PN} → nothing (later firmware auto-Listen)</li>
-     *   <li>Listen off and {@code PN} → {@code Pt} (honor Listen OFF)</li>
-     * </ul>
-     * No {@code PN}/{@code Pt} while ARQ is active.
-     */
-    private void watchPostFecListenCompat(HostSession session)
-            throws IOException, InterruptedException {
-        if (session == null || !session.isOpen()) {
-            return;
-        }
-        long started = System.currentTimeMillis();
-        boolean sawPd = false;
-        while (tncConnected && session.isOpen() && !hasActiveArq()) {
-            LinkState state = readLinkState();
-            long elapsed = System.currentTimeMillis() - started;
-            if (state.mode() == LinkState.Mode.FEC) {
-                sawPd = true;
-            } else if (state.mode() == LinkState.Mode.STANDBY) {
-                restoreListen(session, state.mode(), "FEC ended");
-                return;
-            } else if (state.mode() == LinkState.Mode.LISTEN) {
-                if (sawPd || elapsed >= FEC_WAIT_ENTER_MS) {
-                    restoreListen(session, state.mode(), "FEC ended");
-                    return;
-                }
-            } else if (sawPd) {
-                debugLog.info("FEC ended — modem is in " + modeName(state) + "; Listen not restored");
-                return;
-            } else if (elapsed >= FEC_WAIT_ENTER_MS) {
-                debugLog.info("FEC watch — never saw PD OPMODE; leaving TNC as-is");
-                return;
-            }
-            if (sawPd && elapsed >= FEC_WAIT_LEAVE_MS) {
-                debugLog.info("FEC watch — still PD after " + FEC_WAIT_LEAVE_MS + " ms; not sending PN");
-                return;
-            }
-            Thread.sleep(FEC_WATCH_POLL_MS);
-        }
+    private void fecOver() {
+        fecBusy.set(false);
+        refreshFecControlLocks();
     }
 
-    /**
-     * After FEC or ARQ, align TNC {@code Pt}/{@code PN} with the Listen checkbox.
-     * {@code Pt} + Listen on → {@code PN}. Already {@code PN} + Listen on → nothing.
-     * {@code PN} + Listen off → {@code Pt}. Ignores other modes.
-     */
-    private void restoreListen(HostSession session, LinkState.Mode now, String reason)
-            throws IOException, InterruptedException {
-        if (session == null || hasActiveArq()) {
-            return;
-        }
-        boolean listenOn = mainWindow != null && mainWindow.isListenSelected();
-        if (now == LinkState.Mode.STANDBY) {
-            if (listenOn) {
-                sendHostOk(session, "PN");
-                debugLog.info(reason + " — Pt; sent PN (Listen still on)");
-                readLinkState();
-            } else {
-                debugLog.info(reason + " — Pt; Listen off, left standby");
-            }
-            return;
-        }
-        if (now == LinkState.Mode.LISTEN) {
-            if (listenOn) {
-                debugLog.info(reason + " — already PN; no Host change");
-            } else {
-                sendHostOk(session, "Pt");
-                debugLog.info(reason + " — PN but Listen off; sent Pt");
-                readLinkState();
-            }
-        }
-    }
-
-    /**
-     * Abort command succeeded. A still-active ARQ window is marked dead, which restores Listen.
-     * A window already closed, or a FEC abort, only restores Listen.
-     */
-    private void finishAbortLink(ConnectionWindow window) {
-        if (window != null && window == activeArqWindow) {
-            markArqDead(window);
-        } else {
-            restoreListenAfterArq();
-        }
-    }
-
-    /**
-     * ARQ is dead: {@code OP}, then the same Listen {@code Pt}/{@code PN} rule as FEC.
-     * Starts a worker; safe from the EDT.
-     */
-    private void restoreListenAfterArq() {
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen() || hasActiveArq()) {
-            return;
-        }
-        Thread worker = new Thread(() -> {
-            try {
-                restoreListen(session, readLinkState().mode(), "ARQ ended");
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("ARQ Listen restore interrupted");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("ARQ Listen restore failed: " + msg);
-            }
-        }, "arq-listen-compat");
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-    private void sendCh0Control(HostSession session, byte control)
-            throws IOException, InterruptedException {
-        session.sendData(0, new byte[]{control}, ARQ_HOST_TIMEOUT_MS);
-    }
-
-    /**
-     * Canned text (if any) plus a trailing control character in one ch0 payload.
-     * Empty text → the control byte alone (no extra CR).
-     */
-    static byte[] hostDataWithControl(String text, byte control) {
-        if (text == null || text.isEmpty()) {
-            return new byte[]{control};
-        }
-        byte[] body = toHostDataBytes(text);
-        byte[] out = new byte[body.length + 1];
-        System.arraycopy(body, 0, out, 0, body.length);
-        out[body.length] = control;
-        return out;
-    }
-
-    /**
-     * Normalize to Host data bytes: {@code \r\n}/{@code \n} → {@code \r}, US-ASCII.
-     * Appends a trailing CR if missing.
-     */
-    static byte[] toHostDataBytes(String text) {
-        if (text == null || text.isEmpty()) {
-            return new byte[0];
-        }
-        String normalized = text.replace("\r\n", "\n").replace('\r', '\n').replace('\n', '\r');
-        if (normalized.charAt(normalized.length() - 1) != '\r') {
-            normalized = normalized + '\r';
-        }
-        return normalized.getBytes(StandardCharsets.US_ASCII);
-    }
-
-    /**
-     * Host {@code XO} query after setup (and user {@code [INIT]}). The PK-232 keeps XMITOK
-     * across power cycles and {@code RESTART}, so the menu checkbox follows the TNC.
-     * Unknown reply or I/O failure: false (not inhibited), logged.
-     */
-    private boolean queryXmitInhibited(HostSession session) {
-        if (session == null || !session.isOpen()) {
+    /** Asked at connect, because the modem may keep it from last time. False when it can't be told. */
+    private boolean readXmitInhibited(ModemDriver asked) {
+        if (!asked.features().contains(Feature.XMIT_INHIBIT)) {
             return false;
         }
-        try {
-            HostSession.CommandResponse response = session.sendCommand("XO", ARQ_HOST_TIMEOUT_MS);
-            String value = response.text();
-            Boolean xmitOk = parseXmitOk(value);
-            debugLog.info("XO query: " + (value.isEmpty() ? "(empty)" : value)
-                    + (xmitOk == null ? " (unknown, assuming XMITOK ON)" : ""));
-            return Boolean.FALSE.equals(xmitOk);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            debugLog.info("XO query interrupted");
-            return false;
-        } catch (IOException e) {
-            String msg = e.getMessage() == null ? "failed" : e.getMessage();
-            debugLog.info("XO query failed: " + msg);
-            return false;
+        boolean[] on = {false};
+        String failure = attempt(() -> on[0] = asked.transmitInhibited());
+        if (failure != null) {
+            debugLog.info("XMIT inhibit not read: " + failure);
         }
+        return on[0];
     }
 
     private void sendHostOk(HostSession session, String mnemonic)
@@ -2186,41 +1727,23 @@ public final class AppController {
         }
     }
 
+    /** What an ARQ button does on the modem. Returns the notice to show. */
     @FunctionalInterface
-    private interface ArqHostWork {
-        void run(HostSession session) throws IOException, InterruptedException;
-    }
-
-    private void runArqHostAction(ConnectionWindow window, String actionName, ArqHostWork work) {
-        runArqHostAction(window, actionName, work, null, actionName + " — sent.", null);
-    }
-
-    private void runArqHostAction(ConnectionWindow window, String actionName, ArqHostWork work,
-            Runnable onFailure, String successNotice) {
-        runArqHostAction(window, actionName, work, onFailure, successNotice, null);
-    }
-
-    private void runArqHostAction(ConnectionWindow window, String actionName, ArqHostWork work,
-            Runnable onFailure, String successNotice, Runnable onDispatch) {
-        runArqHostAction(window, actionName, work, onFailure, () -> successNotice, onDispatch, false);
+    private interface ArqAction {
+        String run(ModemDriver modem) throws IOException, InterruptedException;
     }
 
     /**
-     * @param ordered true for text / text+control sends: run on {@link #arqTxExecutor} behind
-     *                earlier chat so the control byte cannot overtake queued text
+     * @param ordered    true for anything that sends text: it runs on {@link #arqTxExecutor} behind
+     *                   earlier chat, so it can't overtake it
+     * @param onDispatch run now, if there is a modem to ask; may be null
+     * @param onFailure  run on the EDT; may be null
      */
-    private void runArqHostAction(ConnectionWindow window, String actionName, ArqHostWork work,
-            Runnable onFailure, Supplier<String> successNotice, Runnable onDispatch, boolean ordered) {
-        if (!tncConnected) {
-            noticeWindow(window, actionName + " — TNC not connected.");
-            if (onFailure != null) {
-                onFailure.run();
-            }
-            return;
-        }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            noticeWindow(window, actionName + " — no open Host session.");
+    private void runArqAction(ConnectionWindow window, String name, boolean ordered, Runnable onDispatch,
+                              Runnable onFailure, ArqAction action) {
+        ModemDriver asked = modem;
+        if (!tncConnected || asked == null) {
+            noticeWindow(window, name + " — TNC not connected.");
             if (onFailure != null) {
                 onFailure.run();
             }
@@ -2230,72 +1753,31 @@ public final class AppController {
             onDispatch.run();
         }
         Runnable body = () -> {
-            try {
-                work.run(session);
-                String notice = successNotice == null ? "" : successNotice.get();
-                runOnEdt(() -> noticeWindow(window, notice));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("ARQ " + actionName + " interrupted");
-                runOnEdt(() -> {
-                    if (onFailure != null) {
-                        onFailure.run();
-                    }
-                    noticeWindow(window, actionName + " — interrupted.");
-                });
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("ARQ " + actionName + " failed: " + msg);
-                runOnEdt(() -> {
-                    if (onFailure != null) {
-                        onFailure.run();
-                    }
-                    noticeWindow(window, actionName + " — " + msg);
-                });
+            String[] notice = {""};
+            String failure = attempt(() -> notice[0] = action.run(asked));
+            if (failure != null) {
+                debugLog.info("ARQ " + name + " failed: " + failure);
             }
+            runOnEdt(() -> {
+                if (failure != null && onFailure != null) {
+                    onFailure.run();
+                }
+                noticeWindow(window, failure == null ? notice[0] : name + " — " + failure);
+            });
         };
         if (ordered) {
             arqTxExecutor.execute(body);
             return;
         }
-        Thread worker = new Thread(body, "arq-" + actionName.replaceAll("\\s+", "-").toLowerCase());
+        Thread worker = new Thread(body, "arq-" + name.replaceAll("\\s+", "-").toLowerCase());
         worker.setDaemon(true);
         worker.start();
     }
 
-    /**
-     * Send PTOver ({@code $1A}) as ch0 data (optionally after canned text in the same block).
-     * Locks Controls until OPMODE shows IRS then ISS again.
-     */
-    private void runHandoverAction(ConnectionWindow window, String actionName, String canned, byte control) {
-        if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()) {
-            return;
-        }
-        if (window.isLocalIrs()) {
-            noticeWindow(window, actionName + " — not ISS (use Seize to take the link).");
-            return;
-        }
-        if (!window.lockHandoverControls()) {
-            noticeWindow(window, actionName + " — handover already pending.");
-            return;
-        }
-        boolean sendComposeFirst = config.isSendAllOnCho() && window.hasComposeText();
-        AtomicReference<String> notice = new AtomicReference<>(
-                actionName + " — sent CTRL-Z; controls locked until ISS again.");
-        byte[] payload = hostDataWithControl(canned, control);
-        runArqHostAction(window, actionName, session -> {
-            String compose = takeSendAllCompose(window);
-            sendComposeBeforeControl(session, compose);
-            if (!compose.isEmpty()) {
-                notice.set(actionName + " — sent Compose, then canned text + CTRL-Z; "
-                        + "controls locked until ISS again.");
-            }
-            if (sendComposeFirst) {
-                onEdt(() -> paintCannedIfPresent(window, canned));
-            }
-            session.sendData(0, payload, ARQ_HOST_TIMEOUT_MS);
-        }, window::unlockHandoverControls, notice::get,
-                sendComposeFirst ? null : () -> paintCannedIfPresent(window, canned), true);
+    /** {@code Name — sent A + B}, leaving out what is empty. */
+    private static String sent(String name, String... parts) {
+        return name + " — sent "
+                + Stream.of(parts).filter(part -> !part.isEmpty()).collect(Collectors.joining(" + "));
     }
 
     /**
@@ -2312,17 +1794,15 @@ public final class AppController {
         return text == null ? "" : text;
     }
 
-    /** Host ch0 data for Compose. No-op when there is nothing to send. Waits for the data-ack. */
-    private void sendComposeBeforeControl(HostSession session, String composeText)
+    /** Send All on CHO: Compose goes ahead of a changeover or disconnect. Returns its part of the notice. */
+    private String sendComposeFirst(ModemDriver asked, ConnectionWindow window)
             throws IOException, InterruptedException {
-        if (composeText == null || composeText.isEmpty()) {
-            return;
+        String compose = takeSendAllCompose(window);
+        if (compose.isEmpty()) {
+            return "";
         }
-        byte[] bytes = toHostDataBytes(composeText);
-        if (bytes.length == 0) {
-            return;
-        }
-        session.sendData(0, bytes, ARQ_HOST_TIMEOUT_MS);
+        asked.sendText(compose);
+        return "Compose";
     }
 
     /** EDT drain of App TX. Empty when the buffer was blank. */
@@ -2408,6 +1888,11 @@ public final class AppController {
         @Override
         public void callFailed(String detail) {
             onEdt(() -> showCallNoAnswer(detail));
+        }
+
+        @Override
+        public void fecEnded() {
+            onEdt(AppController.this::fecOver);
         }
 
         @Override
@@ -2503,6 +1988,7 @@ public final class AppController {
             tncMycall = "";
             xmitInhibited = false;
             failPdBug("Host session closed.");
+            fecBusy.set(false);
         }
         runOnEdt(() -> {
             if (mainWindow != null) {
@@ -2589,7 +2075,7 @@ public final class AppController {
             modem = opened;
             hostSession = sessionOf(opened);
             tncMycall = result.callsign();
-            xmitInhibited = queryXmitInhibited(hostSession);
+            xmitInhibited = readXmitInhibited(opened);
         } else {
             retainOrClose(opened);
         }
@@ -2936,11 +2422,12 @@ public final class AppController {
         }
         if (enabled) {
             if (mode == AppMode.ARQ || hasActiveArq()) {
-                // Spec: Listen window may exist but inactive while ARQ active. Do not send PN.
+                // The Listen window may exist but inactive while ARQ is active.
                 ensureListenWindow(false);
                 if (mainWindow != null) {
                     mainWindow.setListenToggleSilently(true);
                 }
+                tellListen(true, false);
                 return;
             }
             enterListenHostThenUi();
@@ -2956,73 +2443,37 @@ public final class AppController {
             if (mainWindow != null) {
                 mainWindow.refreshModeLabel();
             }
-            leaveListenHostIfPn();
+            tellListen(false, false);
         }
     }
 
-    /**
-     * Listen ON: if TNC is {@code Pt}, send {@code PN}; if already {@code PN}, leave it.
-     * Any other OPMODE refuses Listen ON. No Host I/O while ARQ is active or TNC is offline.
-     */
+    /** Listen ON: shows it at once, and takes it back if the modem can't. */
     private void enterListenHostThenUi() {
-        if (!tncConnected || hasActiveArq()) {
-            applyListenUiOn();
-            return;
-        }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            applyListenUiOn();
-            return;
-        }
         applyListenUiOn();
-        if (!listenHostBusy.compareAndSet(false, true)) {
+        tellListen(true, true);
+    }
+
+    /**
+     * Keeps the modem's Listen the same as the FEC/Monitor button. The driver sees to when that is
+     * possible, so this is told of every change, during a link too.
+     *
+     * @param asked true when the user turned it on, and should hear why it couldn't be
+     */
+    private void tellListen(boolean on, boolean asked) {
+        ModemDriver told = modem;
+        if (told == null) {
             return;
         }
-        Thread worker = new Thread(() -> {
-            try {
-                LinkState state = readLinkState();
-                if (state.mode() == LinkState.Mode.LISTEN) {
-                    listenHostBusy.set(false);
-                    return;
-                }
-                if (state.mode() == LinkState.Mode.STANDBY) {
-                    sendHostOk(session, "PN");
-                    listenHostBusy.set(false);
-                    return;
-                }
-                String current = modeName(state);
-                runOnEdt(() -> {
-                    try {
-                        refuseListenOn("TNC is not in Pactor standby. Listen was not enabled.\n"
-                                + "Current mode: " + current);
-                    } finally {
-                        listenHostBusy.set(false);
-                    }
-                });
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("Listen ON interrupted");
-                runOnEdt(() -> {
-                    try {
-                        refuseListenOn("Listen ON interrupted.");
-                    } finally {
-                        listenHostBusy.set(false);
-                    }
-                });
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("Listen ON failed: " + msg);
-                runOnEdt(() -> {
-                    try {
-                        refuseListenOn("Listen ON failed: " + msg);
-                    } finally {
-                        listenHostBusy.set(false);
-                    }
-                });
+        listenExecutor.execute(() -> {
+            String failure = attempt(() -> told.setListen(on));
+            if (failure == null) {
+                return;
             }
-        }, "listen-enter");
-        worker.setDaemon(true);
-        worker.start();
+            debugLog.info("Listen " + (on ? "on" : "off") + " failed: " + failure);
+            if (on && asked) {
+                runOnEdt(() -> refuseListenOn("Listen was not turned on.\n" + failure));
+            }
+        });
     }
 
     private void applyListenUiOn() {
@@ -3057,36 +2508,6 @@ public final class AppController {
         }
         JOptionPane.showMessageDialog(mainWindow, message, "PactorRATT_Alpha",
                 JOptionPane.WARNING_MESSAGE);
-    }
-
-    /**
-     * Listen window closed / Listen OFF: if TNC is {@code PN}, send {@code Pt}.
-     * Skip while ARQ is active or TNC is offline.
-     */
-    private void leaveListenHostIfPn() {
-        if (!tncConnected || hasActiveArq()) {
-            return;
-        }
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            return;
-        }
-        Thread worker = new Thread(() -> {
-            try {
-                if (readLinkState().mode() == LinkState.Mode.LISTEN) {
-                    sendHostOk(session, "Pt");
-                    debugLog.info("Listen OFF — sent Pt (was PN)");
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("Listen OFF Host interrupted");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("Listen OFF Host failed: " + msg);
-            }
-        }, "listen-leave");
-        worker.setDaemon(true);
-        worker.start();
     }
 
     /**
@@ -3149,10 +2570,6 @@ public final class AppController {
         return null;
     }
 
-    private static String modeName(LinkState state) {
-        return state.modeName() == null ? "an unknown mode" : state.modeName();
-    }
-
     private void ensureListenWindow(boolean active) {
         boolean created = listenWindow == null;
         if (created) {
@@ -3204,7 +2621,10 @@ public final class AppController {
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
-        String call = remoteCallsign == null ? "" : remoteCallsign.trim().toUpperCase(Locale.ROOT);
+        String typed = remoteCallsign == null ? "" : remoteCallsign.trim().toUpperCase(Locale.ROOT);
+        // A leading ! is this program's short way to ask for long path.
+        boolean longPath = typed.startsWith("!") || mainWindow != null && mainWindow.isLongpathSelected();
+        String call = typed.startsWith("!") ? typed.substring(1).trim() : typed;
         if (call.isEmpty()) {
             JOptionPane.showMessageDialog(mainWindow,
                     "Enter a remote callsign.",
@@ -3212,77 +2632,40 @@ public final class AppController {
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
-        if (mainWindow != null && mainWindow.isLongpathSelected() && !call.startsWith("!")) {
-            call = "!" + call;
-        }
-        final String pgCall = call;
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            JOptionPane.showMessageDialog(mainWindow,
-                    "No open Host session.",
-                    "PactorRATT_Alpha",
-                    JOptionPane.WARNING_MESSAGE);
+        ModemDriver asked = modem;
+        if (asked == null) {
             return;
         }
 
-        int epoch = beginCalling(pgCall);
+        int epoch = beginCalling((longPath ? "!" : "") + call, asked.noAnswerSeconds());
         if (listenWindow != null && listenWindow.isDisplayable()) {
             listenWindow.uncheckAway();
         }
-        final String hostCmd = "PG" + pgCall;
         Thread worker = new Thread(() -> {
-            try {
-                HostSession.CommandResponse response =
-                        session.sendCommand(hostCmd, ARQ_HOST_TIMEOUT_MS);
-                if (!response.ok()) {
-                    throw new IOException("PG failed, status=0x"
-                            + Integer.toHexString(response.statusCode));
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("PTConn interrupted for " + pgCall);
-                runOnEdt(() -> failCallingIfCurrent(epoch, "Connect interrupted."));
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("PTConn failed for " + pgCall + ": " + msg);
-                runOnEdt(() -> failCallingIfCurrent(epoch, "Connect failed: " + msg));
+            String failure = attempt(() -> asked.call(call, longPath));
+            if (failure != null) {
+                debugLog.info("Call to " + call + " failed: " + failure);
+                runOnEdt(() -> failCallingIfCurrent(epoch, "Connect failed: " + failure));
             }
-        }, "arq-ptconn");
+        }, "arq-call");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /**
-     * Cancel an outbound call (main-window Cancel). Same Host action as ARQ Abort:
-     * Listen on → {@code PN}, else {@code Pt}. Then {@code OP} to refresh Mode.
-     */
+    /** Cancel an outbound call (main-window Cancel, or Abort in the Calling window). */
     public void cancelOutboundCall() {
         if (!calling) {
             return;
         }
         stopCallingUi();
-        HostSession session = hostSession;
-        if (session == null || !session.isOpen()) {
-            refreshModemState();
+        ModemDriver asked = modem;
+        if (asked == null) {
             return;
         }
         Thread worker = new Thread(() -> {
-            boolean aborted = false;
-            try {
-                sendHostOk(session, "TC");
-                sendHostOk(session, "RC");
-                debugLog.info("Call cancel — sent TC then RC");
-                aborted = true;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                debugLog.info("Call cancel interrupted");
-            } catch (IOException e) {
-                String msg = e.getMessage() == null ? "Host I/O failed" : e.getMessage();
-                debugLog.info("Call cancel failed: " + msg);
-            }
-            if (aborted) {
-                restoreListenAfterArq();
-            } else {
+            String failure = attempt(() -> debugLog.info("Call cancel — sent " + asked.cancelCall()));
+            if (failure != null) {
+                debugLog.info("Call cancel failed: " + failure);
                 refreshModemState();
             }
         }, "arq-call-cancel");
@@ -3321,7 +2704,8 @@ public final class AppController {
         debugLog.info(notice);
     }
 
-    private int beginCalling(String call) {
+    /** @param noAnswerSeconds how long to wait before saying so, in case the modem doesn't */
+    private int beginCalling(String call, int noAnswerSeconds) {
         int epoch = callingEpoch.incrementAndGet();
         calling = true;
         callingCallsign = call;
@@ -3329,9 +2713,10 @@ public final class AppController {
             mainWindow.setCallingDisplay(call);
         }
         if (callingTimer == null) {
-            callingTimer = new Timer(CALLING_TIMEOUT_MS, e -> onCallingTimeout());
+            callingTimer = new Timer(0, e -> showCallNoAnswer("No answer in time"));
             callingTimer.setRepeats(false);
         }
+        callingTimer.setInitialDelay(noAnswerSeconds * 1000);
         callingTimer.restart();
         debugLog.info("Calling " + call);
         return epoch;
@@ -3369,10 +2754,6 @@ public final class AppController {
         }
         debugLog.info(reason + " — " + call + " no answer");
         refreshModemState();
-    }
-
-    private void onCallingTimeout() {
-        showCallNoAnswer("Calling timeout (60 s)");
     }
 
     private void failCallingIfCurrent(int epoch, String message) {
@@ -3502,6 +2883,7 @@ public final class AppController {
         if (mainWindow != null) {
             mainWindow.setListenToggleSilently(false);
         }
+        tellListen(false, false);
         if (closing != null && closing.isDisplayable()) {
             closing.rememberBounds();
             saveConfig();
@@ -3552,7 +2934,7 @@ public final class AppController {
                 mainWindow.setListenToggleSilently(false);
                 mainWindow.refreshModeLabel();
             }
-            leaveListenHostIfPn();
+            tellListen(false, false);
             return;
         }
         boolean tracked = window == activeArqWindow;
@@ -3594,6 +2976,7 @@ public final class AppController {
         if (mainWindow != null) {
             mainWindow.setListenToggleSilently(true);
         }
+        tellListen(true, false);
         mode = AppMode.LISTEN;
         ensureListenWindow(true);
     }
@@ -3621,7 +3004,6 @@ public final class AppController {
             if (mainWindow != null) {
                 mainWindow.refreshModeLabel();
             }
-            restoreListenAfterArq();
         }
     }
 

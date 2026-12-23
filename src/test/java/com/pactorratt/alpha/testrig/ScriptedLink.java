@@ -21,6 +21,7 @@ final class ScriptedLink extends TestLink {
     private final Function<byte[], byte[]> script;
     private volatile boolean open;
     private volatile String failure;
+    private volatile int holdMs;
 
     /** @param script the reply to each write, or null for no reply */
     ScriptedLink(Function<byte[], byte[]> script) {
@@ -39,6 +40,16 @@ final class ScriptedLink extends TestLink {
     /** The next read fails, as when a USB adapter is unplugged. */
     void unplug(String message) {
         failure = message;
+    }
+
+    /** Starts {@link #written} over. */
+    synchronized void forget() {
+        written.clear();
+    }
+
+    /** The next reply comes this much later. */
+    void holdNext(int ms) {
+        holdMs = ms;
     }
 
     synchronized List<byte[]> written() {
@@ -70,7 +81,18 @@ final class ScriptedLink extends TestLink {
         }
         tell(true, data, data.length);
         byte[] reply = script.apply(data);
-        if (reply != null) {
+        int hold = holdMs;
+        holdMs = 0;
+        if (reply != null && hold > 0) {
+            Thread.startVirtualThread(() -> {
+                try {
+                    Thread.sleep(hold);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                inbound.add(reply);
+            });
+        } else if (reply != null) {
             inbound.add(reply);
         }
     }

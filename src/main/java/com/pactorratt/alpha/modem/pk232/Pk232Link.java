@@ -42,6 +42,9 @@ final class Pk232Link {
         void send() throws IOException, InterruptedException;
     }
 
+    /** Told when a call or link is over, however it ended, so Listen can be put back. */
+    private final Runnable freed;
+
     /** From IRS and idle to the first cycle that is counted. */
     static final int IDLE_WATCH_ARM_MS = 200;
     static final int CYCLE_MS = 1_250;
@@ -67,6 +70,7 @@ final class Pk232Link {
     private volatile boolean stopped;
 
     // What the TNC has said so far. Guarded by this.
+    private boolean calling;
     private boolean linked;
     private String peer = "";
     private boolean longPath;
@@ -77,9 +81,12 @@ final class Pk232Link {
     private int repliesWithoutLink;
     private Role role;
     private Activity activity;
+    /** How many times idle has been pushed. */
+    private int idles;
     private ScheduledFuture<?> idleWatch;
 
-    Pk232Link(ModemListener listener, Poll poll, DebugLog debugLog, Consumer<String> monitorNote) {
+    Pk232Link(ModemListener listener, Poll poll, Runnable freed, DebugLog debugLog, Consumer<String> monitorNote) {
+        this.freed = freed;
         this.listener = listener;
         this.poll = poll;
         this.debugLog = debugLog;
@@ -92,6 +99,60 @@ final class Pk232Link {
         linked = false;
         watchIdleIrs();
         poller.shutdown();
+    }
+
+    /** A call is starting, so whatever link there was is over. */
+    synchronized void calling() {
+        calling = true;
+        linked = false;
+        timedOut = false;
+        watchIdleIrs();
+    }
+
+    /** The call or link was given up from this end. Says so if the TNC hasn't. */
+    synchronized void abandoned() {
+        calling = false;
+        if (linked) {
+            end("aborted");
+        }
+        watchIdleIrs();
+    }
+
+    synchronized boolean busy() {
+        return calling || linked;
+    }
+
+    synchronized boolean linked() {
+        return linked;
+    }
+
+    /** False too while the role isn't known. */
+    synchronized boolean sending() {
+        return role == Role.ISS;
+    }
+
+    synchronized int idles() {
+        return idles;
+    }
+
+    /** Waits for an idle push after the first {@code seen}. @return false if none came in time */
+    synchronized boolean awaitIdle(int seen, long timeoutMs) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        while (idles == seen) {
+            long left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            if (left <= 0 || stopped) {
+                return false;
+            }
+            wait(left);
+        }
+        return true;
+    }
+
+    private void end(String detail) {
+        linked = false;
+        timedOut = false;
+        listener.linkDown(detail);
+        freed.run();
     }
 
     /** On the session's reader thread. */
@@ -135,9 +196,14 @@ final class Pk232Link {
         String disconnected = LinkMessageParser.disconnectedPeer(frame);
         if (status >= 0) {
             activity = activity(status);
+            if (activity == Activity.IDLE) {
+                idles++;
+                notifyAll();
+            }
             listener.stateChanged(LinkState.of(activity));
             pollSoon();
         } else if (connected != null) {
+            calling = false;
             linked = true;
             peer = VIA_LONGPATH.matcher(connected).replaceFirst("");
             longPath = !peer.equals(connected);
@@ -147,17 +213,16 @@ final class Pk232Link {
             role = null;
             listener.linkUp(peer, longPath);
         } else if (disconnected != null) {
-            boolean afterTimeout = timedOut;
-            linked = false;
-            timedOut = false;
-            listener.linkDown(afterTimeout ? "Timeout (" + disconnected + ")" : "DISCONNECTED: " + disconnected);
+            end(timedOut ? "Timeout (" + disconnected + ")" : "DISCONNECTED: " + disconnected);
         } else if (LinkMessageParser.isTimeout(frame)) {
             // The same words mean two things: the link timed out, or a call got no answer.
             if (linked) {
                 timedOut = true;
                 debugLog.info("Link Timeout");
             } else {
+                calling = false;
                 listener.callFailed("Call Timeout ($50)");
+                freed.run();
             }
         }
         watchIdleIrs();
@@ -165,7 +230,7 @@ final class Pk232Link {
 
     private void opmode(OpmodeParser.Decoded reply) {
         LinkState state = state(reply);
-        if (state.role() != null) {
+        if (state.role() != null && state.mode() == Mode.ARQ) {
             role = state.role();
         }
         // The activity is left out: UBIT 10 is never behind, and this reply can be.
@@ -175,10 +240,8 @@ final class Pk232Link {
                 seenInOpmode = true;
             } else if (seenInOpmode || ++repliesWithoutLink >= 2) {
                 // Only when DISCONNECTED: was missed, or the link was aborted, which sends none.
-                linked = false;
-                timedOut = false;
                 String shown = reply.wLabel == null ? state.modeName() : reply.wLabel;
-                listener.linkDown("OPMODE " + shown + " (no $50 DISCONNECTED)");
+                end("OPMODE " + shown + " (no $50 DISCONNECTED)");
             }
         }
         watchIdleIrs();
