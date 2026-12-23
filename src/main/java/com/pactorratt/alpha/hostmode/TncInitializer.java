@@ -2,6 +2,7 @@ package com.pactorratt.alpha.hostmode;
 
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.HostCommandIni;
+import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.util.DebugLog;
 
@@ -11,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Opens the serial port, enters Host Mode, runs compatibility checks, and applies coded init.
@@ -53,6 +55,7 @@ public final class TncInitializer {
     }
 
     private final DebugLog debugLog;
+    private final Supplier<ByteLink> links;
     private final SerialByteListener serialTap;
     private final StartupMessageUi startupUi;
     private final CompatInfoUi compatInfoUi;
@@ -60,11 +63,13 @@ public final class TncInitializer {
     private final InitWarningUi initWarningUi;
     private final HostCommandIni hostCommandIni;
 
-    public TncInitializer(DebugLog debugLog, SerialByteListener serialTap,
+    /** @param links makes the unopened link each connect uses */
+    public TncInitializer(DebugLog debugLog, Supplier<ByteLink> links, SerialByteListener serialTap,
                           StartupMessageUi startupUi, CompatInfoUi compatInfoUi,
                           CompatNotifyUi compatNotifyUi, InitWarningUi initWarningUi,
                           Path configDir) {
         this.debugLog = Objects.requireNonNull(debugLog);
+        this.links = Objects.requireNonNull(links);
         this.serialTap = serialTap;
         this.startupUi = startupUi;
         this.compatInfoUi = compatInfoUi;
@@ -81,7 +86,7 @@ public final class TncInitializer {
         Objects.requireNonNull(config, "config");
         HostSession session = null;
         try {
-            session = new HostSession(debugLog);
+            session = new HostSession(debugLog, links.get());
             if (serialTap != null) {
                 session.addSerialByteListener(serialTap);
             }

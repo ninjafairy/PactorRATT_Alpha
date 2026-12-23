@@ -2,6 +2,16 @@
 
 Firmware notes are from the PK-232MBX image dated 5 March 1993 (product byte `$C2`). The listing is a reconstructed disassembly. Command names in ROM are stored with bit 7 set on the last character, and the Host mnemonic is the first two stored name bytes reversed.
 
+## Text right after `PD` can lose characters
+
+Seen once, 2026-12-22, on v7.2 (`98 08 10 C2`), in 12 FEC sends whose text was checked at the other end. The program sent `FEC Normal test` and the other station received `F Normal test`.
+
+The first 8-character block arrived as `F Normal`, full and in order, so the `EC` was most likely gone before the TNC built the block, not lost on the way across. The Host data ack was a normal `$00`.
+
+The program sends the text as soon as `PD` is acknowledged. In every recording, the text is still arriving, or has only just arrived, when the TNC reports its own change to FEC (`$50 3`, about 15 to 100 ms after the text starts). The likely cause is that the TNC misses serial characters while it changes modes. That is not proven. If it is right, waiting for the `$50 3` or for an `OP` reply of `PD` before sending the text would prevent it.
+
+The recording is in `src/test/resources/pk232-fec-lost-characters`.
+
 ## Host `PD` (PTSend) ignores the repeat count
 
 The manual says `PD` `n,x` sets the baud (`n` = 1 for 100, 2 for 200) and how many times each packet is sent (`x` = 1–5). With no arguments the default is `1,2`. Host status `00` only means the command was accepted. It does not mean `n,x` were applied.

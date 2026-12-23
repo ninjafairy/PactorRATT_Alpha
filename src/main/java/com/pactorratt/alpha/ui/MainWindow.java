@@ -134,6 +134,10 @@ public final class MainWindow extends JFrame {
     public MainWindow(AppController app) {
         super("PactorRATT_Alpha" + BuildInfo.titleTag());
         this.app = app;
+        // Names let a test build find these. Nothing in the program reads them.
+        callsignField.setName("callsign");
+        longpathToggle.setName("longpath");
+        callingLabel.setName("calling");
         frequencyRow = new FrequencyRow(app);
         root.add(buddiesNode);
         root.add(heardNode);

@@ -2,6 +2,8 @@ package com.pactorratt.alpha.app;
 
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.ConfigStore;
+import com.pactorratt.alpha.serial.ByteLink;
+import com.pactorratt.alpha.serial.SerialPortService;
 import com.pactorratt.alpha.ui.MainWindow;
 import com.pactorratt.alpha.ui.MissingSettingsDialog;
 import com.pactorratt.alpha.ui.StartupWarningDialog;
@@ -16,6 +18,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Entry point. Portable root is the folder containing the uberjar (or {@code user.dir} in an IDE).
@@ -50,6 +54,18 @@ public final class PactorRattAlphaApp {
     }
 
     public static void main(String[] args) {
+        run(SerialPortService::new, controller -> {
+        });
+    }
+
+    /**
+     * Starts the program.
+     *
+     * @param links     makes the unopened link each TNC connect uses
+     * @param onStarted told the controller on the event thread, once the main window is up and before
+     *                  auto-connect. Not called when the user cancels or startup fails.
+     */
+    public static void run(Supplier<ByteLink> links, Consumer<AppController> onStarted) {
         Path portableRoot = resolvePortableRoot();
         StatusFile status = new StatusFile(portableRoot, BuildInfo.shownBuild().orElse(null));
         // First thing, on this thread: once main returns, a second copy could pass the check before
@@ -69,7 +85,7 @@ public final class PactorRattAlphaApp {
         SwingUtilities.invokeLater(() -> {
             Started started;
             try {
-                started = startUpToMainWindow(portableRoot, status);
+                started = startUpToMainWindow(portableRoot, status, links);
             } catch (Throwable t) {
                 StartupFailure.fail(t, portableRoot, status);
                 return;
@@ -79,6 +95,7 @@ public final class PactorRattAlphaApp {
                 System.exit(0);
                 return;
             }
+            onStarted.accept(started.controller());
             // A second turn, so the main window paints before ready.
             SwingUtilities.invokeLater(() -> {
                 status.setReady();
@@ -94,7 +111,8 @@ public final class PactorRattAlphaApp {
     }
 
     /** Runs on the event thread, inside the startup-failure catch. */
-    private static Started startUpToMainWindow(Path portableRoot, StatusFile status) {
+    private static Started startUpToMainWindow(Path portableRoot, StatusFile status,
+                                               Supplier<ByteLink> links) {
         setLookAndFeel();
         Path configDir = ConfigStore.configDir(portableRoot);
         DebugLog.sweepOldLogs(configDir);
@@ -135,7 +153,7 @@ public final class PactorRattAlphaApp {
             }
         }
 
-        AppController controller = new AppController(portableRoot, configStore, config);
+        AppController controller = new AppController(portableRoot, configStore, config, links);
         MainWindow main = new MainWindow(controller);
         controller.setMainWindow(main);
         DebugLog debugLog = controller.debugLog();

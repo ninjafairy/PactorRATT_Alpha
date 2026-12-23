@@ -1,0 +1,11 @@
+# calls N0AAA N0BBB
+2026-12-22T12:20:50.148 DO menu: TNC > Dev Tools > Debug Monitor…
+2026-12-22T12:20:50.199 DO other:Debug Monitor: type command "HP"
+2026-12-22T12:20:50.206 UI opened: TNC Debug Monitor
+2026-12-22T12:20:50.209 DO other:Debug Monitor: type payload "N"
+2026-12-22T12:20:50.212 DO other:Debug Monitor: press Send
+2026-12-22T12:20:50.213 TX 01 4F 48 50 4E 17
+2026-12-22T12:20:50.372 RX 01
+2026-12-22T12:20:50.373 RX 4F 48 50 00 17
+2026-12-22T12:20:52.772 DO other:Debug Monitor: close
+2026-12-22T12:20:52.787 UI closed: TNC Debug Monitor

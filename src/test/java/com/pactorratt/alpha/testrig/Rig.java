@@ -1,0 +1,248 @@
+package com.pactorratt.alpha.testrig;
+
+import com.google.gson.JsonObject;
+import com.pactorratt.alpha.config.AppConfig;
+import com.pactorratt.alpha.config.CommitMode;
+import com.pactorratt.alpha.config.ConfigStore;
+import com.pactorratt.alpha.config.HostCommandIni;
+import com.pactorratt.alpha.config.MacroFile;
+import com.pactorratt.alpha.logging.LoggingProgram;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.util.List;
+
+/** The two stations, and the moves every scenario is built from. */
+final class Rig {
+
+    static final String MACRO = "rig-macro";
+    private static final String NO_SUCH_PORT = "COM254";
+
+    /**
+     * How station A is set up for a scenario. B always has the plain setup.
+     *
+     * @param initLines  extra {@code [INIT]} lines in {@code config.ini}
+     * @param xmitEnable the XMIT enable on launch setting
+     * @param badPort    A's COM port doesn't exist, so it stays disconnected
+     */
+    record Setup(String initLines, boolean xmitEnable, boolean badPort) {
+        static final Setup PLAIN = new Setup("", false, false);
+    }
+
+    final Station a;
+    final Station b;
+    private final String portA;
+    private final String portB;
+    private final int baud;
+    private final boolean real;
+    private Setup current;
+
+    Rig(Station a, Station b, String portA, String portB, int baud, boolean real) {
+        this.a = a;
+        this.b = b;
+        this.portA = portA;
+        this.portB = portB;
+        this.baud = baud;
+        this.real = real;
+    }
+
+    /** A time limit: short for the simulated TNCs, long enough for Pactor at 100 baud for real ones. */
+    int secs(int simulated, int hardware) {
+        return real ? hardware : simulated;
+    }
+
+    // ---- between scenarios
+
+    /** Both stations running, connected and idle, with nothing open but the main window. */
+    void ready(Setup setup) throws IOException {
+        if (!setup.equals(current) && a.running() && !a.exit()) {
+            throw new Station.Failed("A had to be stopped by force");
+        }
+        start(a, portA, setup);
+        current = setup;
+        start(b, portB, Setup.PLAIN);
+        for (Station s : List.of(a, b)) {
+            if (s == a && setup.badPort()) {
+                continue;
+            }
+            connect(s);
+            closeFinishedLinks(s);
+            closeTools(s);
+            listen(s, false);
+            settle(s);
+        }
+    }
+
+    private void start(Station s, String port, Setup setup) throws IOException {
+        if (s.running()) {
+            return;
+        }
+        writeSettings(s, port, setup);
+        s.start();
+    }
+
+    /** After a failure: get both TNCs off the air and start over. */
+    void recover() {
+        current = null;
+        for (Station s : List.of(a, b)) {
+            s.exit();
+        }
+    }
+
+    private void writeSettings(Station s, String port, Setup setup) throws IOException {
+        ConfigStore store = new ConfigStore(s.folder);
+        AppConfig config = new AppConfig();
+        config.setCallsign(s.call);
+        config.setComPort(setup.badPort() ? NO_SUCH_PORT : port);
+        config.setBaudRate(baud);
+        config.setDataBits(8);
+        config.setStopBits(1);
+        config.setParity("NONE");
+        config.setFlowControl("NONE");
+        config.setCommitMode(CommitMode.LINE);
+        config.setListenOnStart(false);
+        config.setAutoConnectTnc(false);
+        config.setXmitEnableOnLaunch(setup.xmitEnable());
+        config.setDebugLogEnabled(true);
+        config.setSendAllOnCho(true);
+        config.setSuppressConnectFrames(false);
+        config.setCannedHandoverText("KKK");
+        config.setCannedDisconnectText("SK");
+        config.setCannedCqText("CQ CQ de " + s.call);
+        config.setCannedCqFooter("K");
+        config.setCqRepeat(2);
+        // Never a real logging program: a test contact must not reach a real log.
+        config.setLoggingProgram(LoggingProgram.NONE);
+        int x = s == a ? 20 : 720;
+        config.setWindowMain(x + ",20,460,560");
+        config.setWindowArq((x + 60) + ",200,640,520");
+        config.setWindowFec((x + 60) + ",120,715,520");
+        store.save(config);
+
+        HostCommandIni ini = new HostCommandIni(store.configDir());
+        Files.deleteIfExists(ini.file());
+        ini.ensureFile();
+        Files.writeString(ini.file(), setup.initLines().replace("\n", "\r\n"),
+                StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        MacroFile macros = new MacroFile(store.configDir());
+        Files.deleteIfExists(macros.file());
+        macros.ensureFile();
+        macros.add(MACRO, List.of("typed by macro", ">sent by macro", ">>literal arrow", "\\XO Y"));
+    }
+
+    // ---- moves
+
+    void connect(Station s) {
+        if (!s.state().connected()) {
+            s.menu("TNC", "Connect");
+            s.waitFor("TNC connection", 60, Station.State::connected);
+        }
+    }
+
+    void disconnect(Station s) {
+        s.menu("TNC", "Disconnect");
+        s.waitFor("TNC disconnect", 20, state -> !state.flag("connected") && !state.flag("busy"));
+        settle(s);
+    }
+
+    void listen(Station s, boolean on) {
+        boolean now = s.state().window("fec") != null;
+        if (on && !now) {
+            s.press("main", "FEC/Monitor");
+            s.waitFor("FEC window", 20, state -> state.window("fec") != null);
+        } else if (!on && now) {
+            s.close("fec");
+            s.waitFor("FEC window closed", 20, state -> state.window("fec") == null);
+        }
+        settle(s);
+    }
+
+    void startCall(Station from, String call) {
+        from.type("main", "callsign", call);
+        from.press("main", "Begin ARQ");
+    }
+
+    /** Calls and waits until both sides show the link and know who is sending. */
+    void link(Station from, Station to) {
+        startCall(from, to.call);
+        from.waitFor("link", secs(10, 90), Station.State::linked);
+        to.waitFor("link", secs(10, 90), Station.State::linked);
+        from.waitFor("ISS after calling", secs(10, 60), Station.State::iss);
+        to.waitFor("IRS after being called", secs(10, 60), Station.State::irs);
+        settle(from);
+        settle(to);
+    }
+
+    void send(Station s, String window, String text) {
+        s.type(window, "compose", text);
+        s.press(window, "Send");
+    }
+
+    void waitForText(Station s, String window, String text) {
+        s.waitFor("\"" + text + "\" in the transcript", secs(20, 300),
+                state -> state.field(window, "transcript").contains(text));
+    }
+
+    void waitForTurn(Station iss, Station irs) {
+        iss.waitFor("ISS", secs(10, 120), Station.State::iss);
+        irs.waitFor("IRS", secs(10, 120), Station.State::irs);
+        settle(iss);
+        settle(irs);
+    }
+
+    void waitForLinkEnd() {
+        a.waitFor("end of the link", secs(20, 300), state -> !state.linked());
+        b.waitFor("end of the link", secs(20, 300), state -> !state.linked());
+        settle(a);
+        settle(b);
+    }
+
+    void hangUp(Station iss) {
+        iss.press("arq", "Disconnect now");
+        waitForLinkEnd();
+    }
+
+    /** Abort takes two presses. */
+    void abort(Station s, String window) {
+        s.press(window, "Abort");
+        s.press(window, "Press|Again");
+        s.waitFor("[Abort successful]", secs(20, 60),
+                state -> state.field(window, "transcript").contains("[Abort successful]"));
+    }
+
+    void settle(Station s) {
+        s.settle(secs(1000, 2500));
+    }
+
+    void closeFinishedLinks(Station s) {
+        for (int i = 0; i < 10; i++) {
+            List<JsonObject> open = s.state().windows("arq");
+            if (open.isEmpty()) {
+                return;
+            }
+            int before = open.size();
+            s.close("arq");
+            s.waitFor("ARQ window closed", 10, state -> state.windows("arq").size() < before);
+        }
+    }
+
+    private void closeTools(Station s) {
+        for (JsonObject tool : s.state().windows("other")) {
+            s.close("other:" + tool.get("title").getAsString());
+        }
+    }
+
+    static void check(boolean ok, String what) {
+        if (!ok) {
+            throw new Station.Failed(what);
+        }
+    }
+
+    /** A scenario's steps, which may fail with {@link Station.Failed}. */
+    @FunctionalInterface
+    interface Steps {
+        void run(Rig rig) throws IOException;
+    }
+}

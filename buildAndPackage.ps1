@@ -20,6 +20,15 @@ if (-not (Test-Path $jar)) {
     Write-Error "Packaged jar not found at $jar"
 }
 
+# The test rig can press this program's buttons from a script, so it must never be in a released jar.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::OpenRead($jar)
+$rig = @($zip.Entries | Where-Object { $_.FullName -like "*/testrig/*" })
+$zip.Dispose()
+if ($rig.Count -gt 0) {
+    Write-Error "The jar contains test rig code, so it was not added to Builds."
+}
+
 $versionFile = Join-Path $PSScriptRoot "version.properties"
 $version = (Select-String -Path $versionFile -Pattern '^pactorrattVersion=(.*)$').Matches[0].Groups[1].Value.Trim()
 $idMatch = Select-String -Path $versionFile -Pattern '^experimentalId=(.*)$'

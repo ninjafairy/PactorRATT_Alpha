@@ -1,8 +1,8 @@
 package com.pactorratt.alpha.hostmode;
 
 import com.pactorratt.alpha.config.AppConfig;
+import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.SerialByteListener;
-import com.pactorratt.alpha.serial.SerialPortService;
 import com.pactorratt.alpha.util.DebugLog;
 
 import java.io.ByteArrayOutputStream;
@@ -49,7 +49,7 @@ public final class HostSession implements AutoCloseable {
         }
     }
 
-    private final SerialPortService serial = new SerialPortService();
+    private final ByteLink serial;
     private final DebugLog debugLog;
     private final HostFrameCodec.FrameParser parser = new HostFrameCodec.FrameParser();
     /** Waiter queue for CTL {@code 0x4F} command responses (incl. OGG / MM). */
@@ -69,8 +69,9 @@ public final class HostSession implements AutoCloseable {
     private Thread readerThread;
     private volatile TncState state = TncState.UNKNOWN;
 
-    public HostSession(DebugLog debugLog) {
+    public HostSession(DebugLog debugLog, ByteLink serial) {
         this.debugLog = Objects.requireNonNull(debugLog);
+        this.serial = Objects.requireNonNull(serial);
     }
 
     public TncState state() {

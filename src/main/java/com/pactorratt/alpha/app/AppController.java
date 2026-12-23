@@ -16,6 +16,7 @@ import com.pactorratt.alpha.hostmode.LinkMessageParser;
 import com.pactorratt.alpha.hostmode.OpmodeParser;
 import com.pactorratt.alpha.hostmode.TncInitializer;
 import com.pactorratt.alpha.radio.Frequency;
+import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.ui.CompatNotifyDialog;
 import com.pactorratt.alpha.ui.CompatWarningDialog;
@@ -224,8 +225,10 @@ public final class AppController {
      * @param configStore the store startup read {@code settings.json} through, so saves keep the
      *                    settings this build doesn't know
      * @param config      the settings startup loaded, after any prompt for missing ones
+     * @param links       makes the unopened link each TNC connect uses
      */
-    public AppController(Path portableRoot, ConfigStore configStore, AppConfig config) {
+    public AppController(Path portableRoot, ConfigStore configStore, AppConfig config,
+                         Supplier<ByteLink> links) {
         this.portableRoot = Objects.requireNonNull(portableRoot);
         this.configStore = Objects.requireNonNull(configStore);
         this.macroFile = new MacroFile(configStore.configDir());
@@ -233,7 +236,7 @@ public final class AppController {
         this.debugLog = new DebugLog(portableRoot);
         this.debugLog.setEnabled(config.isDebugLogEnabled());
         this.tncInitializer = new TncInitializer(
-                debugLog, serialTapFanout, this::showStartupMessageOnEdt, this::showCompatInfoOnEdt,
+                debugLog, links, serialTapFanout, this::showStartupMessageOnEdt, this::showCompatInfoOnEdt,
                 this::showCompatNotifyOnEdt, this::showInitWarningOnEdt, configStore.configDir());
         this.tncConnected = false;
         frequencySaveTimer.setRepeats(false);

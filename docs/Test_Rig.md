@@ -1,0 +1,94 @@
+# Two-station test rig
+
+Runs two copies of PactorRATT, one per PK-232, and works them by script: it presses the real buttons, records every byte to and from each TNC, and checks what each window shows. It exists to prove that moving the PK-232 code into a driver changes nothing.
+
+The rig is test code in `src/test/java/com/pactorratt/alpha/testrig`. It is never in a normal jar, and `buildAndPackage.ps1` stops if it ever finds it there.
+
+## Before you connect anything
+
+- Join the two TNCs with an audio cable: each one's transmit audio to the other's receive audio, plus ground. The pins are in the PK-232 manual.
+- **No radio connected to either TNC.** The script transmits without asking.
+- Check by hand first that the two can link over the cable. Nothing below works until they do.
+- Connecting runs the normal setup, so both TNCs get PactorRATT's settings.
+
+## Running it
+
+See what it can do, or try it with simulated TNCs and no hardware:
+
+```powershell
+.\testStations.ps1 -List
+```
+
+```powershell
+.\testStations.ps1 -Sim
+```
+
+First try with real TNCs. Put in your own ports. `-Cable` is your word that no radio is connected:
+
+```powershell
+.\testStations.ps1 -Port1 COM5 -Port2 COM6 -Cable -Only connect,call-answered
+```
+
+Record the baseline. It is saved only if every scenario passes:
+
+```powershell
+.\testStations.ps1 -Port1 COM5 -Port2 COM6 -Cable -SaveBaseline src\test\resources\pk232-baseline
+```
+
+Check a later version against it:
+
+```powershell
+.\testStations.ps1 -Port1 COM5 -Port2 COM6 -Cable -Compare src\test\resources\pk232-baseline
+```
+
+There are two baselines, so each TNC had a turn as station A, which does most of the work. The program sent both firmware versions exactly the same commands, so either baseline works for comparing, whichever way round the ports are. The second one is there for its replies.
+
+| Folder in `src\test\resources` | Station A (`-Port1`) | Station B (`-Port2`) |
+|---|---|---|
+| `pk232-baseline` | v7.0a | v7.2 |
+| `pk232-baseline-swapped` | v7.2 | v7.0a |
+
+Without the TNCs at hand, compare a simulated run with the same real baseline. That catches a changed command, but not a TNC that reacts differently to it:
+
+```powershell
+.\testStations.ps1 -Sim -Compare src\test\resources\pk232-baseline
+```
+
+Leave both sets of windows alone while it runs. They open, close and take the focus.
+
+Other options: `-Only a,b` runs some scenarios, `-Baud` sets the port speed (9600), `-Call1` and `-Call2` set the callsigns (N0AAA and N0BBB), `-NoBuild` reuses the last test jar, and `-SimNewFirmware` simulates firmware that returns to Listen after FEC.
+
+## What you get
+
+Each run has its own folder in `target\teststation`:
+
+- `report.txt`: pass or fail for each scenario, and why.
+- `captures\<scenario>-A.txt` and `-B.txt`: each station's bytes in both directions, what the script did, and what the windows showed, with times. Both use this PC's clock.
+- `A` and `B`: the two station folders, with their settings and debug logs.
+
+Print a capture as readable steps:
+
+```powershell
+.\testStations.ps1 -Show target\teststation\<run>\captures\seize-B.txt
+```
+
+## How runs are compared
+
+Two correct runs never match byte for byte, so the comparison uses the commands and text each action sent, in order. Three things are left out: `OP` polls, which depend on timing; repeated `TC`, `RC` rounds in one abort; and the random text of the PD bug check. Callsigns don't have to match.
+
+A renamed button counts as a difference, because the button press is part of the script. Record the scenario again when that is on purpose.
+
+## In the unit tests
+
+`BaselineTest` uses the recordings in every build, with no hardware. It replays the connect sequence and checks that the program still sends exactly the same bytes, and it checks that every frame the two TNCs sent is understood. As each flow moves into the driver, its recording gets replayed the same way.
+
+## A failure that isn't your change
+
+An FEC scenario can fail now and then because the TNC loses a character or two at the start of the text. It happened once in 12 checked FEC sends. See "Text right after `PD` can lose characters" in [`BugsQuirks.md`](BugsQuirks.md). Run the scenario again before looking for a cause in the code.
+
+## Limits
+
+- **The simulated TNCs prove nothing about real ones.** They follow the reply formats in our docs, but the link is made up. They are for checking the rig and catching mistakes early. The runner won't save a baseline from them.
+- Unplugging the USB cable during a link has to be tried by hand.
+- Each station folder is marked with `cable-test-station.txt`. The test jar won't start anywhere else.
+- No contact is ever sent to a logging program. The stations' settings have logging off.

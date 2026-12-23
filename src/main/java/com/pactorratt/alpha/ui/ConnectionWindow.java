@@ -243,6 +243,13 @@ public final class ConnectionWindow extends JFrame {
         this.app = app;
         this.kind = kind;
         this.titleCall = titleCall;
+        // Names let a test build find these. Nothing in the program reads them.
+        transcript.setName("transcript");
+        appTxBuffer.setName("appTx");
+        compose.setName("compose");
+        noticeLabel.setName("notice");
+        statusPrefix.setName("role");
+        txChip.setName("linkStatus");
         buildUi();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(enterKeyDispatcher);
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
@@ -2838,6 +2845,7 @@ public final class ConnectionWindow extends JFrame {
 
         void setState(State state) {
             this.state = state == null ? State.STANDBY : state;
+            putClientProperty("state", this.state.name());
             setFont(bold(this.state) ? BOLD : PLAIN);
             syncMotion();
             repaint();

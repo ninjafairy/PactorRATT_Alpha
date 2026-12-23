@@ -13,7 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Native read/write do not take {@code ioLock}, so a hung COM read cannot block Host TX
  * or window-open logic. {@link #isOpen()} is a volatile flag only.
  */
-public final class SerialPortService {
+public final class SerialPortService implements ByteLink {
 
     private static final int READ_TIMEOUT_MS = 50;
 
@@ -26,16 +26,19 @@ public final class SerialPortService {
     public SerialPortService() {
     }
 
+    @Override
     public void addByteListener(SerialByteListener listener) {
         if (listener != null) {
             listeners.add(listener);
         }
     }
 
+    @Override
     public void removeByteListener(SerialByteListener listener) {
         listeners.remove(listener);
     }
 
+    @Override
     public void open(AppConfig config) throws IOException {
         synchronized (ioLock) {
             closeLocked();
@@ -65,6 +68,7 @@ public final class SerialPortService {
         }
     }
 
+    @Override
     public void close() {
         synchronized (ioLock) {
             closeLocked();
@@ -82,10 +86,12 @@ public final class SerialPortService {
     }
 
     /** Lock-free flag; never calls into jSerialComm. */
+    @Override
     public boolean isOpen() {
         return opened;
     }
 
+    @Override
     public void write(byte[] data) throws IOException {
         write(data, 0, data.length);
     }
@@ -106,6 +112,7 @@ public final class SerialPortService {
         notifyListeners(true, Arrays.copyOfRange(data, off, off + len));
     }
 
+    @Override
     public int read(byte[] buf) throws IOException {
         if (buf == null || buf.length == 0) {
             return 0;
@@ -149,6 +156,7 @@ public final class SerialPortService {
         }
     }
 
+    @Override
     public String portName() {
         SerialPort p = port;
         return p == null ? "" : p.getSystemPortName();

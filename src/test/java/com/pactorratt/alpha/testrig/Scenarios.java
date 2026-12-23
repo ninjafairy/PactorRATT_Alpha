@@ -1,0 +1,350 @@
+package com.pactorratt.alpha.testrig;
+
+import com.pactorratt.alpha.testrig.Rig.Setup;
+import com.pactorratt.alpha.testrig.Rig.Steps;
+
+import java.util.List;
+
+/**
+ * Everything the PK-232 does today that a later step must not change. Each starts with both stations
+ * connected and idle. Names are the capture file names, so renaming one drops its baseline.
+ */
+final class Scenarios {
+
+    record Scenario(String name, String about, Setup setup, Steps steps) {
+        Scenario(String name, String about, Steps steps) {
+            this(name, about, Setup.PLAIN, steps);
+        }
+    }
+
+    /** Longer than one 330-character block. */
+    private static final String LONG_TEXT = ("The quick brown fox jumps over the lazy dog 0123456789.\n").repeat(12)
+            + "Cafe with accents: caf\u00e9 \u00fcber 20\u00b0\nEND OF LONG TEXT";
+    private static final String NOBODY = "N0ZZZ";
+
+    static final List<Scenario> ALL = List.of(
+            // ---- the TNC connection
+            new Scenario("connect", "Disconnect from the TNC menu, then connect", r -> {
+                r.disconnect(r.a);
+                r.connect(r.a);
+                r.settle(r.a);
+            }),
+            new Scenario("connect-init-lines", "Extra [INIT] lines, and XMIT enable on launch",
+                    new Setup("HP N\nEA N\n", true, false), r -> {
+                r.disconnect(r.a);
+                r.connect(r.a);
+                r.settle(r.a);
+            }),
+            new Scenario("connect-cancel", "Disconnect while still connecting", r -> {
+                r.disconnect(r.a);
+                r.a.menu("TNC", "Connect");
+                Station.sleep(400);
+                r.disconnect(r.a);
+                r.a.expect("no dialog after cancelling", s -> s.dialogs().isEmpty());
+                r.connect(r.a);
+                r.settle(r.a);
+            }),
+            new Scenario("connect-no-port", "The COM port doesn't exist", new Setup("", false, true), r -> {
+                r.a.menu("TNC", "Connect");
+                r.a.waitFor("failure message", 20, s -> s.dialogs().contains("TNC connection failed"));
+                r.a.press("dialog:TNC connection failed", "OK");
+                r.a.expect("no TNC", s -> !s.connected());
+            }),
+            new Scenario("program-exit", "File > Exit with the TNC connected", r -> {
+                r.a.chooseExit();
+                Rig.check(r.a.awaitExit(20), "A did not exit by itself");
+            }),
+
+            // ---- calls
+            new Scenario("call-answered", "A calls B, then Disconnect now", r -> {
+                r.link(r.a, r.b);
+                r.hangUp(r.a);
+            }),
+            new Scenario("call-answered-listening", "The same with Listen on at both ends", r -> {
+                r.listen(r.a, true);
+                r.listen(r.b, true);
+                r.link(r.a, r.b);
+                r.hangUp(r.a);
+                r.a.expect("Listen back on", s -> s.json().get("mode").getAsString().equals("LISTEN"));
+                r.b.expect("Listen back on", s -> s.json().get("mode").getAsString().equals("LISTEN"));
+            }),
+            new Scenario("call-incoming", "B calls A, so A starts as IRS", r -> {
+                r.link(r.b, r.a);
+                r.hangUp(r.b);
+            }),
+            new Scenario("call-no-answer", "A calls a station that isn't there", r -> noAnswer(r, false)),
+            new Scenario("call-no-answer-listening", "The same with Listen on", r -> noAnswer(r, true)),
+            new Scenario("call-cancel", "A stops its own call", r -> cancelCall(r, false)),
+            new Scenario("call-cancel-listening", "The same with Listen on", r -> cancelCall(r, true)),
+            new Scenario("call-heard", "B is listening while A calls someone else", r -> {
+                r.listen(r.b, true);
+                r.startCall(r.a, NOBODY);
+                r.b.waitFor("a connect frame", r.secs(10, 60),
+                        s -> s.field("fec", "transcript").contains("<C>"));
+                Station.sleep(r.secs(1000, 8000));
+                r.a.press("dialog:Calling", "Abort");
+                r.a.waitFor("Calling window closed", 10, s -> !s.dialogs().contains("Calling"));
+                r.settle(r.a);
+                r.settle(r.b);
+            }),
+            new Scenario("call-longpath", "A calls B with Longpath checked", r -> {
+                r.a.press("main", "longpath");
+                try {
+                    r.link(r.a, r.b);
+                    r.a.expect("LONGPATH in the title", s ->
+                            s.window("arq").get("title").getAsString().contains("via LONGPATH"));
+                    r.hangUp(r.a);
+                } finally {
+                    r.a.press("main", "longpath");
+                }
+            }),
+
+            // ---- text and changeover
+            new Scenario("text-both-ways", "Text as ISS, text held as IRS, CHO after traffic", r -> {
+                r.link(r.a, r.b);
+                r.send(r.a, "arq", "hello from A");
+                r.waitForText(r.b, "arq", "hello from A");
+                r.send(r.b, "arq", "held at B");
+                r.b.expect("text held in App TX", s -> s.field("arq", "appTx").contains("held at B"));
+                r.a.press("arq", "CHO after traffic");
+                r.waitForTurn(r.b, r.a);
+                r.waitForText(r.a, "arq", "held at B");
+                r.hangUp(r.b);
+            }),
+            new Scenario("text-long", "More than one block, with characters outside ASCII", r -> {
+                r.link(r.a, r.b);
+                r.send(r.a, "arq", LONG_TEXT);
+                r.waitForText(r.b, "arq", "END OF LONG TEXT");
+                r.hangUp(r.a);
+            }),
+            new Scenario("cho-with-compose", "CHO after traffic with unsent text in Compose", r -> {
+                r.link(r.a, r.b);
+                r.a.type("arq", "compose", "left in compose");
+                r.a.press("arq", "CHO after traffic");
+                r.waitForTurn(r.b, r.a);
+                r.waitForText(r.b, "arq", "left in compose");
+                r.hangUp(r.b);
+            }),
+            new Scenario("cho-now", "Dump traffic & CHO NOW!", r -> {
+                r.link(r.a, r.b);
+                r.a.press("arq", "Dump traffic & CHO NOW!");
+                r.waitForTurn(r.b, r.a);
+                r.hangUp(r.b);
+            }),
+            new Scenario("cho-canned", "Canned CHO", r -> {
+                r.link(r.a, r.b);
+                r.a.press("arq", "Canned CHO");
+                r.waitForTurn(r.b, r.a);
+                r.waitForText(r.b, "arq", "KKK");
+                r.hangUp(r.b);
+            }),
+            new Scenario("seize", "B takes the link while IRS", r -> {
+                r.link(r.a, r.b);
+                r.b.press("arq", "Seize");
+                r.waitForTurn(r.b, r.a);
+                r.hangUp(r.b);
+            }),
+
+            // ---- ending a link
+            new Scenario("disc-when-finished", "Disc. when finished with text in Compose", r -> {
+                r.link(r.a, r.b);
+                r.a.type("arq", "compose", "last words");
+                r.a.press("arq", "Disc. when finished");
+                r.waitForLinkEnd();
+                r.waitForText(r.b, "arq", "last words");
+            }),
+            new Scenario("disc-canned", "Canned text disc.", r -> {
+                r.link(r.a, r.b);
+                r.a.press("arq", "Canned text disc.");
+                r.waitForLinkEnd();
+                r.waitForText(r.b, "arq", "SK");
+            }),
+            new Scenario("emergency-iss", "Emergency Disconnect as ISS", r -> {
+                r.link(r.a, r.b);
+                r.a.press("arq", "Disconnect");
+                r.waitForLinkEnd();
+            }),
+            new Scenario("emergency-irs", "Emergency Disconnect as IRS", r -> {
+                r.link(r.b, r.a);
+                r.a.press("arq", "Disconnect");
+                r.waitForLinkEnd();
+            }),
+            new Scenario("close-iss", "Close the window as ISS and choose Disconnect", r -> {
+                r.link(r.a, r.b);
+                closeAndDisconnect(r);
+            }),
+            new Scenario("close-irs", "Close the window as IRS and choose Disconnect", r -> {
+                r.link(r.b, r.a);
+                closeAndDisconnect(r);
+            }),
+            new Scenario("exit-linked-iss", "Exit during a link as ISS and choose Disconnect", r -> {
+                r.link(r.a, r.b);
+                exitAndDisconnect(r);
+            }),
+            new Scenario("exit-linked-irs", "Exit during a link as IRS and choose Disconnect", r -> {
+                r.link(r.b, r.a);
+                exitAndDisconnect(r);
+            }),
+            new Scenario("abort-iss", "Abort as ISS. B loses the link without a disconnect", r -> {
+                r.link(r.a, r.b);
+                r.abort(r.a, "arq");
+                r.waitForLinkEnd();
+            }),
+            new Scenario("abort-irs", "Abort as IRS. B loses the link without a disconnect", r -> {
+                r.link(r.b, r.a);
+                r.abort(r.a, "arq");
+                r.waitForLinkEnd();
+            }),
+
+            // ---- FEC
+            new Scenario("fec-normal", "Send FEC, Normal", r -> fec(r, "Normal")),
+            new Scenario("fec-fast", "Send FEC, Fast", r -> fec(r, "Fast")),
+            new Scenario("fec-200", "Send FEC, 200 baud", r -> fec(r, "200 baud")),
+            new Scenario("fec-cq", "CQ", r -> {
+                r.listen(r.a, true);
+                r.listen(r.b, true);
+                r.a.press("fec", "CQ");
+                r.waitForText(r.b, "fec", "CQ CQ de " + r.a.call);
+                fecDone(r);
+            }),
+            new Scenario("fec-abort", "Abort during FEC", r -> {
+                r.listen(r.a, true);
+                r.send(r.a, "fec", LONG_TEXT);
+                r.a.press("fec", "Send FEC");
+                r.a.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
+                Station.sleep(r.secs(1000, 4000));
+                r.abort(r.a, "fec");
+                fecDone(r);
+            }),
+            new Scenario("fec-listen-off", "Listen turned off during FEC", r -> {
+                r.listen(r.a, true);
+                r.send(r.a, "fec", "listen goes off during this");
+                r.a.press("fec", "Send FEC");
+                r.a.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
+                // The text must be on its way first, or the two could be captured in either order.
+                Station.sleep(r.secs(100, 1500));
+                r.a.close("fec");
+                fecDone(r);
+            }),
+
+            // ---- the rest
+            new Scenario("xmit-inhibit", "XMIT Inhibit on and off, and what it blocks", r -> {
+                r.listen(r.a, true);
+                r.a.menu("TNC", "XMIT Inhibit");
+                r.a.waitFor("XMIT Inhibit on", 10, s -> s.flag("xmitInhibited"));
+                r.a.expect("Begin ARQ, Send FEC and CQ blocked", s -> s.button("main", "Begin ARQ").equals("off")
+                        && s.button("fec", "Send FEC").equals("off") && s.button("fec", "CQ").equals("off"));
+                r.settle(r.a);
+                r.a.menu("TNC", "XMIT Inhibit");
+                r.a.waitFor("XMIT Inhibit off", 10, s -> !s.flag("xmitInhibited"));
+                r.a.expect("Begin ARQ back", s -> s.button("main", "Begin ARQ").equals("on"));
+                r.settle(r.a);
+            }),
+            new Scenario("mailbox", "The TNC's mailbox is on, and turned off from the ARQ window",
+                    new Setup("TL Y\n", false, false), r -> {
+                r.link(r.a, r.b);
+                r.a.waitFor("mailbox button", 10, s -> s.button("arq", "disable mailbox").equals("on"));
+                r.a.press("arq", "disable mailbox");
+                r.settle(r.a);
+                r.a.expect("no mailbox warning", s -> s.button("arq", "disable mailbox").isEmpty());
+                r.hangUp(r.a);
+            }),
+            new Scenario("macro", "A macro with all four kinds of line", r -> {
+                r.link(r.a, r.b);
+                r.a.press("arq", Rig.MACRO);
+                r.a.waitFor("macro to finish", r.secs(10, 60),
+                        s -> s.field("arq", "notice").contains(Rig.MACRO + " \u2014 done"));
+                r.a.expect("typed and literal lines in Compose", s ->
+                        s.field("arq", "compose").equals("typed by macro\n>literal arrow"));
+                r.waitForText(r.b, "arq", "sent by macro");
+                r.hangUp(r.a);
+            }),
+
+            // ---- PK-232 tools
+            new Scenario("tool-debug-command", "A command typed into the Debug Monitor", r -> {
+                r.a.menu("TNC", "Dev Tools", "Debug Monitor\u2026");
+                r.a.type("other:Debug Monitor", "command", "HP");
+                r.a.type("other:Debug Monitor", "payload", "N");
+                r.a.press("other:Debug Monitor", "Send");
+                r.settle(r.a);
+                r.a.close("other:Debug Monitor");
+            }),
+            new Scenario("tool-ubit10", "UBIT 10 turned off and on in its window", r -> {
+                r.a.menu("TNC", "Dev Tools", "UBIT 10\u2026");
+                r.settle(r.a);
+                r.a.press("other:UBIT 10", "Disable");
+                r.settle(r.a);
+                r.a.press("other:UBIT 10", "Enable");
+                r.settle(r.a);
+                r.a.close("other:UBIT 10");
+            }),
+            new Scenario("tool-display", "One reading of the front-panel lamps", r -> {
+                r.a.menu("TNC", "Dev Tools", "Display\u2026");
+                r.a.press("other:TNC Display", "Read");
+                r.settle(r.a);
+                r.a.close("other:TNC Display");
+            }),
+            new Scenario("tool-pd-bug-check", "The PD bug check", r -> {
+                r.a.menu("TNC", "Dev Tools", "PD bug check\u2026");
+                r.a.press("other:PD bug check", "Radio OFF or switch TNC to Radio 2 port");
+                r.a.press("other:PD bug check", "Check for Bug");
+                r.a.waitFor("verdict", r.secs(15, 60), s -> s.windows("other").toString()
+                        .matches("(?s).*(BUG PRESENT|PD OK|Unexpected Runtime).*"));
+                r.settle(r.a);
+                r.a.close("other:PD bug check");
+            })
+    );
+
+    private Scenarios() {
+    }
+
+    private static void noAnswer(Rig r, boolean listening) {
+        r.listen(r.a, listening);
+        r.startCall(r.a, NOBODY);
+        r.a.waitFor("\"no answer\"", r.secs(15, 90),
+                s -> s.field("main", "calling").contains("no answer"));
+        r.settle(r.a);
+    }
+
+    private static void cancelCall(Rig r, boolean listening) {
+        r.listen(r.a, listening);
+        r.startCall(r.a, NOBODY);
+        r.a.waitFor("Calling window", 10, s -> s.dialogs().contains("Calling"));
+        Station.sleep(r.secs(1000, 5000));
+        r.a.press("dialog:Calling", "Abort");
+        r.a.waitFor("Calling window closed", 10, s -> !s.dialogs().contains("Calling"));
+        r.settle(r.a);
+    }
+
+    private static void closeAndDisconnect(Rig r) {
+        r.a.close("arq");
+        r.a.waitFor("close question", 10, s -> s.dialogs().contains("Close connection"));
+        r.a.press("dialog:Close connection", "Disconnect");
+        r.waitForLinkEnd();
+        r.waitForText(r.b, "arq", "de " + r.a.call + " SK");
+    }
+
+    private static void exitAndDisconnect(Rig r) {
+        r.a.chooseExit();
+        r.a.waitFor("exit question", 10, s -> s.dialogs().contains("Exit PactorRATT_Alpha"));
+        r.a.press("dialog:Exit PactorRATT_Alpha", "Disconnect");
+        Rig.check(r.a.awaitExit(60), "A did not exit by itself");
+        r.b.waitFor("end of the link", r.secs(20, 120), s -> !s.linked());
+        r.settle(r.b);
+    }
+
+    private static void fec(Rig r, String speed) {
+        r.listen(r.a, true);
+        r.listen(r.b, true);
+        r.a.press("fec", speed);
+        r.send(r.a, "fec", "FEC " + speed + " test");
+        r.a.press("fec", "Send FEC");
+        r.waitForText(r.b, "fec", "FEC " + speed + " test");
+        fecDone(r);
+    }
+
+    private static void fecDone(Rig r) {
+        r.a.waitFor("end of FEC", r.secs(20, 300), s -> !s.flag("fecSending"));
+        r.settle(r.a);
+    }
+}

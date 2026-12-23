@@ -60,6 +60,9 @@ public final class DebugMonitorWindow extends JFrame implements SerialByteListen
         app.addSerialByteListener(this);
         rxIdleFlushTimer = new Timer(RX_IDLE_FLUSH_MS, e -> flushRxIdle());
         rxIdleFlushTimer.setRepeats(false);
+        // Names let a test build find these. Nothing in the program reads them.
+        cmdField.setName("command");
+        payloadField.setName("payload");
         buildUi();
         sendButton.setEnabled(true);
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
