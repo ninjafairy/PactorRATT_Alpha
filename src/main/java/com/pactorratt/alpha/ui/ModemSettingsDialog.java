@@ -15,11 +15,13 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.border.EmptyBorder;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridBagLayout;
 import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Which modem to use, and that modem's own options. Another modem can only be picked while disconnected.
@@ -39,6 +41,9 @@ public final class ModemSettingsDialog extends JDialog {
         types.forEach(type -> modems.addItem(type.name()));
         modems.setSelectedIndex(Math.max(0, types.indexOf(app.modemType())));
         modems.setName("modem");
+        // The width it asks for cuts the names off.
+        Dimension size = modems.getPreferredSize();
+        modems.setPreferredSize(new Dimension(size.width * 2, size.height));
         if (app.isTncConnected() || app.isTncBusy()) {
             modems.setEnabled(false);
             modems.setToolTipText("Disconnect to pick another modem.");
@@ -79,15 +84,15 @@ public final class ModemSettingsDialog extends JDialog {
         editors.clear();
         OptionValues values = app.config().modemOptions(picked().id());
         for (ModemOption<?> option : picked().options()) {
-            editors.add(editor(option, values));
+            editors.add(editor(option, values, picked()));
         }
         addGroup("Connection", true);
         addGroup("Options", false);
         pack();
     }
 
-    private static <T> OptionEditor<T> editor(ModemOption<T> option, OptionValues values) {
-        return new OptionEditor<>(option, values.get(option));
+    private static <T> OptionEditor<T> editor(ModemOption<T> option, OptionValues values, ModemType type) {
+        return new OptionEditor<>(option, values.get(option), type.modemsOwn(option));
     }
 
     private void addGroup(String title, boolean connection) {
@@ -122,7 +127,7 @@ public final class ModemSettingsDialog extends JDialog {
     /** @return true when it changed */
     private static <T> boolean store(OptionEditor<T> editor, OptionValues values) {
         T value = editor.value();
-        boolean changed = !value.equals(values.get(editor.option));
+        boolean changed = !Objects.equals(value, values.get(editor.option));
         values.set(editor.option, value);
         return changed;
     }

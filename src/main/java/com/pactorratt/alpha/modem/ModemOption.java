@@ -9,7 +9,8 @@ import java.util.List;
  * @param key        its name in {@code settings.json}. Never change one: it is in users' files.
  * @param formerKey  an older name, read when {@code key} isn't there and dropped at the next save; or null
  * @param choices    for {@code CHOICE}, the only values; for {@code NUMBER}, ones to offer, or empty
- * @param standard   the value until the user picks one
+ * @param standard   the value until the user picks one. Null leaves it to the modem, which then keeps what it
+ *                   has: see {@link ModemType#modemsOwn}.
  * @param asked      true when a wrong value could change what goes on the air or how the modem is talked
  *                   to. The user is then asked at startup when the saved one is missing or unreadable.
  * @param connection true for how the modem is reached. Changing it ends a connection.
@@ -48,6 +49,11 @@ public record ModemOption<T>(String key, String formerKey, String label, String 
     /** @param offered values to pick from, though any whole number will do; may be empty */
     public static ModemOption<Integer> number(String key, String label, List<Integer> offered, int standard) {
         return new ModemOption<>(key, null, label, "", Kind.NUMBER, offered, standard, false, false);
+    }
+
+    /** A whole number that the modem keeps itself until the user sets one. */
+    public static ModemOption<Integer> leftToModem(String key, String label) {
+        return new ModemOption<>(key, null, label, "", Kind.NUMBER, List.of(), null, false, false);
     }
 
     public static ModemOption<Boolean> onOff(String key, String label, boolean standard) {

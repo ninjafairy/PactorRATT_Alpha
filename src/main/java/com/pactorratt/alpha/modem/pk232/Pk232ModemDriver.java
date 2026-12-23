@@ -2,6 +2,8 @@ package com.pactorratt.alpha.modem.pk232;
 
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.modem.DriverContext;
+import com.pactorratt.alpha.modem.Fec;
+import com.pactorratt.alpha.modem.FecAbility;
 import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.LinkState.Mode;
@@ -17,15 +19,15 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /** One connection to a PK-232. What it can do is in {@link Pk232Modem}. */
 final class Pk232ModemDriver implements ModemDriver {
@@ -35,6 +37,7 @@ final class Pk232ModemDriver implements ModemDriver {
     static final String NO_SESSION = "No open TNC serial session.";
     private static final int FIRMWARE_NOTICE_SECONDS = 4;
     private static final int IN_TESTING_NOTICE_SECONDS = 5;
+    private static final int PD_RESULT_NOTICE_SECONDS = 8;
 
     /** RECeive character: ends a link or an FEC send once the TNC's buffer is empty. */
     private static final byte CTRL_D = 0x04;
@@ -46,13 +49,20 @@ final class Pk232ModemDriver implements ModemDriver {
      */
     private static final String ACTS_ON = "\u0002\u0003\u0004\u0005\u0006\u0014\u0018\u001A";
 
-    private static final Map<FecMode, String> FEC_COMMANDS = new LinkedHashMap<>();
-
-    static {
-        FEC_COMMANDS.put(new FecMode("Fast", "Host PD1,1", false), "PD1,1");
-        FEC_COMMANDS.put(new FecMode("Normal", "Host PD", true), "PD");
-        FEC_COMMANDS.put(new FecMode("200 baud", "Host PD2,2", false), "PD2,2");
-    }
+    /** What {@code PD} does without numbers, bug or not. */
+    private static final Fec NORMAL = Fec.pactor1(100, 2);
+    private static final FecMode NORMAL_MODE = new FecMode("Normal", "Host PD", true, NORMAL);
+    /**
+     * With the bug, the first number of {@code PD n,x} is taken for both, so only an equal pair does what it
+     * says.
+     */
+    static final FecAbility FEC_WITH_PD_BUG = new FecAbility(List.of(
+            new FecMode("Fast", "Host PD1,1", false, Fec.pactor1(100, 1)),
+            NORMAL_MODE,
+            new FecMode("200 baud", "Host PD2,2", false, Fec.pactor1(200, 2))), List.of());
+    private static final FecAbility FEC_WITHOUT_PD_BUG = new FecAbility(List.of(NORMAL_MODE),
+            Stream.of(100, 200).flatMap(baud -> IntStream.rangeClosed(1, 5)
+                    .mapToObj(times -> Fec.pactor1(baud, times))).toList());
 
     /**
      * How long to wait for the TNC to report idle once it has accepted an FEC command. It mostly takes 16 to
@@ -67,11 +77,18 @@ final class Pk232ModemDriver implements ModemDriver {
     private static final long FEC_START_MS = 10_000;
     private static final long FEC_END_MS = 300_000;
 
+    /** The PD bug check: from the text to the first Traffic, and from there to Idle, which takes 4 or 12 s. */
+    private static final long PD_CHECK_TRAFFIC_MS = 15_000;
+    private static final long PD_CHECK_IDLE_MS = 45_000;
+    /** How long the TNC may stay in FEC, idle, after that. */
+    private static final long PD_CHECK_LEAVE_MS = 10_000;
+
     private static final int ABORT_TRIES = 10;
     private static final long ABORT_PAUSE_MS = 500;
 
     private final DebugLog debugLog;
     private final TncInitializer initializer;
+    private final PdBugResults pdBugResults;
     private final Consumer<String> monitorNote;
     private final ExecutorService listenWorker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "pk232-listen");
@@ -90,6 +107,9 @@ final class Pk232ModemDriver implements ModemDriver {
     private volatile Pk232Link link;
     private volatile boolean listenWanted;
     private volatile boolean fecActive;
+    /** Of the connected TNC, as in {@link CompatResult#hexFingerprint}. */
+    private volatile String fingerprint;
+    private volatile FecAbility fec = FEC_WITH_PD_BUG;
     /** Set for the length of {@link #open}. */
     private volatile boolean displayStartup;
     private volatile ModemPrompts prompts;
@@ -97,6 +117,7 @@ final class Pk232ModemDriver implements ModemDriver {
     Pk232ModemDriver(DriverContext context) {
         debugLog = context.debugLog();
         monitorNote = context.monitorNote();
+        pdBugResults = new PdBugResults(context.configDir());
         initializer = new TncInitializer(debugLog, context.comPorts(), context.traffic(),
                 signOn -> {
                     if (displayStartup) {
@@ -111,10 +132,6 @@ final class Pk232ModemDriver implements ModemDriver {
                 inTesting -> inTestingNotice(prompts, inTesting),
                 (title, message) -> prompts.warn(title, message),
                 context.configDir());
-    }
-
-    static List<FecMode> fecModes() {
-        return List.copyOf(FEC_COMMANDS.keySet());
     }
 
     /** What a connect shows for firmware that is still in testing. */
@@ -151,7 +168,7 @@ final class Pk232ModemDriver implements ModemDriver {
                 result = initializer.continueAfterWarn(session, setup, result.compat);
             }
             return switch (result.outcome) {
-                case SUCCESS -> connected(result.firmwareLabel);
+                case SUCCESS -> connected(result);
                 case HARD_REFUSE -> OpenResult.refused(result.message);
                 default -> OpenResult.failed(result.message);
             };
@@ -161,13 +178,15 @@ final class Pk232ModemDriver implements ModemDriver {
         }
     }
 
-    private OpenResult connected(String firmware) throws InterruptedException {
+    private OpenResult connected(TncInitializer.InitResult result) throws InterruptedException {
         HostSession connected = session;
         link = new Pk232Link(listener, this::linkState, this::restoreListenSoon, debugLog, monitorNote);
         connected.addListener(link::hostEvent);
         String callsign = readCallsign(connected);
+        fingerprint = result.compat.hexFingerprint();
+        learnFec();
         return connected.isOpen()
-                ? OpenResult.connected(firmware, callsign)
+                ? OpenResult.connected(result.firmwareLabel, callsign)
                 : OpenResult.failed("The COM port was lost during setup.");
     }
 
@@ -416,11 +435,16 @@ final class Pk232ModemDriver implements ModemDriver {
     // ---- FEC
 
     @Override
-    public String sendFec(String text, FecMode mode) throws IOException, InterruptedException {
-        String command = FEC_COMMANDS.get(mode);
-        if (command == null) {
-            throw new IOException("The TNC has no FEC mode \"" + mode.name() + "\".");
+    public FecAbility fec() {
+        return fec;
+    }
+
+    @Override
+    public String sendFec(String text, Fec how) throws IOException, InterruptedException {
+        if (!fec.allows(how)) {
+            throw new IOException("This TNC can't send FEC as " + how.label() + ".");
         }
+        String command = how.equals(NORMAL) ? "PD" : "PD" + how.speed() / 100 + "," + how.times();
         byte[] data = data(text, CTRL_D);
         begin();
         try {
@@ -458,16 +482,164 @@ final class Pk232ModemDriver implements ModemDriver {
         });
     }
 
-    /** For the PD bug check: no event when it is over, and Listen isn't turned back on. */
-    void sendUnwatchedFec(String command, byte[] text) throws IOException, InterruptedException {
-        byte[] data = Arrays.copyOf(text, text.length + 1);
-        data[text.length] = CTRL_D;
+    // ---- the PD bug check
+
+    /**
+     * Finds out what this TNC's FEC can do: from the last time, or for firmware that is new here, by the check.
+     * That runs with XMIT Inhibit on. Whatever goes wrong, FEC keeps the choices that work on every TNC.
+     */
+    private void learnFec() throws InterruptedException {
+        PdBugResults.Result known = pdBugResults.of(fingerprint);
+        if (known == PdBugResults.Result.BUG || known == PdBugResults.Result.OK) {
+            fec = known == PdBugResults.Result.OK ? FEC_WITHOUT_PD_BUG : FEC_WITH_PD_BUG;
+            return;
+        }
+        try {
+            if (known == PdBugResults.Result.CHECKING) {
+                debugLog.info("The last PD bug check was cut off; turning XMIT Inhibit off again");
+                setTransmitInhibit(false);
+                pdBugResults.save(fingerprint, null);
+            }
+            prompts.tell("New TNC firmware", "PactorRATT hasn't seen this TNC's firmware before (" + fingerprint + "),\n"
+                    + "so it will check how the TNC sends FEC. It does this once, and it takes up to 15 seconds.\n\n"
+                    + "Transmitting is blocked during the check, but the TNC still makes sound.\n"
+                    + "A radio keyed by VOX would transmit. If yours is, turn it off before you click OK.");
+            PdBug.Verdict verdict = checkInhibited();
+            learned(verdict);
+            prompts.notice("TNC firmware checked", switch (verdict) {
+                case BUG -> "This TNC ignores the FEC repeat count, as nearly all of them do.\n"
+                        + "FEC has three choices: Fast, Normal and 200 baud.";
+                case OK -> "This TNC uses the FEC repeat count.\nFEC has two choices: Normal, and Custom to make your own.";
+                case UNCLEAR -> "The check gave no clear answer, so FEC has Fast, Normal and 200 baud for now.\n"
+                        + "It runs again at the next connect.";
+            }, PD_RESULT_NOTICE_SECONDS);
+        } catch (IOException e) {
+            debugLog.info("PD bug check at connect failed: " + reason(e));
+        }
+    }
+
+    /** Runs the check with XMIT Inhibit on, and puts that back once the TNC has stopped sending. */
+    private PdBug.Verdict checkInhibited() throws IOException, InterruptedException {
+        boolean wasInhibited = transmitInhibited();
+        if (!wasInhibited) {
+            // First, so that the next connect can put it right if the program ends in the middle.
+            pdBugResults.save(fingerprint, PdBugResults.Result.CHECKING);
+            setTransmitInhibit(true);
+        }
+        long patience = 0;
+        try {
+            long ms = timePdCheck(PdBug.text(), step -> {
+            });
+            patience = PD_CHECK_LEAVE_MS;
+            return PdBug.verdict(ms);
+        } finally {
+            // Also when the user cancels, so that is set aside until this is done.
+            boolean cancelled = Thread.interrupted();
+            try {
+                if (!leaveFec(patience)) {
+                    debugLog.info("PD bug check: the TNC is still in FEC, so XMIT Inhibit stays on");
+                } else if (!wasInhibited) {
+                    setTransmitInhibit(false);
+                    pdBugResults.save(fingerprint, null);
+                }
+            } finally {
+                if (cancelled) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    /** Waits for the TNC to leave FEC, and then makes it. @return false if it won't */
+    private boolean leaveFec(long patienceMs) throws IOException, InterruptedException {
+        long started = System.nanoTime();
+        while (!isDown(Mode.FEC)) {
+            if (System.nanoTime() - started >= patienceMs * 1_000_000) {
+                return abort(AbortWhat.FEC, NO_PROGRESS);
+            }
+            Thread.sleep(FEC_POLL_MS);
+        }
+        // Some firmware goes to Listen by itself.
         begin();
         try {
-            startFec(linkOrFail(), command, data);
+            applyListen();
         } finally {
             action.unlock();
         }
+        return true;
+    }
+
+    private static final AbortProgress NO_PROGRESS = new AbortProgress() {
+        @Override
+        public void attempted() {
+        }
+
+        @Override
+        public void retrying() {
+        }
+    };
+
+    /**
+     * Sends the check's text and times it. Sends no event when it is over, and doesn't turn Listen back on.
+     *
+     * @param step told what it is doing, on this thread
+     * @return how long the TNC was sending, in milliseconds
+     */
+    long timePdCheck(String text, Consumer<String> step) throws IOException, InterruptedException {
+        byte[] data = Arrays.copyOf(text.getBytes(StandardCharsets.US_ASCII), text.length() + 1);
+        data[text.length()] = CTRL_D;
+        HostSession timed = open();
+        PdBug.Stopwatch watch = new PdBug.Stopwatch();
+        Consumer<HostEvent> heard = watch::heard;
+        timed.addListener(heard);
+        try {
+            begin();
+            try {
+                startFec(linkOrFail(), PdBug.COMMAND, data);
+                watch.start();
+            } finally {
+                action.unlock();
+            }
+            step.accept("Waiting for Traffic");
+            awaitReport(watch::awaitTraffic, PD_CHECK_TRAFFIC_MS, "The TNC didn't report that it was sending.");
+            step.accept("Traffic");
+            awaitReport(watch::awaitIdle, PD_CHECK_IDLE_MS, "The TNC didn't report that it was done.");
+            debugLog.info("PD bug check: " + PdBug.verdict(watch.millis()) + ", " + watch.millis() + " ms");
+            return watch.millis();
+        } finally {
+            timed.removeListener(heard);
+        }
+    }
+
+    @FunctionalInterface
+    private interface Report {
+        boolean await(long ms) throws InterruptedException;
+    }
+
+    /** Also stops when the connection closes. */
+    private void awaitReport(Report report, long timeoutMs, String failure) throws IOException, InterruptedException {
+        long started = System.nanoTime();
+        while (!report.await(FEC_READY_CHECK_MS)) {
+            open();
+            if (System.nanoTime() - started > timeoutMs * 1_000_000) {
+                throw new IOException(failure);
+            }
+        }
+    }
+
+    /** Keeps a clear result for this firmware, and changes what FEC can do to match. */
+    void learned(PdBug.Verdict verdict) {
+        if (verdict == PdBug.Verdict.UNCLEAR) {
+            return;
+        }
+        boolean works = verdict == PdBug.Verdict.OK;
+        try {
+            pdBugResults.save(fingerprint, works ? PdBugResults.Result.OK : PdBugResults.Result.BUG);
+        } catch (IOException e) {
+            debugLog.info("PD bug check result not saved: " + reason(e));
+        }
+        fec = works ? FEC_WITHOUT_PD_BUG : FEC_WITH_PD_BUG;
+        listener.fecChanged();
     }
 
     /** Polls {@code OP} until the TNC has left FEC. It stays in FEC, idle, for a moment after the text. */

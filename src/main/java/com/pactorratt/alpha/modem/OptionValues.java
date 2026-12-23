@@ -3,7 +3,7 @@ package com.pactorratt.alpha.modem;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** The values of one modem's options. One that was never set has its standard value. */
+/** The values of one modem's options. One that was never set has its standard value, which can be null. */
 public final class OptionValues {
 
     private final Map<String, Object> values = new ConcurrentHashMap<>();

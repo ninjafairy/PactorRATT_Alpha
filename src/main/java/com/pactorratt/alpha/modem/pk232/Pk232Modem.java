@@ -3,7 +3,7 @@ package com.pactorratt.alpha.modem.pk232;
 import com.pactorratt.alpha.modem.ComPortOptions;
 import com.pactorratt.alpha.modem.CommandBox;
 import com.pactorratt.alpha.modem.DriverContext;
-import com.pactorratt.alpha.modem.FecMode;
+import com.pactorratt.alpha.modem.FecAbility;
 import com.pactorratt.alpha.modem.Feature;
 import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.modem.ModemDriver;
@@ -83,9 +83,10 @@ public final class Pk232Modem implements ModemType {
         return EnumSet.allOf(Feature.class);
     }
 
+    /** Nearly every PK-232 has the bug. */
     @Override
-    public List<FecMode> fecModes() {
-        return Pk232ModemDriver.fecModes();
+    public FecAbility fec() {
+        return Pk232ModemDriver.FEC_WITH_PD_BUG;
     }
 
     /** ARQTMO's default. */

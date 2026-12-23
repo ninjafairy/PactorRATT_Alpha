@@ -6,6 +6,7 @@ import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.modem.pk232.HostCommandIni;
+import com.pactorratt.alpha.modem.pk232.PdBugResults;
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.OptionValues;
@@ -14,6 +15,7 @@ import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
 
@@ -126,13 +128,35 @@ final class Rig {
         ini.ensureFile();
         Files.writeString(ini.file(), setup.initLines().replace("\n", "\r\n"),
                 StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        knownFirmware(store.configDir());
         MacroFile macros = new MacroFile(store.configDir(), "");
         Files.deleteIfExists(macros.file());
         macros.ensureFile();
         macros.add(MACRO, List.of("typed by macro", ">sent by macro", ">>literal arrow", "\\XO Y"));
     }
 
+    /** As if every TNC had been checked for the PD bug and has it, so connecting is the same for each. */
+    static void knownFirmware(Path configDir) throws IOException {
+        PdBugResults results = new PdBugResults(configDir);
+        for (String firmware : List.of("93 03 05 C2", "93 12 01 C2", "95 09 13 C2", "98 08 10 C2")) {
+            results.save(firmware, PdBugResults.Result.BUG);
+        }
+    }
+
     // ---- moves
+
+    /** Connects as with a TNC this station has never seen, through the PD bug check, and shows what FEC can do. */
+    void connectForTheFirstTime(Station s) throws IOException {
+        disconnect(s);
+        Files.delete(ConfigStore.configDir(s.folder).resolve(PdBugResults.FILE_NAME));
+        s.menu("TNC", "Connect");
+        s.waitFor("the message about the check", 60, state -> state.dialogs().contains("New TNC firmware"));
+        s.press("dialog:New TNC firmware", "OK");
+        s.waitFor("TNC connection", 90, Station.State::connected);
+        s.waitFor("the result closed by itself", 20, state -> state.dialogs().isEmpty());
+        s.expect("transmitting allowed again", state -> !state.flag("xmitInhibited"));
+        listen(s, true);
+    }
 
     void connect(Station s) {
         if (!s.state().connected()) {

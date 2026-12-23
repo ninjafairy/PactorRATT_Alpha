@@ -8,6 +8,7 @@ import com.pactorratt.alpha.modem.pk232.HostEvent;
 import com.pactorratt.alpha.modem.pk232.HostFrameCodec;
 import com.pactorratt.alpha.modem.pk232.LinkMessageParser;
 import com.pactorratt.alpha.modem.pk232.OpmodeParser;
+import com.pactorratt.alpha.modem.pk232.PdBugResults;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.RecordingListener;
@@ -70,6 +71,8 @@ class BaselineTest {
         HostCommandIni ini = new HostCommandIni(folder);
         ini.ensureFile();
         Files.writeString(ini.file(), initLines, StandardOpenOption.APPEND);
+        // The TNCs in the recordings weren't checked for the PD bug at connect.
+        Rig.knownFirmware(folder);
 
         ModemDriver driver = new Pk232Modem().driver(
                 new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {

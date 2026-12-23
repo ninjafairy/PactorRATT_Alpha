@@ -3,16 +3,19 @@ package com.pactorratt.alpha.app;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.Buddy;
 import com.pactorratt.alpha.config.ConfigStore;
+import com.pactorratt.alpha.config.FecSettings;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.config.SavedFrequency;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.Feature;
-import com.pactorratt.alpha.modem.FecMode;
+import com.pactorratt.alpha.modem.Fec;
+import com.pactorratt.alpha.modem.FecAbility;
 import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.ModemListener;
+import com.pactorratt.alpha.modem.ModemOption;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.ModemTool;
 import com.pactorratt.alpha.modem.ModemType;
@@ -125,6 +128,8 @@ public final class AppController {
     private volatile ModemDriver retainedModem;
 
     private volatile boolean tncConnected;
+    /** What the last connected modem said, while its type is selected. Null before that. */
+    private volatile FecAbility fecAbility;
     /** Listen-on-start for this launch. Consumed by the first successful TNC connect. */
     private volatile boolean listenOnStartPending;
     /** The station callsign as the modem has it, shown after TNC status. Cleared when not connected. */
@@ -210,7 +215,41 @@ public final class AppController {
     }
 
     public boolean hasFec() {
-        return !modemType().fecModes().isEmpty();
+        return fec().any();
+    }
+
+    /** How the modem can send FEC. Before one has connected, what is sure for any of its type. */
+    public FecAbility fec() {
+        FecAbility told = fecAbility;
+        return told == null ? modemType().fec() : told;
+    }
+
+    /** The FEC window's custom FEC, kept for each modem. */
+    public Fec customFec() {
+        return fec().customFrom(fecSetting(FecSettings.CUSTOM));
+    }
+
+    public void saveCustomFec(Fec own) {
+        config.modemOptions(config.getModem()).set(FecSettings.CUSTOM, own.saved());
+        saveConfig();
+    }
+
+    /** What the CQ editor has picked: a name out of {@link #fec}, or empty when it never was. */
+    public String cqFecPicked() {
+        return fecSetting(FecSettings.CQ_MODE);
+    }
+
+    public Fec customCqFec() {
+        return fec().customFrom(fecSetting(FecSettings.CQ_CUSTOM));
+    }
+
+    /** How a CQ goes out. The standard way when this modem can't do what was picked. */
+    public Fec cqFec() {
+        return fec().picked(cqFecPicked(), customCqFec());
+    }
+
+    private String fecSetting(ModemOption<String> setting) {
+        return config.modemOptions(config.getModem()).get(setting);
     }
 
     /**
@@ -239,6 +278,7 @@ public final class AppController {
             return;
         }
         // Nothing of the other modem's stays on screen, and its port isn't kept open.
+        fecAbility = null;
         toolWindows.values().forEach(Window::dispose);
         toolWindows.clear();
         ModemDriver retained = retainedModem;
@@ -253,6 +293,10 @@ public final class AppController {
         if (mainWindow != null) {
             mainWindow.applyModem();
         }
+        applyModemToChats();
+    }
+
+    private void applyModemToChats() {
         List<ConnectionWindow> chats = new ArrayList<>(deadArqWindows);
         chats.add(listenWindow);
         chats.add(activeArqWindow);
@@ -1385,16 +1429,11 @@ public final class AppController {
         runOnEdt(() -> noticeWindow(window, text));
     }
 
-    /** The ways the selected modem can send FEC. */
-    public List<FecMode> fecModes() {
-        return modemType().fecModes();
-    }
-
     /**
      * Listen FEC / End TX and CQ. The FEC buttons stay locked until the modem says the send is over.
      * Caller paints grey transcript first. FEC / End TX also clears App TX; CQ does not.
      */
-    public void sendFec(ConnectionWindow window, String text, String action, FecMode fecMode) {
+    public void sendFec(ConnectionWindow window, String text, String action, Fec how) {
         if (window == null || window.kind() != ConnectionWindow.Kind.LISTEN) {
             return;
         }
@@ -1419,7 +1458,7 @@ public final class AppController {
 
         Thread worker = new Thread(() -> {
             String[] detail = {""};
-            String failure = attempt(() -> detail[0] = asked.sendFec(text, fecMode));
+            String failure = attempt(() -> detail[0] = asked.sendFec(text, how));
             if (failure == null) {
                 runOnEdt(() -> noticeWindow(window, action + " — sent " + detail[0] + " (grey until TX-empty)."));
                 return;
@@ -1628,6 +1667,17 @@ public final class AppController {
         }
 
         @Override
+        public void fecChanged() {
+            onEdt(() -> {
+                ModemDriver asked = modem;
+                if (asked != null) {
+                    fecAbility = asked.fec();
+                    applyModemToChats();
+                }
+            });
+        }
+
+        @Override
         public void stateChanged(LinkState news) {
             onEdt(() -> showLinkState(news));
         }
@@ -1804,6 +1854,7 @@ public final class AppController {
             modem = opened;
             tncMycall = result.callsign();
             xmitInhibited = readXmitInhibited(opened);
+            fecAbility = opened.fec();
         } else {
             retainOrClose(opened);
         }
@@ -1816,6 +1867,7 @@ public final class AppController {
             switch (result.outcome()) {
                 case CONNECTED -> {
                     setTncConnected(true);
+                    applyModemToChats();
                     debugLog.info("TNC connected" + (result.model().isEmpty() ? "" : " (" + result.model() + ")"));
                     tellTools(ToolHost.Watcher::connected);
                     boolean fromStart = listenOnStartPending;
@@ -2028,12 +2080,23 @@ public final class AppController {
         }
     }
 
-    /** Write CQ text, footer, and repeat, and refresh Program settings if it is open. */
-    public void saveCqSettings(String canned, String footer, int repeat) {
+    /**
+     * Write CQ text, footer, repeat, and how it goes out, and refresh Program settings if it is open.
+     *
+     * @param fecPicked a name out of {@link #fec}
+     * @param own       the custom FEC for CQ
+     */
+    public void saveCqSettings(String canned, String footer, int repeat, String fecPicked, Fec own) {
         config.setCannedCqText(canned);
         config.setCannedCqFooter(footer);
         config.setCqRepeat(repeat);
+        OptionValues options = config.modemOptions(config.getModem());
+        options.set(FecSettings.CQ_MODE, fecPicked);
+        if (!fec().custom().isEmpty()) {
+            options.set(FecSettings.CQ_CUSTOM, own.saved());
+        }
         saveConfig();
+        refreshFecControlLocks();
         if (programSettings != null && programSettings.isDisplayable()) {
             programSettings.showSavedCq(
                     config.getCannedCqText(), config.getCannedCqFooter(), config.getCqRepeat());

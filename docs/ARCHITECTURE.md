@@ -88,6 +88,7 @@ Copying the jar (typical testbed: Downloads, or `Builds/`) creates `config/` **b
     heard.json                         Listen inbound; cap 12; most recent first
     mentioned.json                     Listen inbound; cap 12; most recent first
     config.ini                         Host-command groups; [INIT] after coded init (hand-edit)
+    pk232-pd-check.txt                 which PK-232 firmware has the PD bug; written by the driver
     debug-YYYYMMDD-HHMMSS.log          optional; one file per launch when Program debug log is on; newest 10 kept
   docs/                                optional in a release zip; not written by the app
 ```
@@ -240,6 +241,7 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 | `frequencies.txt` | Favorite frequencies (CRLF), always in kHz. Created when one is added |
 | `heard.json` / `mentioned.json` | Listen inbound lists, cap 12 |
 | `config.ini` | The PK-232's only. Created on app start if missing. **Re-read every TNC Connect.** `[INIT]` runs after coded init. Unknown sections ignored. Settings UI later |
+| `pk232-pd-check.txt` | The PK-232's only. What the PD bug check found for each firmware fingerprint. Written at the first connect to each |
 | `debug-YYYYMMDD-HHMMSS.log` | Toggleable; new file each launch; no size limit/rotate; written only when enabled |
 
 **Debug log:** Program settings toggle; `DebugLog` opens `{jarDir}/config/debug-YYYYMMDD-HHMMSS.log` when enabled. Not a `logs/` directory.

@@ -2,7 +2,7 @@ package com.pactorratt.alpha.modem;
 
 /**
  * What only some modems can do. The program hides what belongs to a feature a modem doesn't have, and
- * never uses its actions. FEC isn't here: a modem has it when it lists any {@link ModemType#fecModes}.
+ * never uses its actions. FEC isn't here: a modem has it when {@link FecAbility#any}.
  */
 public enum Feature {
     /** Can listen for other stations. */

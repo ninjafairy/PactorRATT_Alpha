@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -229,7 +230,8 @@ class ConfigStoreTest {
         JsonObject saved = savedSettings();
         assertEquals("COM3", saved.get("comPort").getAsString());
         assertFalse(saved.has("address"));
-        assertEquals(JsonParser.parseString("{\"address\": \"10.0.0.5\", \"loud\": true}"), saved.get("other"));
+        assertEquals(JsonParser.parseString("{\"address\": \"10.0.0.5\", \"loud\": true, "
+                + "\"fecCustom\": \"\", \"cqFec\": \"\", \"cqFecCustom\": \"\"}"), saved.get("other"));
 
         ConfigStore.LoadResult again = new ConfigStore(root, two).read();
         assertTrue(again.toPrompt().isEmpty(), () -> "prompted for " + keys(again.toPrompt()));
@@ -425,8 +427,10 @@ class ConfigStoreTest {
     void newFileListsKnownSettingsInTableOrder() throws IOException {
         new ConfigStore(root, MODEMS).save(new AppConfig());
         JsonObject saved = parseStrictly(Files.readString(settingsFile(), StandardCharsets.UTF_8)).getAsJsonObject();
-        assertEquals(new KnownSettings(MODEMS).all().stream().map(KnownSettings.Setting::key).toList(),
-                List.copyOf(saved.keySet()));
+        KnownSettings known = new KnownSettings(MODEMS);
+        // Only the selected modem's. The others have none yet.
+        assertEquals(Stream.concat(known.program().stream(), known.options(ModemDrivers.DEFAULT_ID).stream())
+                .map(KnownSettings.Setting::key).toList(), List.copyOf(saved.keySet()));
         assertNull(saved.get("displayStartup"));
     }
 }

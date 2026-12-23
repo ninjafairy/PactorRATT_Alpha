@@ -44,8 +44,8 @@ import java.util.function.Function;
  * <p><b>Adding a setting:</b> add its field and default to {@link AppConfig}, then an entry here,
  * marked {@code PROMPT} or {@code SILENT}. Keys this build doesn't list are kept as they are.
  *
- * <p>A modem's own options come from its {@link ModemType}. Only the selected modem's are asked for, and
- * one that was never set up isn't written.
+ * <p>A modem's own options come from its {@link ModemType}, and {@link FecSettings} adds to them.
+ * Only the selected modem's are asked for, and one that was never set up isn't written.
  */
 public final class KnownSettings {
 
@@ -125,6 +125,11 @@ public final class KnownSettings {
             return editor;
         }
 
+        /** True when it is normal that the file doesn't have it: the modem keeps it until the user sets one. */
+        boolean mayBeAbsent() {
+            return option != null && option.standard() == null;
+        }
+
         /** The option this is, for {@link Editor#OPTION}. */
         public ModemOption<?> option() {
             return option;
@@ -182,7 +187,11 @@ public final class KnownSettings {
                 }
                 settings = file.getAsJsonObject(section());
             }
-            settings.add(key, writer.apply(config));
+            if (mayBeAbsent() && value(config) == null) {
+                settings.remove(key);
+            } else {
+                settings.add(key, writer.apply(config));
+            }
             if (alias != null) {
                 settings.remove(alias);
             }
@@ -209,6 +218,10 @@ public final class KnownSettings {
             List<Setting> own = new ArrayList<>();
             for (ModemOption<?> option : type.options()) {
                 own.add(option(type.id(), option));
+            }
+            // Not asked for: without them FEC goes out the standard way, as it did before they were there.
+            if (type.fec().any()) {
+                FecSettings.ALL.forEach(option -> own.add(option(type.id(), option)));
             }
             options.put(type.id(), List.copyOf(own));
         }

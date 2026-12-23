@@ -40,6 +40,11 @@ public final class RecordingListener implements ModemListener {
     }
 
     @Override
+    public void fecChanged() {
+        events.add("other fec");
+    }
+
+    @Override
     public void stateChanged(LinkState news) {
         states.add(news);
         events.add("state");

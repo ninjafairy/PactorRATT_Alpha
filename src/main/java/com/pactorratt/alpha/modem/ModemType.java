@@ -20,13 +20,21 @@ public interface ModemType {
     /** What can be set for it, in the order to show. */
     List<ModemOption<?>> options();
 
+    /**
+     * What the modem itself has for an option that has no standard value, to show until the user sets one. Null
+     * when that isn't known, such as before the first connect.
+     */
+    default Object modemsOwn(ModemOption<?> option) {
+        return null;
+    }
+
     /** Why these can't be used to connect yet, in words for the user, or null when they can. */
     String notReady(OptionValues options);
 
     Set<Feature> features();
 
-    /** The ways to send FEC, in the order to show them. Empty when it can't. */
-    List<FecMode> fecModes();
+    /** How it can send FEC, as far as can be said before it is connected. {@link ModemDriver#fec} knows better. */
+    FecAbility fec();
 
     /** How long the modem keeps calling a station that doesn't answer. */
     int noAnswerSeconds();

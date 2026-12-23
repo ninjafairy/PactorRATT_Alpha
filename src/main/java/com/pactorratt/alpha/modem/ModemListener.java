@@ -33,6 +33,9 @@ public interface ModemListener {
     /** An FEC send is over, whether it finished or was aborted. */
     void fecEnded();
 
+    /** {@link ModemDriver#fec} has a new answer. */
+    void fecChanged();
+
     /** The modem said something new about what it is doing. */
     void stateChanged(LinkState news);
 

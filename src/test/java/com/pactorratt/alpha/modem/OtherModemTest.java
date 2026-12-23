@@ -27,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.SwingUtilities;
 import java.awt.GraphicsEnvironment;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +36,7 @@ import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -111,7 +113,7 @@ class OtherModemTest {
         app.config().setCannedHandoverText("OVER");
         app.connectTnc();
         await(() -> app.isTncConnected() && !app.isTncBusy());
-        assertEquals(List.of("Only"), app.fecModes().stream().map(FecMode::name).toList());
+        assertEquals(List.of("Only"), app.fec().modes().stream().map(FecMode::name).toList());
         calls.clear();
 
         app.requestConnect("!n0bbb");
@@ -139,10 +141,10 @@ class OtherModemTest {
                 () -> app.arqSeize(arq),
                 () -> app.arqHoAfterTxClear(arq),
                 () -> app.confirmLinkAbort(arq, null),
-                () -> app.sendFec(fec, "to all", "FEC", app.fecModes().getFirst()));
+                () -> app.sendFec(fec, "to all", "FEC", app.cqFec()));
         List<String> asks = List.of("text hello", "text , disconnect", "text BYE, disconnect", "disconnect now ",
                 "disconnect now ", "disconnect now de N0AAA SK", "disconnect now ", "seize", "text , changeover",
-                "abort LINK", "fec Only to all");
+                "abort LINK", "fec P1 100 x2 to all");
         for (int i = 0; i < buttons.size(); i++) {
             int soFar = calls.size();
             SwingUtilities.invokeAndWait(buttons.get(i));
@@ -232,6 +234,47 @@ class OtherModemTest {
         assertEquals("10.0.0.5", bare.openedWith.get(FakeModem.ADDRESS));
         assertTrue(bare.openedWith.get(FakeModem.LOUD));
         closeAll(app);
+    }
+
+    /** An option that is left to the modem shows what the modem has, and that isn't taken for the user's choice. */
+    @Test
+    void anOptionLeftToTheModem() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        AppController app = controller();
+        assertEquals("", volume(app, null));
+        fake.ownVolume = 15;
+        assertEquals("15", volume(app, null));
+        assertNull(app.config().modemOptions("fake").get(FakeModem.VOLUME));
+        assertEquals("15", volume(app, "140"));
+        assertEquals(140, app.config().modemOptions("fake").get(FakeModem.VOLUME));
+        assertEquals("140", volume(app, "loud"));
+        assertEquals(140, app.config().modemOptions("fake").get(FakeModem.VOLUME));
+        // The same number as the modem's is still the user's own, once it has been set.
+        assertEquals("140", volume(app, "15"));
+        assertEquals(15, app.config().modemOptions("fake").get(FakeModem.VOLUME));
+        assertEquals("15", volume(app, ""));
+        assertNull(app.config().modemOptions("fake").get(FakeModem.VOLUME));
+        ConfigStore store = new ConfigStore(folder, FakeModem.only(fake));
+        assertNull(store.read().config().modemOptions("fake").get(FakeModem.VOLUME));
+        assertFalse(Files.readString(store.settingsFile()).contains("volume"));
+        volume(app, "90");
+        ConfigStore.LoadResult read = new ConfigStore(folder, FakeModem.only(fake)).read();
+        assertEquals(90, read.config().modemOptions("fake").get(FakeModem.VOLUME));
+    }
+
+    /** Opens the settings, types a volume unless it is null, and saves. @return what was shown before that */
+    private String volume(AppController app, String typed) throws Exception {
+        String[] shown = new String[1];
+        SwingUtilities.invokeAndWait(() -> {
+            ModemSettingsDialog settings = made(new ModemSettingsDialog(null, app));
+            JTextField field = find(settings, JTextField.class, "volume");
+            shown[0] = field.getText();
+            if (typed != null) {
+                field.setText(typed);
+            }
+            press(settings, "Save");
+        });
+        return shown[0];
     }
 
     /** Another modem can't be picked while connected, and only a change to how it is reached disconnects. */

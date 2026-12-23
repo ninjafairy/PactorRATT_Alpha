@@ -32,12 +32,13 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 | Type | What it is |
 |---|---|
-| `ModemType` | One kind of modem: what the program must know without a connection. Its ID, name, options, features, FEC modes, tools, wording, and how to make a driver |
+| `ModemType` | One kind of modem: what the program must know without a connection. Its ID, name, options, features, what is sure about FEC, tools, wording, and how to make a driver |
 | `ModemDriver` | One connection to one modem, and everything it can be asked to do |
-| `ModemListener` | What a connected modem reports: text, a connect frame heard, link up, link down, call failed, FEC ended, state changed, connection lost |
+| `ModemListener` | What a connected modem reports: text, a connect frame heard, link up, link down, call failed, FEC ended, FEC choices changed, state changed, connection lost |
 | `LinkState` | Mode, ISS or IRS, activity and speed. Any part is null when it isn't known, or when an event has no news of it |
 | `OpenResult` | Connected (model, callsign read back), refused, failed or cancelled |
-| `Feature`, `FecMode` | What only some modems can do, and the ways a modem can send FEC |
+| `Feature` | What only some modems can do |
+| `Fec`, `FecMode`, `FecAbility` | One way to send FEC (Pactor level, speed, cycle, repeats), one with a name of its own, and all that a modem can do |
 | `ModemOption`, `OptionValues` | Something the user can set for one modem, and the values. `ComPortOptions` has the usual ones for a modem on a COM port |
 | `ModemAction`, `StartupWarning` | What a driver can explain in a button's tip, and its part of the warning at every start |
 | `ModemTool`, `ToolHost` | An entry in Dev Tools that belongs to the modem, and what it gets from the program |
@@ -59,7 +60,11 @@ The API grows as code moves, so it never has an action that no driver performs y
 | `askedWhenMissing` | A wrong value could change what goes on the air, so the user is asked at startup when it is missing or unreadable |
 | `ofConnection` | How the modem is reached. Changing it disconnects. The rest take effect at the next connect |
 
-**Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. With no FEC modes the FEC buttons go, and with one there is no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
+`ModemOption.leftToModem` is for a number that the modem keeps itself until the user sets one. The settings window shows what the modem has (`ModemType.modemsOwn`), and that isn't saved as the user's choice.
+
+**Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
+
+**FEC.** `ModemType.fec` says what is sure before connecting, and `ModemDriver.fec` what the connected modem can do, which may be more: a PK-232 without the PD bug, or a license. A driver lists named ways, and every custom way it can do. The program builds the FEC window, the **Custom FEC** popup and the CQ editor from that list, so the popup never offers what doesn't go together. It keeps the user's choices for each modem (`FecSettings`), and sends the standard way when the modem can't do what was chosen.
 
 **Picking another modem** works only while disconnected. Its tool windows close, the Debug Monitor switches over, and every open window shows what the new modem can do.
 
@@ -81,7 +86,7 @@ The API grows as code moves, so it never has an action that no driver performs y
 | `sendThenDisconnect`, `sendThenChangeover` | Send text, then disconnect or hand over once it has all been sent |
 | `disconnectNow` | Drop unsent text and disconnect, whichever end is sending. May sign off first |
 | `changeoverNow`, `seize` | Hand the link over now, or take it |
-| `sendFec` | Send FEC. An event says when it is over |
+| `sendFec` | Send FEC, in one of the ways the driver lists. An event says when it is over |
 | `abort` | Force a link or an FEC send down, trying for a while |
 | `transmitInhibited`, `setTransmitInhibit` | Only with that feature |
 | `mailboxOn`, `turnMailboxOff` | Only with that feature |
@@ -113,7 +118,7 @@ An action returns what it did in the modem's own words. The program writes the r
 | 5 | `hostmode` itself, so the check has no exception left. Then both manuals | Done |
 | 6 | A second modem, once its model is chosen and its manual is in the repo | |
 
-Every step matched the baseline on two real TNCs, all 43 scenarios, before the next began.
+Every step matched the baseline on two real TNCs, all 43 scenarios, before the next began. So did the FEC rework after them, which added a 44th, `connect-first-time`.
 
 What has changed for the user so far:
 
@@ -131,6 +136,9 @@ What has changed for the user so far:
 - Step 4: button tips say what the button does in plain words, then the commands. The Connect list is called **Connect**, not `<C>onnect`.
 - Step 4: the Debug Monitor's command box is labeled Command, and an error when sending no longer has its own warning for the wrong length.
 - Step 4: the PD bug check waits until the TNC is ready before it sends its text, the same as an FEC send.
+
+- FEC rework: the first connect to a TNC with new firmware runs the PD bug check, after a message. The result decides the FEC choices: Fast, Normal and 200 baud, or Normal and Custom.
+- FEC rework: a CQ goes out the way the CQ editor says, not the way the FEC window has selected.
 
 ## PK-232 control map
 
@@ -157,7 +165,8 @@ What the program sends, taken from the recordings in `src/test/resources/pk232-b
 | Exit during a link, Disconnect | `AG` if IRS, `TC`, `$04` |
 | Seize | `AG` |
 | Abort | `TC`, `RC`, up to 10 rounds until `OP` shows the link or FEC is down |
-| FEC and CQ | `PD`, `PD1,1` (Fast) or `PD2,2` (200 baud), then text + `$04` in one block |
+| First connect to new firmware | After the setup: `XO`, `XON` if transmitting was allowed, `PD1,3`, 32 random characters + `$04`, then `XOY` once the TNC has left FEC |
+| FEC and CQ | `PD`, `PD1,1` (Fast) or `PD2,2` (200 baud), then text + `$04` in one block. Without the PD bug, `PD` or any `PDn,x` |
 | After a link or FEC, Listen on | `PN` if the TNC is in standby. A station that was called while listening goes back by itself |
 | XMIT Inhibit on / off | `XON` / `XOY` |
 | Mailbox check / turn off | `TL` when an ARQ window opens / `TLN` |

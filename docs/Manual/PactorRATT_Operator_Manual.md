@@ -398,12 +398,22 @@ While **FEC/Monitor** is on, the program puts the TNC back in listen after each 
 
 This is the normal loop: connect, listen or call, talk, hand the link over, disconnect, save if you want the text, and exit through the menu.
 
+## The check for new TNC firmware
+
+The first time you connect a TNC whose firmware this copy of the program has not seen, a message titled `New TNC firmware` appears near the end of the connect. The program is about to find out how that TNC sends FEC. Most PK-232s have a fault: they ignore how many times you ask them to repeat each packet. The choices on the FEC window depend on it.
+
+1. If your radio is keyed by VOX, turn the radio off. The program turns **XMIT Inhibit** on for the check, so the TNC does not key the PTT line, but it still makes sound.
+2. Click **OK**. The TNC sends 32 random characters. That takes about 4 seconds with the fault and 12 without.
+3. **XMIT Inhibit** goes back to what it was, and a notice titled `TNC firmware checked` says what was found.
+
+The result is kept in `config\pk232-pd-check.txt`, by firmware date and hardware byte, so this happens once for each firmware. If the answer was not clear, nothing is kept and the check runs again at the next connect. To have a firmware checked again, delete its line. If you fit a chip with changed firmware that still carries the old date, the program cannot tell it from the old chip and uses the old result. Run **TNC → Dev Tools → PD bug check…** once, with no radio on the air. **TNC → Disconnect** during the check stops the TNC and puts **XMIT Inhibit** back.
+
 ## Monitor and send FEC
 
 1. With `TNC: connected`, press **FEC/Monitor**. The tooltip is `Opens window for sending and monitoring FEC`.
 2. The window title is `PtR FEC` plus the build tag. The main status becomes `Mode: Listen`.
 3. Type in **Compose**.
-4. Choose a speed under **FEC mode**, then press **Send FEC**.
+4. Choose how to send it under **FEC mode**, then press **Send FEC**.
 
 Commit works like this:
 
@@ -416,15 +426,24 @@ Shift+Enter always inserts a newline. Enter is used by the FEC or ARQ window, so
 
 Committed FEC text waits in **App TX buffer (IRS hold)** until **Send FEC** or until you clear it. **Send FEC** paints that buffer in the transcript, sends the FEC command, waits until the TNC is ready, sends the text, and ends with CTRL-D. The wait is usually under a tenth of a second. While that send is in progress the main status reads `Mode: FEC`.
 
-| FEC mode | Command sent | Saved? |
-| --- | --- | --- |
-| **Fast** | `PD1,1` | No. Default is Normal |
-| **Normal** | `PD` | No |
-| **200 baud** | `PD2,2` | No |
+**FEC mode** shows what your TNC can do. Nearly every PK-232 gets these three:
 
-:::note FEC speed and the TNC manual
-These three choices are on the FEC window, not in **Settings → Program…**. Older notes that put FEC speed in Program settings do not match this program. A known PK-232 quirk is that Host `PD` with arguments does not apply the repeat count the TNC manual describes. The buttons still send `PD`, `PD1,1`, and `PD2,2`.
-:::
+| FEC mode | What goes out | Command sent |
+| --- | --- | --- |
+| **Fast** | 100 baud, each packet once | `PD1,1` |
+| **Normal** | 100 baud, each packet twice | `PD` |
+| **200 baud** | 200 baud, each packet twice | `PD2,2` |
+
+A PK-232 whose firmware uses the repeat count gets these two:
+
+| FEC mode | What goes out | Command sent |
+| --- | --- | --- |
+| **Normal** | 100 baud, each packet twice | `PD` |
+| **Custom** | What you chose with **Change…** | `PD1,1` to `PD2,5` |
+
+**Change…** opens `Custom FEC`, with **Speed**, 100 or 200 baud, and **Send each packet**, once to 5 times. **OK** saves it, selects **Custom**, and shows it beside the button, such as `Custom: P-I 200, x3`. P-I is Pactor-I, which every Pactor station can read.
+
+Your custom FEC is saved. Which button is selected is not: **Normal** is selected each time the window opens. Until a TNC has connected, the window shows the three choices.
 
 While the FEC window is open, pressing **FEC/Monitor** again does not turn listen off. It minimizes or restores the window and leaves the button checked. Close the FEC window to leave listen. If the TNC is in `PN`, closing the window sends `Pt`. The program does not send `PN` or `Pt` while a live ARQ link exists.
 
@@ -442,7 +461,9 @@ Inbound text with no live FEC window and no live ARQ window is not shown.
 
 CQ uses that canned block, repeated, then the footer once. It does not send the App TX buffer. A newline is placed between copies when the block does not already end with one. If the body is blank, the footer is sent once. If both are blank, nothing is sent and the notice reads `CQ — set canned CQ text and CQ repeat in Program settings.`
 
-Right-click **CQ** opens a dialog titled `CQ` with **Canned CQ text**, **CQ Footer**, a **CQ Repeats** slider from 1 to 10, a **Preview**, **Save**, and **Cancel**. **Save** writes `settings.json` immediately.
+Right-click **CQ** opens a dialog titled `CQ` with **Canned CQ text**, **CQ Footer**, a **CQ Repeats** slider from 1 to 10, **Send CQ as**, a **Preview**, **Save**, and **Cancel**. **Save** writes `settings.json` immediately.
+
+**Send CQ as** has the same choices as **FEC mode**, but it is only for CQ, and it is saved. The choice on the FEC window has no effect on a CQ. It starts as **Normal**. If the connected TNC cannot do what you saved, the CQ goes out as **Normal**, and your choice is kept for a TNC that can. The tooltip on **CQ** says how it will go out.
 
 ## Call a station
 
@@ -654,6 +675,9 @@ A file with no `modem` key is from an older version, so the PK-232 is used witho
 | CQ text | `cannedCqText` | (empty) | Yes | Next **CQ**. Newlines are kept |
 | CQ footer | `cannedCqFooter` | (empty) | Yes | Next **CQ**, once, after the repeated block |
 | CQ repeat | `cqRepeat` | 1 | Yes | Next **CQ**. The spinner and the slider are 1 to 10. A stored 0 becomes 1. Above 10 becomes 10 |
+| Send CQ as | `cqFec` | (empty), which is **Normal** | No | Next **CQ**. In the CQ dialog only |
+| Custom FEC for CQ | `cqFecCustom` | (empty), which is 100 baud twice | No | Next **CQ** sent as **Custom** |
+| Custom FEC | `fecCustom` | (empty), which is 100 baud twice | No | Next **Send FEC** with **Custom**. On the FEC window only |
 | Away message | `awayMsg` | (empty) | Yes | Placed in the next new ARQ window's App TX buffer when FEC **Away** is checked. Not sent by itself |
 
 ## Appearance, log, and windows
@@ -688,7 +712,7 @@ Timestamp radios are **Off**, **Hour and minute**, and **Date and time**. Any st
 | Control | Default when a window opens | Where it lives |
 | --- | --- | --- |
 | **Longpath?** | Off | Main window, this session |
-| **FEC mode** | **Normal** | FEC window, this session |
+| **FEC mode**, which button is selected | **Normal** | FEC window, this session |
 | **Away** | Off | FEC window, this session |
 | **Connect** list | Empty, and the folder starts expanded | Memory only |
 
@@ -791,8 +815,8 @@ FEC does not flip between IRS and ISS for a send. Further commits stay in the bu
 | --- | --- |
 | **Send** | Commits Compose into the buffer |
 | **Send FEC** | FEC command, then the buffer, then CTRL-D. Tooltip: `Send what is in App TX to anyone listening (PD, the text, CTRL-D)`. Disabled while **TNC → XMIT Inhibit** is on |
-| **CQ** | Sends the canned CQ. Right-click edits it. Sending is disabled while **TNC → XMIT Inhibit** is on; right-click still edits |
-| **Fast**, **Normal**, **200 baud** | The commands in Daily operation. **Normal** starts selected |
+| **CQ** | Sends the canned CQ, the way **Send CQ as** says. Right-click edits both. Sending is disabled while **TNC → XMIT Inhibit** is on; right-click still edits |
+| **Fast**, **Normal**, **200 baud**, or **Normal**, **Custom**, **Change…** | Which you get depends on the TNC. See Daily operation. **Normal** starts selected |
 | **Away** | Tooltip: `When checked, the next new ARQ window loads Away Msg into its TX buffer.` |
 | **Abort** | Two presses, and only while FEC is sending |
 | **Save transcript** | Writes a file you choose |
@@ -873,11 +897,11 @@ The chip on the FEC and ARQ status rows is the TNC's link state.
 | **Debug Monitor…** | Can send any two-character Host command, including commands that `[INIT]` and macros refuse, and it does not wait for an answer. **Command** is the two characters and **Payload** is the rest. It is not an operating procedure |
 | **Status Monitor…** | A decoded mode line for diagnosis |
 | **UBIT 10…** | Connect already sends `UB10 ON`. This window can send `UB10 ON` or `UB10 OFF` itself. You do not need it to operate |
-| **PD bug check…** | Can transmit during a live link. The checkbox does not switch the radio port. Not a normal control. Do not use it on the air |
+| **PD bug check…** | The check for new TNC firmware, run by hand. This one does not turn **XMIT Inhibit** on, and it can transmit during a live link. A clear result replaces the saved one. The checkbox does not switch the radio port. Not a normal control. Do not use it on the air |
 | **Display…** | A lamp picture for diagnosis. The tuning bar and analog DCD are not controlled here |
 | Preview windows | Layout only. The notice says they are not linked |
 
-**PD bug check** is named here so you do not treat it as a tune-up or a speed test. This manual does not give steps for running it.
+**PD bug check** is not a tune-up or a speed test. You rarely need it: the program runs the same check itself when it meets a firmware date it has not seen. Run it by hand after fitting a chip with changed firmware but the old date.
 
 # Files next to the program
 
@@ -902,6 +926,7 @@ Everything the operator can lose sits in the jar's folder. A different jar folde
 | `settings.bad.json` | A previous unreadable `settings.json`. Not live config |
 | `config.ini` | `[INIT]` commands run after the coded setup, on every connect. Created if missing, including an active `UB 10 Y`. An existing file is not reset |
 | `macros.ini` | Macro buttons. Created as comments if missing. An existing file is not reset |
+| `pk232-pd-check.txt` | What the check for new TNC firmware found, one line for each firmware. Created by the first check |
 | `buddies.json` | `CALLSIGN\|Name` lines. Created only if missing, as `N0CALL` and `KJ7RBS` |
 | `frequencies.txt` | Favorite frequencies, as `14068.5\|Name` lines, always in kHz. Not created until you add one |
 | `heard.json` | Up to 12 callsigns. Not created until a list is saved |
@@ -917,9 +942,10 @@ A transcript is not in this list. It goes to the path you pick in **Save transcr
 
 | Lost or at risk | What survives |
 | --- | --- |
-| Transcript, Compose, App TX, **Longpath?**, FEC speed, **Away**, and the **Connect** list | Nothing of those, unless you already used **Save transcript** |
+| Transcript, Compose, App TX, **Longpath?**, the selected **FEC mode**, **Away**, and the **Connect** list | Nothing of those, unless you already used **Save transcript** |
 | A `settings.json` write that was in progress | The next start moves an unreadable file to `settings.bad.json` and uses defaults. If it cannot move the file, it will not overwrite it |
 | Host Mode and the transmitter state | Not cleaned up. The process is gone, so the leave-Host command is not sent |
+| The check for new TNC firmware, if it was running | The TNC is left with **XMIT Inhibit** on. The next connect to that TNC turns it off and runs the check again |
 | Heard or Mentioned if that save failed | The previous file. The lists on screen had continued. The failure is a debug-log line only when the log is on |
 | `config.ini` and `macros.ini` | Left as they were. They are not rebuilt over an existing file |
 | Dead ARQ windows' text | Kept until you close them, in a normal run. A killed process loses them |

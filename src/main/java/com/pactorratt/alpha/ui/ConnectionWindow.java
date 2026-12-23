@@ -9,7 +9,7 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.logging.LoggingProgram;
-import com.pactorratt.alpha.modem.FecMode;
+import com.pactorratt.alpha.modem.Fec;
 import com.pactorratt.alpha.modem.LinkState;
 
 import javax.swing.BorderFactory;
@@ -17,7 +17,6 @@ import javax.swing.JCheckBox;
 import javax.swing.JDialog;
 import javax.swing.JSlider;
 import javax.swing.Box;
-import javax.swing.ButtonGroup;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -29,7 +28,6 @@ import javax.swing.MenuSelectionManager;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
-import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
 import javax.swing.JViewport;
 import javax.swing.JSplitPane;
@@ -90,9 +88,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -193,9 +189,8 @@ public final class ConnectionWindow extends JFrame {
     /** ARQ only: when the link started and ended. Null for a preview, and end is null while linked. */
     private Instant linkStartedAt;
     private Instant linkEndedAt;
-    /** Listen only. Chosen on the window; not saved. */
-    private final Map<JRadioButton, FecMode> fecButtons = new LinkedHashMap<>();
-    private final JPanel fecModeBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    /** Listen only. What is picked isn't saved, but the custom FEC is. Null on ARQ. */
+    private FecPicker fecPicker;
     /** Set the tips that say how the modem does something. */
     private final List<Runnable> modemTips = new ArrayList<>();
     private JPanel macroPanel;
@@ -407,7 +402,7 @@ public final class ConnectionWindow extends JFrame {
                 b.setEnabled(sessionActive);
             } else if (b == sendFecButton || b == cqButton) {
                 b.setEnabled(sessionActive && !xmitInhibited);
-                b.setToolTipText(xmitInhibited ? MainWindow.XMIT_INHIBIT_TIP : b == cqButton ? CQ_TIP
+                b.setToolTipText(xmitInhibited ? MainWindow.XMIT_INHIBIT_TIP : b == cqButton ? cqTip()
                         : app.tip("Send what is in App TX to anyone listening", ModemAction.SEND_FEC, ""));
             } else {
                 b.setEnabled(sessionActive && !holdControls);
@@ -425,7 +420,7 @@ public final class ConnectionWindow extends JFrame {
             sendFecButton.setVisible(fec);
             cqButton.setVisible(fec);
             abortButton.setVisible(fec);
-            fillFecModeBox(app.fecModes());
+            fecPicker.offer(app.fec(), app.customFec());
         }
         applyControlLocks();
         scheduleFitButtonAreas();
@@ -859,9 +854,9 @@ public final class ConnectionWindow extends JFrame {
                     showEditor(e);
                 }
             });
-            fecModeBox.setOpaque(false);
-            fecModeBox.setBorder(BorderFactory.createTitledBorder("FEC mode"));
-            split.left().add(fecModeBox);
+            fecPicker = new FecPicker(app::saveCustomFec);
+            fecPicker.setBorder(BorderFactory.createTitledBorder("FEC mode"));
+            split.left().add(fecPicker);
             awayCheck = new JCheckBox("Away");
             awayCheck.setOpaque(false);
             awayCheck.setToolTipText(
@@ -1178,32 +1173,6 @@ public final class ConnectionWindow extends JFrame {
         public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
             return Math.max(visibleRect.height - 16, 16);
         }
-    }
-
-    /** The modem's own list of ways to send FEC. */
-    private void fillFecModeBox(List<FecMode> modes) {
-        fecModeBox.removeAll();
-        fecButtons.clear();
-        ButtonGroup group = new ButtonGroup();
-        for (FecMode mode : modes) {
-            JRadioButton button = new JRadioButton(mode.name(), mode.standard());
-            button.setToolTipText(mode.tip());
-            button.setOpaque(false);
-            group.add(button);
-            fecModeBox.add(button);
-            fecButtons.put(button, mode);
-        }
-        // Nothing to choose from.
-        fecModeBox.setVisible(modes.size() > 1);
-    }
-
-    private FecMode selectedFecMode() {
-        for (Map.Entry<JRadioButton, FecMode> button : fecButtons.entrySet()) {
-            if (button.getKey().isSelected()) {
-                return button.getValue();
-            }
-        }
-        return fecButtons.values().iterator().next();
     }
 
     /** Titled column. A top glue is already in place; {@link #closeSideBox} adds the bottom glue. */
@@ -1624,12 +1593,12 @@ public final class ConnectionWindow extends JFrame {
         }
         appTxBuffer.setText("");
         refreshStatus();
-        paintAndSendListenFec(pending, "FEC / End TX");
+        paintAndSendListenFec(pending, "FEC / End TX", fecPicker.fec());
     }
 
     /**
      * Listen CQ: canned text from Program settings, repeated CQ-repeat times (each on its
-     * own line), then sent the same way as FEC / End TX.
+     * own line), then sent the same way as FEC / End TX, with the FEC picked in the CQ editor.
      * Does not use or clear App TX.
      */
     private void sendCq() {
@@ -1641,15 +1610,19 @@ public final class ConnectionWindow extends JFrame {
             showNotice("CQ — set canned CQ text and CQ repeat in Program settings.");
             return;
         }
-        paintAndSendListenFec(pending, "CQ");
+        paintAndSendListenFec(pending, "CQ", app.cqFec());
     }
 
-    private void paintAndSendListenFec(String pending, String actionName) {
+    private String cqTip() {
+        return app.hasFec() ? CQ_TIP + " Goes out as " + app.cqFec().label() + "." : CQ_TIP;
+    }
+
+    private void paintAndSendListenFec(String pending, String actionName, Fec how) {
         String forTranscript = pending.endsWith("\n") ? pending : pending + "\n";
         ensureTranscriptNewline();
         appendTranscript(forTranscript, outgoingColor());
         refreshStatus();
-        app.sendFec(this, pending, actionName, selectedFecMode());
+        app.sendFec(this, pending, actionName, how);
     }
 
     private void editAppTxBuffer() {
@@ -2128,12 +2101,23 @@ public final class ConnectionWindow extends JFrame {
         sliderRow.add(new JLabel("CQ Repeats"), BorderLayout.NORTH);
         sliderRow.add(repeats, BorderLayout.CENTER);
         form.add(sliderRow);
+        FecPicker how = new FecPicker(own -> {
+        });
+        how.offer(app.fec(), app.customCqFec());
+        how.pick(app.cqFecPicked());
+        JPanel howRow = new JPanel(new BorderLayout());
+        howRow.setOpaque(false);
+        howRow.setBorder(BorderFactory.createEmptyBorder(8, 0, 8, 0));
+        howRow.add(new JLabel("Send CQ as"), BorderLayout.NORTH);
+        howRow.add(how, BorderLayout.CENTER);
+        howRow.setVisible(how.isVisible());
+        form.add(howRow);
         form.add(cqEditorBlock("Preview", preview));
 
         JButton save = new JButton("Save");
         JButton cancel = new JButton("Cancel");
         save.addActionListener(e -> {
-            app.saveCqSettings(canned.getText(), footer.getText(), repeats.getValue());
+            app.saveCqSettings(canned.getText(), footer.getText(), repeats.getValue(), how.picked(), how.own());
             dialog.dispose();
         });
         cancel.addActionListener(e -> dialog.dispose());

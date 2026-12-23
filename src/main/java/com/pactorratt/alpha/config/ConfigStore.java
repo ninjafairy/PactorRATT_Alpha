@@ -281,6 +281,9 @@ public final class ConfigStore {
                 continue;
             }
             boolean missing = read == KnownSettings.Read.MISSING;
+            if (missing && setting.mayBeAbsent()) {
+                continue;
+            }
             String what = SETTINGS_FILE + ": " + setting.key() + " is "
                     + (missing ? "missing" : "unreadable (" + setting.saved(settings) + ")");
             if ((missing ? setting.kind() : setting.whenUnreadable()) == KnownSettings.Kind.PROMPT) {

@@ -1,6 +1,6 @@
 # Two-station test rig
 
-Runs two copies of PactorRATT, one per PK-232, and works them by script: it presses the real buttons, records every byte to and from each TNC, and checks what each window shows. It exists to prove that moving the PK-232 code into a driver changes nothing.
+Runs two copies of PactorRATT, one per PK-232, and works them by script: it presses the real buttons, records every byte to and from each TNC, and checks what each window shows. It was made to prove that moving the PK-232 code into a driver changes nothing.
 
 The rig is test code in `src/test/java/com/pactorratt/alpha/testrig`. It is never in a normal jar, and `buildAndPackage.ps1` stops if it ever finds it there.
 
@@ -56,7 +56,7 @@ Without the TNCs at hand, compare a simulated run with the same real baseline. T
 
 Leave both sets of windows alone while it runs. They open, close and take the focus.
 
-Other options: `-Only a,b` runs some scenarios, `-Baud` sets the port speed (9600), `-Call1` and `-Call2` set the callsigns (N0AAA and N0BBB), `-NoBuild` reuses the last test jar, and `-SimNewFirmware` simulates firmware that returns to Listen after FEC.
+Other options: `-Only a,b` runs some scenarios, `-Baud` sets the port speed (9600), `-Call1` and `-Call2` set the callsigns (N0AAA and N0BBB), `-NoBuild` reuses the last test jar, `-SimNewFirmware` simulates firmware that returns to Listen after FEC, and `-SimPatched` firmware without the PD bug.
 
 ## What you get
 
@@ -85,6 +85,16 @@ A renamed button counts as a difference, because the button press is part of the
 ## Measuring instead of comparing
 
 `-Only fec-repeat` sends 60 short FEC messages from each end (about 13 minutes) and lists the ones that arrived damaged. It was written for the fault in "Text right after `PD` can lose characters" in [`BugsQuirks.md`](BugsQuirks.md). It isn't part of a normal run and has no baseline. The simulated TNC has the fault too, and always loses what comes too early: characters of the text, or a whole command.
+
+## Known firmware and the PD bug check
+
+Each station starts with a `pk232-pd-check.txt` that says every PK-232 has the PD bug, so connecting is the same in every scenario and FEC has its three choices. `connect-first-time` deletes that file to try the check itself.
+
+`-Only fec-custom` needs a TNC without the bug as station A. It isn't part of a normal run and has no baseline. Simulated:
+
+```powershell
+.\testStations.ps1 -SimPatched -Only connect-first-time,fec-custom
+```
 
 ## Limits
 

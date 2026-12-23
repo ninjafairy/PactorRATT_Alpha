@@ -8,6 +8,7 @@ import com.pactorratt.alpha.ui.ConnectionWindow;
 import com.pactorratt.alpha.ui.MainWindow;
 
 import javax.swing.AbstractButton;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -121,10 +122,26 @@ final class WindowDriver {
     private JsonObject type(String window, String field, String text) throws Exception {
         capture.action(window + ": type " + field + " \"" + text + "\"");
         return onEventThread(() -> {
+            for (Component c : all(findWindow(window))) {
+                if (c instanceof JComboBox<?> list && field.equals(list.getName())) {
+                    choose(list, text);
+                    return new JsonObject();
+                }
+            }
             JTextComponent target = find(findWindow(window), JTextComponent.class, field);
             target.setText(text);
             return new JsonObject();
         });
+    }
+
+    static void choose(JComboBox<?> list, String text) {
+        for (int i = 0; i < list.getItemCount(); i++) {
+            if (list.getItemAt(i).toString().equals(text)) {
+                list.setSelectedIndex(i);
+                return;
+            }
+        }
+        throw new IllegalStateException("No \"" + text + "\" in " + list.getName());
     }
 
     /** As if the user pressed the window's X. */

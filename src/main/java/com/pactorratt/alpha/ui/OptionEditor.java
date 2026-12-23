@@ -23,6 +23,11 @@ final class OptionEditor<T> {
     private final Supplier<Object> read;
 
     OptionEditor(ModemOption<T> option, T value) {
+        this(option, value, null);
+    }
+
+    /** @param modemsOwn shown when there is no value, or null. Left as it is, there still is none. */
+    OptionEditor(ModemOption<T> option, T value, Object modemsOwn) {
         this.option = option;
         switch (option.kind()) {
             case COM_PORT -> {
@@ -50,11 +55,16 @@ final class OptionEditor<T> {
             }
             case NUMBER -> {
                 if (option.choices().isEmpty()) {
-                    JTextField number = new JTextField(String.valueOf(value), 5);
+                    String shown = value != null ? value.toString() : modemsOwn != null ? modemsOwn.toString() : "";
+                    JTextField number = new JTextField(shown, 5);
                     control = number;
                     read = () -> {
+                        String typed = number.getText().trim();
+                        if (option.standard() == null && (typed.isEmpty() || value == null && typed.equals(shown))) {
+                            return null;
+                        }
                         try {
-                            return Integer.valueOf(number.getText().trim());
+                            return Integer.valueOf(typed);
                         } catch (NumberFormatException e) {
                             return value;
                         }

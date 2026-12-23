@@ -99,12 +99,15 @@ public interface ModemDriver {
 
     // ---- FEC
 
+    /** How this modem can send FEC, once connected. {@link ModemListener#fecChanged} says when that changes. Never blocks. */
+    FecAbility fec();
+
     /**
      * Sends text to anyone listening. {@link ModemListener#fecEnded} follows when it is over.
      *
-     * @param mode one of {@link ModemType#fecModes}
+     * @param how one that {@link #fec} offers
      */
-    String sendFec(String text, FecMode mode) throws IOException, InterruptedException;
+    String sendFec(String text, Fec how) throws IOException, InterruptedException;
 
     // ---- getting out
 

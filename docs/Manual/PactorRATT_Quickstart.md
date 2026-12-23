@@ -68,6 +68,8 @@ The **Callsign:** box on the main window is the station you want to call. It is 
 2. Wait until the status reads **TNC: connected**.
 3. Check **MYCall:**. It should be your callsign.
 
+The first time, a message titled **New TNC firmware** comes up before that. The program checks once how your TNC sends FEC. Transmitting is blocked during the check, but the TNC still makes sound, so if your radio is keyed by VOX, turn it off first. Click **OK** and wait up to 15 seconds.
+
 The FEC window then opens on its own. Its title starts with **PtR FEC**. Listen on start is the default, so a successful connect opens that window. **FEC/Monitor** opens the same window if you need it again.
 
 If **MYCall:** is blank or wrong, set **Local callsign**, choose **TNC → Disconnect**, then **TNC → Connect** again. **TNC → Disconnect** leaves the program open.
@@ -90,8 +92,8 @@ Text the TNC hears appears in the **PtR FEC** window.
 
 1. Click in **Compose** and type.
 2. Press Enter. The default is **Line (Enter commits line)**. Enter commits everything currently in **Compose** into the App TX buffer and clears the box. **Send** commits that box the same way. Shift+Enter inserts a line break and does not commit.
-3. Under **FEC mode**, leave **Normal**, or choose **Fast** or **200 baud**. **Normal** is selected when the window opens. The choice is not saved.
-4. Click **Send FEC**. That sends the speed you chose, then the buffer, and then ends the transmission.
+3. Under **FEC mode**, leave **Normal**, or choose another. Most TNCs have **Fast** and **200 baud**. Some have **Custom** instead, and **Change…** beside it sets the speed and the repeats. **Normal** is selected when the window opens.
+4. Click **Send FEC**. That sends the buffer the way you chose, and then ends the transmission.
 
 If the buffer is empty, **Send FEC** does not transmit. Commit with Enter or **Send** first.
 
@@ -99,7 +101,7 @@ If the buffer is empty, **Send FEC** does not transmit. Commit with Enter or **S
 
 **CQ** does not send the Compose box. It sends the canned CQ text, repeated, and then the footer.
 
-Right-click **CQ**. The editor is titled **CQ**. It has **Canned CQ text**, **CQ Footer**, and **CQ Repeats**. Click **Save**. The same fields are in **Settings → Program…**, under **CQ text**: **CQ**, **Repeat**, and **Footer**.
+Right-click **CQ**. The editor is titled **CQ**. It has **Canned CQ text**, **CQ Footer**, **CQ Repeats**, and **Send CQ as**, which is the FEC mode for CQ only. Click **Save**. The first three are also in **Settings → Program…**, under **CQ text**: **CQ**, **Repeat**, and **Footer**.
 
 If the canned CQ text and the footer are both empty, **CQ** sends nothing.
 

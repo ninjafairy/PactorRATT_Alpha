@@ -22,7 +22,7 @@ import java.util.stream.Stream;
 /** Runs the scenarios on two stations and writes the captures and a report. See {@code docs/Test_Rig.md}. */
 public final class RunnerMain {
 
-    private static final Set<String> SWITCHES = Set.of("sim", "sim-new-firmware", "cable", "list");
+    private static final Set<String> SWITCHES = Set.of("sim", "sim-new-firmware", "sim-patched", "cable", "list");
     private static final Set<String> VALUES =
             Set.of("port1", "port2", "call1", "call2", "baud", "only", "compare", "save-baseline", "out", "show");
 
@@ -59,7 +59,7 @@ public final class RunnerMain {
                 throw new IllegalArgumentException("Unknown or incomplete option: " + args[i]);
             }
         }
-        boolean sim = out.containsKey("sim") || out.containsKey("sim-new-firmware");
+        boolean sim = out.containsKey("sim") || out.containsKey("sim-new-firmware") || out.containsKey("sim-patched");
         if (out.containsKey("list") || out.containsKey("show")) {
             return out;
         }
@@ -93,7 +93,8 @@ public final class RunnerMain {
             return 0;
         }
         boolean real = options.containsKey("port1");
-        String simPort = options.containsKey("sim-new-firmware") ? StationMain.SIM_NEW_FIRMWARE : StationMain.SIM_PREFIX;
+        String simPort = options.containsKey("sim-patched") ? StationMain.SIM_PATCHED
+                : options.containsKey("sim-new-firmware") ? StationMain.SIM_NEW_FIRMWARE : StationMain.SIM_PREFIX;
         String port1 = options.getOrDefault("port1", simPort);
         String port2 = options.getOrDefault("port2", simPort);
         if (real) {

@@ -1,5 +1,6 @@
 package com.pactorratt.alpha.testrig;
 
+import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.testrig.Rig.Setup;
 import com.pactorratt.alpha.testrig.Rig.Steps;
 
@@ -7,7 +8,7 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Everything the PK-232 does today that a later step must not change. Each starts with both stations
+ * Everything the program does with a modem that a later change must not break. The first list was made for the PK-232. Each starts with both stations
  * connected and idle. Names are the capture file names, so renaming one drops its baseline.
  */
 final class Scenarios {
@@ -44,6 +45,19 @@ final class Scenarios {
                 r.a.expect("no dialog after cancelling", s -> s.dialogs().isEmpty());
                 r.connect(r.a);
                 r.settle(r.a);
+            }),
+            new Scenario("connect-first-time", "First connect with a TNC: the PD bug check runs by itself", r -> {
+                try {
+                    r.connectForTheFirstTime(r.a);
+                    r.a.expect("FEC with three choices, or with Custom", s -> s.button("fec", "Fast").startsWith("on")
+                            != s.button("fec", "Change\u2026").startsWith("on"));
+                    r.listen(r.a, false);
+                    r.disconnect(r.a);
+                    r.connect(r.a);
+                    r.a.expect("no second check", s -> s.dialogs().isEmpty());
+                } finally {
+                    Rig.knownFirmware(ConfigStore.configDir(r.a.folder));
+                }
             }),
             new Scenario("connect-no-port", "The COM port doesn't exist", new Setup("", false, true), r -> {
                 r.a.menu("TNC", "Connect");
@@ -304,6 +318,21 @@ final class Scenarios {
                 String fromA = sendMany(r, r.a, r.b);
                 String fromB = sendMany(r, r.b, r.a);
                 Rig.check(fromA.isEmpty() && fromB.isEmpty(), "damaged from A: " + fromA + "; from B: " + fromB);
+            }),
+            new Scenario("fec-custom", "Custom FEC from A, which must be a patched TNC", r -> {
+                try {
+                    r.connectForTheFirstTime(r.a);
+                    r.listen(r.b, true);
+                    customFec(r, "fec");
+                    r.a.expect("the custom FEC beside its button", s -> s.button("fec", "Custom: P-I 200, x3").contains("selected"));
+                    r.send(r.a, "fec", "three at 200");
+                    r.a.press("fec", "Send FEC");
+                    r.waitForText(r.b, "fec", "three at 200");
+                    fecDone(r);
+                    r.a.waitForCommand("PD2,3", 0, 5);
+                } finally {
+                    Rig.knownFirmware(ConfigStore.configDir(r.a.folder));
+                }
             })
     );
 
@@ -375,6 +404,14 @@ final class Scenarios {
         Rig.check(r.a.awaitExit(60), "A did not exit by itself");
         r.b.waitFor("end of the link", r.secs(20, 120), s -> !s.linked());
         r.settle(r.b);
+    }
+
+    /** 200 baud, 3 times. */
+    private static void customFec(Rig r, String window) {
+        r.a.press(window, "Change\u2026");
+        r.a.type("dialog:Custom FEC", "speed", "200 baud");
+        r.a.type("dialog:Custom FEC", "times", "3 times");
+        r.a.press("dialog:Custom FEC", "OK");
     }
 
     private static void fec(Rig r, String speed) {

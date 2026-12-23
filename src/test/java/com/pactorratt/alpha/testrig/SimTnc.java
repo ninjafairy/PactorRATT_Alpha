@@ -34,6 +34,9 @@ final class SimTnc extends TestLink {
     private static final int CHARS_PER_SEND = 60;
     /** From accepting an FEC command to being ready for text, as real ones take. */
     private static final int FEC_READY_MS = 60;
+    /** How long the PD bug check's text takes: one pass with the bug, three without. Other FEC is much faster here. */
+    private static final int PD_CHECK_MS = 3_900;
+    private static final int PD_CHECK_PATCHED_MS = 11_900;
     private static final String SIGN_ON = "\r\nSIMULATED PK-232, not a real TNC\r\nRelease 13.SEP.95\r\ncmd:";
     /** Supported v7.1 in {@code CompatChecker}. */
     private static final int[] V7_1 = {0x95, 0x09, 0x13, 0xC2};
@@ -85,6 +88,9 @@ final class SimTnc extends TestLink {
     private long trafficUntil;
     private boolean fecEnding;
     private long fecReady;
+    private volatile int pdCheckMs = PD_CHECK_MS;
+    /** The FEC command was the PD bug check's. */
+    private boolean pdCheck;
     private final ByteArrayOutputStream tx = new ByteArrayOutputStream();
 
     /** @param listenAfterFec true to act like newer firmware, which returns to Listen after FEC */
@@ -99,6 +105,20 @@ final class SimTnc extends TestLink {
         this.listenAfterFec = listenAfterFec;
         air.listen(this::heard);
         clock.scheduleAtFixedRate(this::tick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /** Acts like one whose firmware uses the repeat count. */
+    SimTnc patched() {
+        return pdCheckTakes(PD_CHECK_PATCHED_MS);
+    }
+
+    SimTnc pdCheckTakes(int ms) {
+        pdCheckMs = ms;
+        return this;
+    }
+
+    synchronized boolean mayTransmit() {
+        return transmitOk;
     }
 
     // ---- the serial side
@@ -282,6 +302,7 @@ final class SimTnc extends TestLink {
                 ok(name);
                 mode = Mode.FEC;
                 fecEnding = false;
+                pdCheck = args.equals("1,3");
                 status(STANDBY);
                 fecReady = now() + FEC_READY_MS;
             }
@@ -407,6 +428,9 @@ final class SimTnc extends TestLink {
             status(TRAFFIC);
             say("FEC", "*", HexFormat.of().formatHex(waiting, 0, n));
             keep(waiting, n);
+            if (pdCheck) {
+                nextSend = now() + pdCheckMs;
+            }
         } else if (waiting.length > 0) {
             keep(waiting, 1);
             fecEnding = true;

@@ -16,38 +16,46 @@ public final class FakeModem implements ModemType {
     public static final ModemOption<String> ADDRESS =
             ModemOption.text("address", "Network address", "").askedWhenMissing().ofConnection();
     public static final ModemOption<Boolean> LOUD = ModemOption.onOff("loud", "Loud", false);
+    /** The modem keeps it until the user sets one. */
+    public static final ModemOption<Integer> VOLUME = ModemOption.leftToModem("volume", "Volume");
 
     private final String id;
     private final Set<Feature> features;
-    private final List<FecMode> fecModes;
+    /** What is known before connecting. */
+    private final FecAbility fec;
     private final List<ModemTool> tools;
 
     /** What the program asked of every connection since the test made this. */
     final List<String> calls = new CopyOnWriteArrayList<>();
+    /** What the connected one can do. */
+    volatile FecAbility connectedFec;
     /** Open waits for this, so a test can cancel it. */
     final CountDownLatch answers = new CountDownLatch(1);
     /** What the connected one is told through. */
     volatile ModemListener listener;
     volatile LinkState state = LinkState.UNKNOWN;
     volatile OptionValues openedWith;
+    /** What it has for {@link #VOLUME}, as if it had been connected. */
+    volatile Integer ownVolume;
 
-    private FakeModem(String id, Set<Feature> features, List<FecMode> fecModes, List<ModemTool> tools) {
+    private FakeModem(String id, Set<Feature> features, FecAbility fec, List<ModemTool> tools) {
         this.id = id;
         this.features = features;
-        this.fecModes = fecModes;
+        this.fec = fec;
+        this.connectedFec = fec;
         this.tools = tools;
     }
 
     /** Can do what every button needs, but has no mailbox and no transmit inhibit. */
     public static FakeModem able(String id) {
         return new FakeModem(id, EnumSet.of(Feature.LISTEN, Feature.LONG_PATH, Feature.SEIZE, Feature.CONNECT_FRAMES),
-                List.of(new FecMode("Only", "the one way", true)),
+                new FecAbility(List.of(new FecMode("Only", "the one way", true, Fec.pactor1(100, 2))), List.of()),
                 List.of(new ModemTool("Fake tool…", true, host -> new JFrame("Fake tool"))));
     }
 
     /** Only calls and answers calls. */
     public static FakeModem bare(String id) {
-        return new FakeModem(id, Set.of(), List.of(), List.of());
+        return new FakeModem(id, Set.of(), FecAbility.NONE, List.of());
     }
 
     /** A program with only these. */
@@ -69,7 +77,12 @@ public final class FakeModem implements ModemType {
 
     @Override
     public List<ModemOption<?>> options() {
-        return List.of(ADDRESS, LOUD);
+        return List.of(ADDRESS, LOUD, VOLUME);
+    }
+
+    @Override
+    public Object modemsOwn(ModemOption<?> option) {
+        return option == VOLUME ? ownVolume : null;
     }
 
     @Override
@@ -83,8 +96,8 @@ public final class FakeModem implements ModemType {
     }
 
     @Override
-    public List<FecMode> fecModes() {
-        return fecModes;
+    public FecAbility fec() {
+        return fec;
     }
 
     @Override
@@ -224,8 +237,16 @@ public final class FakeModem implements ModemType {
         }
 
         @Override
-        public String sendFec(String text, FecMode mode) {
-            return did("fec " + mode.name() + " " + text);
+        public FecAbility fec() {
+            return connectedFec;
+        }
+
+        @Override
+        public String sendFec(String text, Fec how) {
+            if (!connectedFec.allows(how)) {
+                throw new AssertionError("can't send " + how);
+            }
+            return did("fec " + how.saved() + " " + text);
         }
 
         @Override

@@ -12,6 +12,7 @@ param(
     [string]$Show,
     [switch]$Sim,
     [switch]$SimNewFirmware,
+    [switch]$SimPatched,
     [string]$Port1,
     [string]$Port2,
     [switch]$Cable,
@@ -73,6 +74,7 @@ if ($List) { $options += "--list" }
 if ($Show) { $options += "--show", $Show }
 if ($Sim) { $options += "--sim" }
 if ($SimNewFirmware) { $options += "--sim-new-firmware" }
+if ($SimPatched) { $options += "--sim-patched" }
 if ($Cable) { $options += "--cable" }
 if ($Port1) { $options += "--port1", $Port1.ToUpper() }
 if ($Port2) { $options += "--port2", $Port2.ToUpper() }

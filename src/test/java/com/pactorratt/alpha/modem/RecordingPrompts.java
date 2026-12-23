@@ -12,6 +12,10 @@ public final class RecordingPrompts implements ModemPrompts {
     public Runnable onQuestion = () -> {
     };
 
+    /** Run when a message is shown, before it is closed. */
+    public Runnable onTell = () -> {
+    };
+
     public RecordingPrompts(boolean answer) {
         this.answer = answer;
     }
@@ -19,6 +23,7 @@ public final class RecordingPrompts implements ModemPrompts {
     @Override
     public void tell(String title, String message) {
         said.add("tell " + title);
+        onTell.run();
     }
 
     @Override

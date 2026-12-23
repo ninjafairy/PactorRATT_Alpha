@@ -31,6 +31,9 @@ public final class StationMain {
     /** A simulated TNC that acts like newer firmware, back in Listen after FEC. */
     static final String SIM_NEW_FIRMWARE = "SIM-NEW";
 
+    /** One whose firmware uses the PD repeat count. */
+    static final String SIM_PATCHED = "SIM-PATCHED";
+
     static final int EXIT_NOT_A_STATION = 2;
 
     private StationMain() {
@@ -76,7 +79,9 @@ public final class StationMain {
 
     private static ByteLink simulate(String port) {
         try {
-            return new SimTnc(SimAir.connect(Integer.getInteger(AIR_PORT)), port.startsWith(SIM_NEW_FIRMWARE));
+            SimAir air = SimAir.connect(Integer.getInteger(AIR_PORT));
+            SimTnc tnc = new SimTnc(air, port.startsWith(SIM_NEW_FIRMWARE));
+            return port.startsWith(SIM_PATCHED) ? tnc.patched() : tnc;
         } catch (IOException e) {
             throw new IllegalStateException("No simulated air", e);
         }

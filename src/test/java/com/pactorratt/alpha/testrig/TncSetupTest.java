@@ -3,12 +3,14 @@ package com.pactorratt.alpha.testrig;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.pk232.PdBugResults;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.util.DebugLog;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -46,6 +48,14 @@ class TncSetupTest {
     @TempDir
     Path folder;
     private Path captureFile;
+
+    /** Their first connect, with the PD bug check, is in {@link PdCheckTest}. */
+    @BeforeEach
+    void knownFirmware() throws Exception {
+        for (String firmware : List.of("95 09 13 C2", "99 01 02 C2")) {
+            new PdBugResults(folder).save(firmware, PdBugResults.Result.BUG);
+        }
+    }
 
     private ModemDriver driver(int[] fingerprint, CaptureLog capture) {
         SimTnc tnc = new SimTnc(SimAir.pair()[0], false, fingerprint);
