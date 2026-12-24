@@ -16,11 +16,15 @@ import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemOption;
+import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.ModemTool;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.SettingsBackup;
+import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.ToolHost;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.serial.SerialByteListener;
@@ -1779,6 +1783,112 @@ public final class AppController {
      * TNC menu Connect: reach the selected modem, check it, and set it up. Runs off the EDT.
      * Begin ARQ calls a station ({@link #requestConnect}).
      */
+    // ---- the modem's own settings
+
+    /** For the settings editor. Null when this kind of modem has none. */
+    public ModemParameters modemParameters(ModemType type) {
+        return type.parameters(configStore.configDir(), config.modemOptions(type.id()));
+    }
+
+    /**
+     * The user has changed one in the editor. It counts from the next connect, and right away on a connected modem
+     * that takes it now.
+     *
+     * @param value null for the modem's own
+     * @param told  gets a sentence for the user, on the event thread
+     */
+    public void modemParameterChosen(ModemType type, ModemParameter parameter, String value, Consumer<String> told) {
+        // Some are kept with the program's settings.
+        saveConfig();
+        ModemDriver connected = tncConnected && type.id().equals(config.getModem()) ? modem : null;
+        if (connected == null) {
+            told.accept("It counts from the next connect.");
+            return;
+        }
+        Thread worker = new Thread(() -> {
+            String result;
+            try {
+                result = connected.setParameter(parameter.key(), value) ? "The modem has it now."
+                        : "It counts from the next connect.";
+            } catch (IOException e) {
+                result = "It counts from the next connect: " + e.getMessage();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            debugLog.info("Modem setting " + parameter.key() + " chosen. " + result);
+            String say = result;
+            runOnEdt(() -> told.accept(say));
+        }, "modem-setting");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /**
+     * Goes to the modem only for its settings. Blocks, so not on the event thread. Close it when done: until then
+     * the program can't connect.
+     *
+     * @return null when the user said no to a question
+     * @throws IOException with a message for the user
+     */
+    public SettingsVisit visitModemSettings(ModemType type) throws IOException, InterruptedException {
+        OptionValues options = config.modemOptions(type.id()).copy();
+        String notReady = type.notReady(options);
+        if (notReady != null) {
+            throw new IOException(notReady);
+        }
+        if (tncConnected || !tncBusy.compareAndSet(false, true)) {
+            throw new IOException("Disconnect first.");
+        }
+        SettingsVisit visit = null;
+        try {
+            // It can still have the port, after a connect that failed.
+            ModemDriver retained = retainedModem;
+            retainedModem = null;
+            closeModem(retained, false);
+            visit = type.visitSettings(driverContext, options, modemPrompts);
+        } finally {
+            if (visit == null) {
+                tncBusy.set(false);
+            }
+        }
+        return visit == null ? null : new BusyVisit(visit);
+    }
+
+    /** Lets the program connect again once it is closed. */
+    private final class BusyVisit implements SettingsVisit {
+
+        private final SettingsVisit visit;
+
+        private BusyVisit(SettingsVisit visit) {
+            this.visit = visit;
+        }
+
+        @Override
+        public String modem() {
+            return visit.modem();
+        }
+
+        @Override
+        public List<Difference> differences(SettingsBackup backup) {
+            return visit.differences(backup);
+        }
+
+        @Override
+        public List<Difference> restore(List<Difference> chosen) throws IOException, InterruptedException {
+            return visit.restore(chosen);
+        }
+
+        @Override
+        public void close() {
+            try {
+                visit.close();
+            } finally {
+                tncBusy.set(false);
+            }
+        }
+    }
+
     public void connectTnc() {
         if (tncConnected) {
             JOptionPane.showMessageDialog(mainWindow,

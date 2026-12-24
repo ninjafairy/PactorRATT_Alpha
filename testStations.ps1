@@ -6,7 +6,7 @@
 #   .\testStations.ps1 -Port1 COM5 -Port2 COM6 -Cable    two real PK-232s joined by an audio cable
 #   .\testStations.ps1 -Sim -Modem ptc2                  the same with PTC-IIs. -Modem2 is for station B
 #
-#   .\testStations.ps1 -CheckPtc2 COM13 -NoRadio         one real PTC-II by itself. Without -NoRadio nothing is transmitted
+#   .\testStations.ps1 -CheckPtc2 COM13 -NoRadio         one real PTC-II by itself, or -Modem ptc2e for a PTC-IIe. Without -NoRadio nothing is transmitted
 #
 # -Cable says that no radio is connected to either TNC. The test jar stays in target\teststation. It never
 # goes in Builds, because Run.txt starts the newest jar there.
@@ -23,9 +23,9 @@ param(
     [switch]$NoRadio,
     [string]$Call1,
     [string]$Call2,
-    [ValidateSet("pk232", "ptc2")]
+    [ValidateSet("pk232", "ptc2", "ptc2e")]
     [string]$Modem,
-    [ValidateSet("pk232", "ptc2")]
+    [ValidateSet("pk232", "ptc2", "ptc2e")]
     [string]$Modem2,
     [int]$Baud,
     [string[]]$Only,
@@ -85,6 +85,7 @@ if ($CheckPtc2) {
     $out = Join-Path $station ("ptc2-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
     $check = @($CheckPtc2.ToUpper(), $out)
     if ($NoRadio) { $check += "--no-radio" }
+    if ($Modem -eq "ptc2e") { $check += "--ptc2e" }
     & java --enable-native-access=ALL-UNNAMED -cp $testJar com.pactorratt.alpha.testrig.Ptc2Check @check
     exit $LASTEXITCODE
 }

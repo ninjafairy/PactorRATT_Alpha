@@ -80,15 +80,46 @@ public final class ModemSettingsDialog extends JDialog {
     }
 
     private void showOptions() {
+        showOptions(app.config().modemOptions(picked().id()));
+    }
+
+    private void showOptions(OptionValues values) {
         form.removeAll();
         editors.clear();
-        OptionValues values = app.config().modemOptions(picked().id());
         for (ModemOption<?> option : picked().options()) {
             editors.add(editor(option, values, picked()));
         }
         addGroup("Connection", true);
         addGroup("Options", false);
+        if (app.modemParameters(picked()) != null) {
+            JButton edit = new JButton("Edit modem settings…");
+            edit.setToolTipText("The settings the modem keeps itself, with what its manual says about each, and backups "
+                    + "of them.");
+            edit.addActionListener(e -> editParameters());
+            JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+            row.add(edit);
+            form.add(row);
+        }
         pack();
+    }
+
+    /** It can change some of the options shown here. What was typed in the others stays. */
+    private void editParameters() {
+        ModemType type = picked();
+        OptionValues values = app.config().modemOptions(type.id());
+        OptionValues before = values.copy();
+        new ModemParametersDialog(this, app, type).setVisible(true);
+        OptionValues shown = values.copy();
+        for (OptionEditor<?> editor : editors) {
+            keepTyped(editor, before, shown);
+        }
+        showOptions(shown);
+    }
+
+    private static <T> void keepTyped(OptionEditor<T> editor, OptionValues before, OptionValues shown) {
+        if (Objects.equals(before.get(editor.option), shown.get(editor.option))) {
+            shown.set(editor.option, editor.value());
+        }
     }
 
     private static <T> OptionEditor<T> editor(ModemOption<T> option, OptionValues values, ModemType type) {

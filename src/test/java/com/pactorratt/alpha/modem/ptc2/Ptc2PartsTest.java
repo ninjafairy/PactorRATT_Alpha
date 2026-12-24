@@ -5,10 +5,15 @@ import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.LinkState.Activity;
 import com.pactorratt.alpha.modem.LinkState.Mode;
 import com.pactorratt.alpha.modem.LinkState.Role;
-import com.pactorratt.alpha.modem.ptc2.ChangedSettings.Change;
+import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameters;
+import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.SettingsBackup;
+import com.pactorratt.alpha.modem.ptc2.OwnSettings.Change;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,11 +21,13 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The parts of the driver that need no modem. */
@@ -86,23 +93,178 @@ class Ptc2PartsTest {
     }
 
     @Test
-    void theModemsOwnValuesAreKeptInAFile(@TempDir Path folder) throws Exception {
-        ChangedSettings changed = new ChangedSettings(folder);
-        changed.add(Setting.PSK_LEVEL, "15", "140");
-        changed.add(Setting.CALLSIGN, "N0CALL", "N0AAA");
-        changed.save();
-        Map<Setting, Change> left = ChangedSettings.leftBehind(folder);
-        assertEquals(Map.of(Setting.PSK_LEVEL, new Change("15", "140"), Setting.CALLSIGN, new Change("N0CALL", "N0AAA")), left);
-        // It still has ours, someone changed it since, and one that wasn't changed.
-        assertEquals("15", ChangedSettings.own(left.get(Setting.PSK_LEVEL), "140"));
-        assertEquals("90", ChangedSettings.own(left.get(Setting.PSK_LEVEL), "90"));
-        assertEquals("1", ChangedSettings.own(left.get(Setting.LISTEN), "1"));
-        changed.putBack(Setting.PSK_LEVEL);
-        changed.putBack(Setting.CALLSIGN);
-        changed.save();
-        assertFalse(Files.exists(folder.resolve(ChangedSettings.FILE_NAME)));
-        Files.writeString(folder.resolve(ChangedSettings.FILE_NAME), "PSKAMPL = 15\nnonsense\n\nBOX = 1 / 0\n");
-        assertEquals(Map.of(Setting.DIRECT_BOX, new Change("1", "0")), ChangedSettings.leftBehind(folder));
+    void whichCommandsCanChangeASetting() {
+        for (String plain : List.of("%O", "%C", "%V", "%Q", "%I", "%T", "C N0CALL", "D", "L", "V", "@B", "#DD", "#U 1", "#D")) {
+            assertFalse(Commands.mayChangeASetting(plain), plain);
+        }
+        for (String change : List.of("#CWID 1 2", "#TXD 4", "I N0CALL", "%L 1", "#DCD 1", "#UM 0", "T 100")) {
+            assertTrue(Commands.mayChangeASetting(change), change);
+        }
+    }
+
+    /** Each as a real PTC-II showed it, and as it has to be typed to set it. */
+    @Test
+    void theValueInEachAnswer() {
+        Map<String, String> shown = Map.of("PHASE", "*** INTERNAL CLOCK ADJUSTMENT: -3 PPM / DEFAULT: 0 PPM\n*** TOTAL PHASE CORRECTION (x 0.625 MS): 7",
+                "CWID", "*** CWID-PARAMETERS: 4  2", "MYSELC", "*MYCALL: (SCSP=SCSP)", "MYCALL", "Mycall: >N0CALL<",
+                "TXDELAY", "TX-DELAY: 31  (155 msec)", "ESCCHR", "ESCAPE-CHARACTER = ASCII: 27",
+                "MODE", "*** PACTOR-TRANSMISSION-MODE (0=ASCII/1=HUFFMAN/2=PMC): 2",
+                "MYLEVEL", "*** HIGHEST POSSIBLE PACTOR LINK LEVEL: 2\n*** LINK LEVEL OF ACTUAL/LAST LINK: 0",
+                "LIN", "*** AUTO NEWLINE AFTER (CHARACTERS): 128\n*** THAT MEANS, AUTO NEWLINE IS DISABLED");
+        Map<String, String> value = Map.of("PHASE", "-3", "CWID", "4 2", "MYSELC", "SCSP", "MYCALL", "N0CALL",
+                "TXDELAY", "31", "ESCCHR", "27", "MODE", "2", "MYLEVEL", "2", "LIN", "128");
+        shown.forEach((command, text) -> assertEquals(value.get(command), ModemSettings.value(command, text), command));
+        assertEquals("3", ModemSettings.value("PHASE", "*** INTERNAL CLOCK ADJUSTMENT: +3 PPM / DEFAULT: +3 PPM"));
+        assertEquals("AUTO", ModemSettings.value("SERBAUD", "Baudrate setting:  57600 BD (auto)"));
+        assertEquals("9600", ModemSettings.value("SERBAUD", "Baudrate setting:   9600 BD"));
+        assertNull(ModemSettings.value("TXDELAY", "*** ERROR: PSE TYPE HELP"));
+        // In both of the modem's ways to end an answer, and with an empty line at the start and in the middle.
+        assertEquals("Hello#de N0CALL", ModemSettings.value("CTEXT", "\rConnect-Text:\r-------------\rHello\rde N0CALL\r\u0004 \r"));
+        // The same with a line feed after each line, as with LFIGNORE at 1. From a real one.
+        assertEquals("#Hello##73 ", ModemSettings.value("CTEXT",
+                "\r\nConnect-Text:\r\n-------------\r\n\r\nHello\r\n\r\n73 \r\n\u0004\r\n"));
+        assertEquals("#Hello##73", ModemSettings.value("CTEXT", "\rConnect-Text:\r-------------\r\rHello\r\r73\r\r"));
+    }
+
+    @Test
+    void theModemsOwnSettingsAreKeptInAFile(@TempDir Path folder) throws Exception {
+        Path file = ModemFolder.in(folder).resolve(OwnSettings.FILE_NAME);
+        OwnSettings own = new OwnSettings(folder);
+        own.take(Map.of("PSKAMPL", "15", "MYCALL", "N0CALL", "TXDELAY", "31", "CTEXT", "##in = the = middle# "));
+        own.change("PSKAMPL", "140");
+        own.change("MYCALL", "N0AAA");
+        own.change("TXDELAY", "31");
+        own.change("UNKNOWN", "1");
+        assertEquals(Map.of("PSKAMPL", new Change("15", "140"), "MYCALL", new Change("N0CALL", "N0AAA")), own.changes());
+        own.save();
+
+        // The next connect finds the modem with one of ours, one that someone changed since, and one that is new.
+        OwnSettings next = new OwnSettings(folder);
+        next.take(Map.of("PSKAMPL", "140", "MYCALL", "N0XXX", "TXDELAY", "31", "CTEXT", "x"));
+        assertEquals(Map.of("PSKAMPL", "15", "MYCALL", "N0XXX", "TXDELAY", "31", "CTEXT", "x"), next.all());
+        assertEquals(Map.of(), next.changes());
+        assertTrue(Files.readString(file).contains("CTEXT = ##in = the = middle# \r\n"));
+        next.done();
+        assertFalse(Files.exists(file));
+    }
+
+    /** From the first build with this driver. */
+    @Test
+    void theFormerFileStillCounts(@TempDir Path folder) throws Exception {
+        Path former = folder.resolve(OwnSettings.FORMER_FILE_NAME);
+        Files.writeString(former, "# a comment\nPSKAMPL = 15 / 140\nnonsense\n\nBOX = 1 / 0\nHCR = 1\n");
+        OwnSettings own = new OwnSettings(folder);
+        own.take(Map.of("PSKAMPL", "140", "BOX", "2", "HCR", "0"));
+        assertEquals(Map.of("PSKAMPL", "15", "BOX", "2", "HCR", "0"), own.all());
+        own.save();
+        assertFalse(Files.exists(former));
+    }
+
+    @Test
+    void fiveBackupsAreKept(@TempDir Path folder) throws Exception {
+        Backups backups = new Backups(folder, ModemFolder.NAME);
+        assertEquals(List.of(), backups.all());
+        for (int i = 1; i <= 7; i++) {
+            backups.add("PTC-II 4.1r, N0CALL", Map.of("TXDELAY", String.valueOf(i), "CTEXT", " two  spaces #"));
+        }
+        assertEquals(List.of("7", "6", "5", "4", "3"), backups.all().stream().map(b -> b.values().get("TXDELAY")).toList());
+        assertEquals(List.of("settings-backup.1", "settings-backup.2", "settings-backup.3", "settings-backup.4",
+                "settings-backup.5"), backups.all().stream().map(SettingsBackup::file).toList());
+        SettingsBackup newest = backups.all().getFirst();
+        assertEquals("PTC-II 4.1r, N0CALL", newest.modem());
+        assertTrue(newest.made().matches("\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d"), newest.made());
+        assertEquals(" two  spaces #", newest.values().get("CTEXT"));
+        try (Stream<Path> files = Files.list(ModemFolder.in(folder))) {
+            assertEquals(5, files.count());
+        }
+    }
+
+    @Test
+    void theInitFile(@TempDir Path folder) throws Exception {
+        InitFile init = new InitFile(folder);
+        List<String> problems = new ArrayList<>();
+        assertEquals(Map.of(), init.read(problems));
+        init.ensure();
+        assertEquals(Map.of(), init.read(problems));
+        init.set("TXDELAY", "4");
+        init.set("CWID", "4 2");
+        assertEquals(Map.of("TXDELAY", "4", "CWID", "4 2"), init.read(problems));
+        assertEquals(List.of(), problems);
+
+        // What the user wrote stays, also around a change.
+        Path file = ModemFolder.in(folder).resolve(InitFile.FILE_NAME);
+        Files.writeString(file, """
+                # mine
+                TXDELAY = 9
+                [INIT]
+                ; for the old radio
+                 txdelay=5
+                PHASE = -120
+                MAXERR = 20
+                TXDELAY 7
+                PSKAMPL = 100
+                LOCK = 1
+                RESTART = 1
+                CWID = 9 9
+
+                [LATER]
+                CSDELAY = 9
+                """);
+        assertEquals(Map.of("TXDELAY", "5", "PHASE", "-120"), init.read(problems));
+        assertEquals(6, problems.size(), problems.toString());
+        assertEquals("MAXERR = 20: must be 30 to 255.", problems.getFirst());
+        init.set("TXDELAY", "4");
+        init.set("PHASE", null);
+        init.set("CSDELAY", "5");
+        assertEquals("""
+                # mine
+                TXDELAY = 9
+                [INIT]
+                ; for the old radio
+                TXDELAY = 4
+                MAXERR = 20
+                TXDELAY 7
+                PSKAMPL = 100
+                LOCK = 1
+                RESTART = 1
+                CWID = 9 9
+                CSDELAY = 5
+
+                [LATER]
+                CSDELAY = 9
+                """, Files.readString(file).replace("\r\n", "\n"));
+    }
+
+    @Test
+    void everySettingInTheEditorHasTheManualsText(@TempDir Path folder) throws Exception {
+        OptionValues options = new OptionValues();
+        ModemParameters parameters = new Parameters(folder, options);
+        List<ModemParameter> free = parameters.all().stream().filter(parameter -> parameter.fixed() == null).toList();
+        assertEquals(28, free.size());
+        for (ModemParameter parameter : free) {
+            assertTrue(parameter.manual().startsWith("Default setting: " + parameter.factory()), parameter.key());
+            assertTrue(parameter.manual().contains("manual 4.0, section 6."), parameter.key());
+            assertNull(parameters.problem(parameter, parameter.factory()), parameter.key());
+            assertNotNull(parameters.problem(parameter, "x"), parameter.key());
+            assertNotNull(parameters.problem(parameter, "99999"), parameter.key());
+            assertNull(parameters.modems(parameter));
+            assertNull(parameters.chosen(parameter));
+            parameters.choose(parameter, parameter.factory());
+            assertEquals(parameter.factory(), parameters.chosen(parameter), parameter.key());
+            for (ModemParameter.Choice choice : parameter.choices()) {
+                assertNull(parameters.problem(parameter, choice.value()));
+            }
+        }
+        // The audio levels are options, so that they are the same under Settings, Modem.
+        assertEquals(140, options.get(Ptc2Modem.PSK_LEVEL));
+        assertFalse(Files.readString(ModemFolder.in(folder).resolve(InitFile.FILE_NAME)).contains("PSKAMPL"));
+        for (ModemParameter parameter : free) {
+            parameters.choose(parameter, null);
+            assertNull(parameters.chosen(parameter));
+        }
+        assertNull(options.get(Ptc2Modem.PSK_LEVEL));
+        ModemParameter lock = parameters.all().stream().filter(parameter -> parameter.key().equals("LOCK")).findFirst().orElseThrow();
+        assertThrows(IOException.class, () -> parameters.choose(lock, "1"));
     }
 
     /** The Debug Monitor shows what happens, not the questions that are asked all the time. */

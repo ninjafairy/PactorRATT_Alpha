@@ -16,6 +16,9 @@ public final class RecordingPrompts implements ModemPrompts {
     public Runnable onTell = () -> {
     };
 
+    /** The text of each warning. */
+    public final List<String> warnings = new ArrayList<>();
+
     public RecordingPrompts(boolean answer) {
         this.answer = answer;
     }
@@ -29,6 +32,7 @@ public final class RecordingPrompts implements ModemPrompts {
     @Override
     public void warn(String title, String message) {
         said.add("warn " + title);
+        warnings.add(message);
     }
 
     @Override

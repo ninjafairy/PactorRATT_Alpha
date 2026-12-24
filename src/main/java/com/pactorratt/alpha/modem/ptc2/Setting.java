@@ -1,8 +1,9 @@
 package com.pactorratt.alpha.modem.ptc2;
 
 /**
- * The modem's settings that the driver may change, in the order to change them. All go back to the modem's own
- * values afterwards, in the opposite order.
+ * The settings the driver sets for itself, in Hostmode, in the order to change them. All go back to the modem's own
+ * values afterwards, in the opposite order. What the user wants changed is in {@link InitFile}, and is set before
+ * Hostmode.
  */
 enum Setting {
     /** First, because it blocks changes to the others, and Hostmode doesn't say so. */

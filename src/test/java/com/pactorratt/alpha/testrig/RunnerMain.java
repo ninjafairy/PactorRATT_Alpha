@@ -99,8 +99,8 @@ public final class RunnerMain {
         boolean real = options.containsKey("port1");
         String simPort = options.containsKey("sim-patched") ? StationMain.SIM_PATCHED
                 : options.containsKey("sim-new-firmware") ? StationMain.SIM_NEW_FIRMWARE : StationMain.SIM_PREFIX;
-        String port1 = options.getOrDefault("port1", modemA == Kind.PTC2 ? StationMain.SIM_PTC2 : simPort);
-        String port2 = options.getOrDefault("port2", modemB == Kind.PTC2 ? StationMain.SIM_PTC2 : simPort);
+        String port1 = options.getOrDefault("port1", simulated(modemA, simPort));
+        String port2 = options.getOrDefault("port2", simulated(modemB, simPort));
         if (real) {
             requirePorts(port1, port2);
         }
@@ -250,6 +250,14 @@ public final class RunnerMain {
         }
         System.out.println("Baseline saved in " + to.toAbsolutePath());
         return true;
+    }
+
+    private static String simulated(Kind modem, String pk232) {
+        return switch (modem) {
+            case PK232 -> pk232;
+            case PTC2 -> StationMain.SIM_PTC2;
+            case PTC2E -> StationMain.SIM_PTC2E;
+        };
     }
 
     private static List<Scenario> choose(String only, Kind modemA, Kind modemB) {

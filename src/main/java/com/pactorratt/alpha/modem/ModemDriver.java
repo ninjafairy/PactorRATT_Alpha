@@ -144,6 +144,19 @@ public interface ModemDriver {
     /** {@link Feature#MAILBOX}. Checks that it took. */
     void turnMailboxOff() throws IOException, InterruptedException;
 
+    // ---- the modem's own settings
+
+    /**
+     * Changes one of {@link ModemType#parameters} on the connected modem, if that can be done now.
+     *
+     * @param value null to go back to what the modem itself has
+     * @return false when it counts from the next connect only: something is on the air, or the modem takes this one
+     *         only then
+     */
+    default boolean setParameter(String key, String value) throws IOException, InterruptedException {
+        return false;
+    }
+
     // ---- commands the user writes
 
     /**

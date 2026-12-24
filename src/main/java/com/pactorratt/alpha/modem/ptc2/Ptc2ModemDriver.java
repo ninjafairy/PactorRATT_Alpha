@@ -11,8 +11,10 @@ import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
-import com.pactorratt.alpha.modem.ptc2.ChangedSettings.Change;
+import com.pactorratt.alpha.modem.SettingsBackup;
+import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.ptc2.CrcPacket.Received;
+import com.pactorratt.alpha.modem.ptc2.OwnSettings.Change;
 import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.PortSettings;
 import com.pactorratt.alpha.util.DebugLog;
@@ -20,8 +22,10 @@ import com.pactorratt.alpha.util.DebugLog;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,11 +38,13 @@ import java.util.stream.Stream;
 /**
  * One connection to a PTC-II. What it can do is in {@link Ptc2Modem}.
  *
- * <p><b>Hostmode.</b> All settings are read at the modem's prompt first, because Hostmode can't show them. From
- * then on the modem stays in Hostmode until {@link #close}, and every change goes through it.
+ * <p><b>Hostmode.</b> All settings are read at the modem's prompt first, because Hostmode can't show them, and what
+ * the user wants changed ({@link InitFile}) is set and checked there. From then on the modem stays in Hostmode until
+ * {@link #close}, and every change goes through it.
  *
- * <p><b>Settings.</b> What the driver changes on the modem is put back in {@link #close}, or at the next connect
- * if the program didn't get that far. The one exception is the FEC repeat count, which the modem never shows.
+ * <p><b>Settings.</b> At each connect the modem's own are backed up ({@link Backups}). What is changed on the modem
+ * is put back in {@link #close}, or at the next connect if the program didn't get that far ({@link OwnSettings}).
+ * The one exception is the FEC repeat count, which the modem never shows.
  */
 final class Ptc2ModemDriver implements ModemDriver {
 
@@ -91,16 +97,18 @@ final class Ptc2ModemDriver implements ModemDriver {
     private volatile ModemListener listener;
     private volatile Thread poller;
     /** Guarded by {@link #action} once connected. */
-    private final ChangedSettings changed;
-    /** The modem's own setting for listening, which changes all the time while connected. Null when not known. */
-    private volatile String ownListen;
+    private final OwnSettings settings;
+    /** What the modem has now, as far as is known, by command. Guarded like {@link #settings}. */
+    private final Map<String, String> now = new LinkedHashMap<>();
+    /** The user sent a command that may have changed a setting, so all have to be looked at afterwards. */
+    private volatile boolean userCommands;
 
     Ptc2ModemDriver(DriverContext context, Ptc2Modem type) {
         this.context = context;
         this.type = type;
         debugLog = context.debugLog();
         configDir = context.configDir();
-        changed = new ChangedSettings(configDir);
+        settings = new OwnSettings(configDir);
     }
 
     // ---- the connection
@@ -127,6 +135,46 @@ final class Ptc2ModemDriver implements ModemDriver {
             return OpenResult.failed("The PTC-II takes callsigns of 2 to 8 characters: letters, digits, / and -.\n"
                     + "Change yours (" + callsign + ") under Settings → Program.");
         }
+        ModemSettings shown = reach(options, prompts);
+        if (shown == null) {
+            close(false);
+            return OpenResult.cancelled();
+        }
+        new Backups(configDir, shown.folder()).add(shown.about(settings.own(Setting.CALLSIGN.command)), settings.all());
+        List<String> problems = new ArrayList<>();
+        Map<String, String> init = new InitFile(configDir).read(problems);
+        type.connectedTo(settings.all());
+        setUsersOwn(init, problems);
+        type.calls(now.get(ModemSettings.TIMEOUT));
+        if (!problems.isEmpty()) {
+            prompts.warn("Modem settings not used", "These lines of " + ModemFolder.in(configDir).resolve(InitFile.FILE_NAME)
+                    + " can't be used, so the PTC-II keeps its own settings for them:\n\n" + String.join("\n", problems));
+        }
+
+        terminal.enterHostmode();
+        inHostmode = true;
+        if (!host.answers()) {
+            throw new IOException("The PTC-II didn't go into Hostmode.");
+        }
+        channel = findPactorChannel(shown.hostChannel());
+        setOurOwn(wanted(callsign, options, shown.licensed()));
+        fec = shown.licensed() ? Ptc2Modem.FEC_WITH_LICENSE : Ptc2Modem.FEC_WITHOUT_LICENSE;
+        String mycall = command("I");
+
+        tracker = new LinkTracker(listener, debugLog);
+        Thread thread = new Thread(this::poll, "ptc2-poll");
+        thread.setDaemon(true);
+        poller = thread;
+        thread.start();
+        return OpenResult.connected((shown.model() == null ? "PTC-II" : shown.model()) + " " + shown.firmware(), mycall);
+    }
+
+    /**
+     * Gets to the modem's prompt and reads its settings. Changes nothing on it.
+     *
+     * @return null when the user said no to a question
+     */
+    private ModemSettings reach(OptionValues options, ModemPrompts prompts) throws IOException, InterruptedException {
         ByteLink opened = context.comPorts().get();
         port = opened;
         if (context.traffic() != null) {
@@ -138,39 +186,17 @@ final class Ptc2ModemDriver implements ModemDriver {
         host = new HostLink(opened, debugLog);
         reachPrompt(where);
 
-        ModemSettings settings = ModemSettings.read(terminal, debugLog);
-        if (!settings.isTested() && !confirmModel(prompts, settings.model())) {
-            close(false);
-            return OpenResult.cancelled();
+        ModemSettings shown = ModemSettings.read(terminal, debugLog);
+        if (shown.model() != null && ModemSettings.OTHER_DRIVERS.containsKey(shown.model())) {
+            throw new IOException("This is a " + shown.model() + ". Pick " + ModemSettings.OTHER_DRIVERS.get(shown.model())
+                    + " under Settings → Modem, then connect.");
         }
-        Map<Setting, Change> left = ChangedSettings.leftBehind(configDir);
-        Map<Setting, String> own = new EnumMap<>(Setting.class);
-        for (Setting setting : Setting.values()) {
-            String now = settings.value(setting);
-            if (now != null) {
-                own.put(setting, ChangedSettings.own(left.get(setting), now));
-            }
+        if (!shown.isTested() && !confirmModel(prompts, shown.model())) {
+            return null;
         }
-        ownListen = own.get(Setting.LISTEN);
-        type.connectedTo(own, settings.timeout());
-
-        terminal.enterHostmode();
-        inHostmode = true;
-        if (!host.answers()) {
-            throw new IOException("The PTC-II didn't go into Hostmode.");
-        }
-        channel = findPactorChannel(settings.hostChannel());
-        applySettings(settings, own, wanted(callsign, options, settings.licensed()));
-        fec = settings.licensed() ? Ptc2Modem.FEC_WITH_LICENSE : Ptc2Modem.FEC_WITHOUT_LICENSE;
-        String shown = command("I");
-
-        tracker = new LinkTracker(listener, debugLog);
-        Thread thread = new Thread(this::poll, "ptc2-poll");
-        thread.setDaemon(true);
-        poller = thread;
-        thread.start();
-        return OpenResult.connected((settings.model() == null ? "PTC-II" : settings.model()) + " " + settings.firmware(),
-                shown);
+        now.putAll(shown.values());
+        settings.take(shown.values());
+        return shown;
     }
 
     /** Whatever mode it is in, except in the middle of something in terminal mode, which isn't ours to end. */
@@ -241,7 +267,7 @@ final class Ptc2ModemDriver implements ModemDriver {
             if (polling != null && polling != Thread.currentThread()) {
                 polling.join();
             }
-            if (inHostmode && isOpen()) {
+            if (isOpen() && (inHostmode || !settings.changes().isEmpty())) {
                 action.lock();
                 try {
                     putBack();
@@ -306,53 +332,265 @@ final class Ptc2ModemDriver implements ModemDriver {
         return wanted;
     }
 
-    /** Leaves alone what is right already, and what the modem doesn't show, because that couldn't be put back. */
-    private void applySettings(ModemSettings now, Map<Setting, String> own, Map<Setting, String> wanted)
-            throws IOException, InterruptedException {
-        // After a crash, the modem can still have a value of ours that isn't wanted any more.
-        for (Setting setting : own.keySet()) {
-            wanted.putIfAbsent(setting, own.get(setting));
+    /**
+     * At the prompt: what the user wants instead of the modem's own. After a crash, the modem can also still have
+     * something that isn't wanted any more.
+     *
+     * @param problems gets a line for the user about each that the modem didn't take
+     */
+    private void setUsersOwn(Map<String, String> init, List<String> problems) throws IOException, InterruptedException {
+        Map<String, String> wanted = settings.all();
+        for (Setting ours : Setting.values()) {
+            wanted.remove(ours.command);
         }
-        wanted.keySet().retainAll(own.keySet());
-        wanted.forEach((setting, value) -> {
-            if (!value.equals(own.get(setting))) {
-                changed.add(setting, own.get(setting), value);
-            }
-        });
+        wanted.keySet().removeAll(ModemSettings.ONLY_SHOWN);
+        wanted.replaceAll((name, own) -> init.getOrDefault(name, own));
+        wanted.forEach(settings::change);
+        boolean any = wanted.entrySet().stream().anyMatch(want -> !want.getValue().equals(now.get(want.getKey())));
+        if (any && isLocked()) {
+            settings.change(Setting.LOCK.command, "0");
+        }
         // First, so that the next connect can put them back if the program ends in the middle.
-        changed.save();
+        settings.save();
+        if (any && isLocked()) {
+            setAtPrompt(Setting.LOCK.command, "0");
+        }
+        for (Map.Entry<String, String> want : wanted.entrySet()) {
+            String name = want.getKey();
+            if (!want.getValue().equals(now.get(name)) && !setAtPrompt(name, want.getValue())) {
+                problems.add(name + " = " + want.getValue() + ": the PTC-II didn't take it, and has "
+                        + now.get(name) + ".");
+                settings.change(name, now.get(name));
+            }
+        }
+        settings.save();
+    }
+
+    /** Then it takes no changes, and in Hostmode it doesn't say so. */
+    private boolean isLocked() {
+        return "1".equals(now.get(Setting.LOCK.command));
+    }
+
+    /** @return true when the modem has it now */
+    private boolean setAtPrompt(String name, String value) throws IOException, InterruptedException {
+        terminal.ask(name + " " + value);
+        String got = ModemSettings.now(terminal, name);
+        if (got != null) {
+            now.put(name, got);
+        }
+        return value.equals(got);
+    }
+
+    /** In Hostmode. Leaves alone what is right already, and what the modem doesn't show: that couldn't be put back. */
+    private void setOurOwn(Map<Setting, String> wanted) throws IOException, InterruptedException {
+        for (Setting setting : Setting.values()) {
+            String own = settings.own(setting.command);
+            if (own == null) {
+                wanted.remove(setting);
+            } else {
+                // After a crash, the modem can still have a value of ours that isn't wanted any more.
+                settings.change(setting.command, wanted.computeIfAbsent(setting, s -> own));
+            }
+        }
+        settings.save();
         for (Map.Entry<Setting, String> want : wanted.entrySet()) {
-            if (!want.getValue().equals(now.value(want.getKey()))) {
+            if (!want.getValue().equals(now.get(want.getKey().command))) {
                 command(want.getKey().set(want.getValue()));
+                now.put(want.getKey().command, want.getValue());
             }
         }
     }
 
     /** Caller holds the action lock. */
     private void putBack() throws IOException, InterruptedException {
+        Map<String, Change> changes = settings.changes();
+        if (!inHostmode) {
+            // Cancelled while the user's own were being set. What is typed next must not be added to half a command.
+            if (terminal.knock() != Terminal.Found.PROMPT) {
+                throw new IOException("The PTC-II isn't at its prompt.");
+            }
+            now.replaceAll((name, value) -> changes.containsKey(name) ? null : value);
+            loadBack(settings.all());
+            return;
+        }
         if (channel == 0) {
             // Cancelled right after it went into Hostmode.
             channel = findPactorChannel(-1);
         }
         stopTransmitting();
-        Map<Setting, Change> changes = changed.all();
+        if (settings.all().isEmpty()) {
+            // Not read yet, so nothing was changed either. What a crash left behind is still for the next connect.
+            leaveHostmode();
+            return;
+        }
         Setting[] order = Setting.values();
         for (int i = order.length - 1; i >= 0; i--) {
-            if (changes.containsKey(order[i])) {
-                host.command(channel, order[i].set(changes.get(order[i]).own()));
+            Change change = changes.get(order[i].command);
+            if (change != null) {
+                host.command(channel, order[i].set(change.own()));
             }
         }
         leaveHostmode();
-        // Hostmode doesn't say whether it worked, but the prompt does.
-        for (Setting setting : changes.keySet()) {
-            String now = ModemSettings.value(setting, terminal.ask(setting.command));
-            if (changes.get(setting).own().equals(now)) {
-                changed.putBack(setting);
+        if (userCommands) {
+            // What they changed isn't known, so this looks at everything.
+            now.clear();
+            now.putAll(ModemSettings.read(terminal, debugLog).values());
+            loadBack(settings.all());
+        } else {
+            // Hostmode doesn't say whether it worked, but the prompt does.
+            Map<String, String> own = new LinkedHashMap<>();
+            for (Map.Entry<String, Change> change : changes.entrySet()) {
+                own.put(change.getKey(), change.getValue().own());
+                now.put(change.getKey(), ModemSettings.now(terminal, change.getKey()));
+            }
+            loadBack(own);
+        }
+    }
+
+    /**
+     * At the prompt: gives the modem back what isn't as it was. The file goes once all is back, and otherwise stays
+     * for the next connect.
+     */
+    private void loadBack(Map<String, String> own) throws IOException, InterruptedException {
+        boolean all = true;
+        Map<String, String> order = new LinkedHashMap<>(own);
+        order.keySet().removeAll(ModemSettings.ONLY_SHOWN);
+        // The lock blocks changes to the others, so it is last, and open until then.
+        String lock = order.remove(Setting.LOCK.command);
+        boolean any = order.entrySet().stream().anyMatch(back -> !back.getValue().equals(now.get(back.getKey())));
+        if (any && isLocked()) {
+            lock = "1";
+            setAtPrompt(Setting.LOCK.command, "0");
+        }
+        if (lock != null) {
+            order.put(Setting.LOCK.command, lock);
+        }
+        for (Map.Entry<String, String> back : order.entrySet()) {
+            String name = back.getKey();
+            if (!back.getValue().equals(now.get(name)) && !setAtPrompt(name, back.getValue())) {
+                debugLog.info(name + " is " + told(name, now.get(name)) + " and should be " + told(name, back.getValue()));
+                all = false;
             } else {
-                debugLog.info(setting.command + " is " + now + " and should be " + changes.get(setting).own());
+                settings.change(name, back.getValue());
             }
         }
-        changed.save();
+        if (all) {
+            settings.done();
+        } else {
+            settings.save();
+        }
+    }
+
+    /** For the debug log. The connect text can be personal. */
+    private static String told(String name, String value) {
+        return name.equals(ModemSettings.CONNECT_TEXT) ? "another text" : value;
+    }
+
+    /** The user's change while connected. See {@link Parameters#atOnce}. */
+    @Override
+    public boolean setParameter(String key, String value) throws IOException, InterruptedException {
+        if (!Parameters.atOnce(key) || settings.own(key) == null) {
+            return false;
+        }
+        String wanted = value == null ? settings.own(key) : Parameters.tidy(key, value);
+        begin();
+        try {
+            if (connected().busy() || host.status().busy()) {
+                return false;
+            }
+            settings.change(key, wanted);
+            settings.save();
+            command("#" + key + " " + wanted);
+            now.put(key, wanted);
+            if (key.equals(ModemSettings.TIMEOUT)) {
+                type.calls(wanted);
+            }
+            return true;
+        } finally {
+            action.unlock();
+        }
+    }
+
+    // ---- only the settings, without connecting
+
+    /**
+     * Stays at the modem's prompt, to change its own settings.
+     *
+     * @return null when the user said no to a question
+     */
+    SettingsVisit visit(OptionValues options, ModemPrompts prompts) throws IOException, InterruptedException {
+        try {
+            ModemSettings shown = reach(options, prompts);
+            if (shown == null) {
+                close(false);
+                return null;
+            }
+            if (!shown.isTested()) {
+                throw new IOException("A backup is only for the same kind of modem. This is "
+                        + (shown.model() == null ? "another one" : "a " + shown.model()) + ", not a PTC-II.");
+            }
+            // What a crash left behind goes back first, so that the modem's own settings are compared.
+            loadBack(settings.all());
+            return new Visit(shown.about(now.get(Setting.CALLSIGN.command)));
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            close(false);
+            throw e;
+        }
+    }
+
+    private final class Visit implements SettingsVisit {
+
+        private final String modem;
+
+        private Visit(String modem) {
+            this.modem = modem;
+        }
+
+        @Override
+        public String modem() {
+            return modem;
+        }
+
+        @Override
+        public List<Difference> differences(SettingsBackup backup) {
+            List<Difference> found = new ArrayList<>();
+            settings.all().forEach((name, own) -> {
+                String before = backup.values().get(name);
+                if (before != null && !before.equals(now.get(name)) && !ModemSettings.ONLY_SHOWN.contains(name)) {
+                    found.add(new Difference(name, Parameters.name(name), now.get(name), before));
+                }
+            });
+            return found;
+        }
+
+        @Override
+        public List<Difference> restore(List<Difference> chosen) throws IOException, InterruptedException {
+            new Backups(configDir, ModemFolder.NAME).add(modem, settings.all());
+            // Those the modem doesn't have now can't be compared, so only what was chosen counts.
+            List<Difference> failed = new ArrayList<>();
+            boolean locked = isLocked() && setAtPrompt(Setting.LOCK.command, "0");
+            Difference lock = null;
+            for (Difference difference : chosen) {
+                if (difference.key().equals(Setting.LOCK.command)) {
+                    lock = difference;
+                } else if (!setAtPrompt(difference.key(), difference.backup())) {
+                    failed.add(difference);
+                }
+            }
+            if (lock != null && !setAtPrompt(lock.key(), lock.backup())) {
+                failed.add(lock);
+            } else if (lock == null && locked) {
+                setAtPrompt(Setting.LOCK.command, "1");
+            }
+            settings.take(now);
+            type.connectedTo(settings.all());
+            return failed;
+        }
+
+        @Override
+        public void close() {
+            Ptc2ModemDriver.this.close(false);
+        }
     }
 
     /**
@@ -440,12 +678,9 @@ final class Ptc2ModemDriver implements ModemDriver {
             }
             String value = on ? "1" : "0";
             command(Setting.LISTEN.set(value));
-            if (value.equals(ownListen)) {
-                changed.putBack(Setting.LISTEN);
-            } else if (ownListen != null) {
-                changed.add(Setting.LISTEN, ownListen, value);
-            }
-            changed.save();
+            now.put(Setting.LISTEN.command, value);
+            settings.change(Setting.LISTEN.command, value);
+            settings.save();
         } finally {
             action.unlock();
         }
@@ -784,6 +1019,7 @@ final class Ptc2ModemDriver implements ModemDriver {
         begin();
         try {
             connected();
+            userCommands |= Commands.mayChangeASetting(command);
             command(command.strip());
         } finally {
             action.unlock();
@@ -799,6 +1035,7 @@ final class Ptc2ModemDriver implements ModemDriver {
             throw new IOException(refusal);
         }
         connected();
+        userCommands |= Commands.mayChangeASetting(command);
         host.command(channel, command);
     }
 }

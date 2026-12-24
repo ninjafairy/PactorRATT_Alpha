@@ -8,8 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 /**
- * The modem's own command prompt, before Hostmode. The driver only reads settings here, because Hostmode
- * can't show them. Every change goes through Hostmode.
+ * The modem's own command prompt, before Hostmode and after it. The driver reads the settings here, because Hostmode
+ * can't show them, and sets what the user wants, because only here does the modem say when something is wrong.
  */
 final class Terminal {
 
@@ -32,7 +32,7 @@ final class Terminal {
      * Nothing can follow these, so there is no need to wait and see: with the character after it, and without the
      * one that comes before it in the terminal modes that have both.
      */
-    private static final Pattern PROMPT_END = Pattern.compile("cmd: \\x01$|(?<!\\x04 )\\rcmd: $");
+    private static final Pattern PROMPT_END = Pattern.compile("cmd: \\x01$|(?<!\\x04 ?)\\r\\n?cmd: $");
     /** With some settings the modem reports each change of its status, in the middle of anything. */
     private static final Pattern STATUS_NEWS = Pattern.compile("\\x1E[\\x80-\\xFF]");
 
@@ -98,20 +98,25 @@ final class Terminal {
     }
 
     /**
-     * Sends a command that only shows something.
+     * Sends a command that shows something, or changes a setting.
      *
-     * @return what it showed, without the prompt after it
+     * @return what it showed, without the prompt after it. For the connect text, exactly as it came.
      * @throws IOException when the prompt didn't come back. Nothing more may be typed then.
      */
     String ask(String command) throws IOException, InterruptedException {
         type(command);
         // The connect text is the user's own, so it could have a prompt in it.
-        String shown = shown(ANSWER_MS, PAUSE_MS, !command.equals(ModemSettings.CONNECT_TEXT));
+        boolean connectText = command.startsWith(ModemSettings.CONNECT_TEXT);
+        String shown = shown(ANSWER_MS, PAUSE_MS, !connectText);
         if (!PROMPT.matcher(shown).find()) {
-            debugLog.info(command + " didn't come back to the prompt, but: " + readable(shown));
-            throw new IOException("The modem didn't come back to its prompt after " + command + ".");
+            String asked = connectText ? ModemSettings.CONNECT_TEXT : command;
+            debugLog.info(asked + " didn't come back to the prompt"
+                    + (connectText ? "" : ", but: " + readable(shown)));
+            throw new IOException("The modem didn't come back to its prompt after " + asked + ".");
         }
-        return readable(shown.substring(0, shown.lastIndexOf(PROMPT_TEXT)));
+        String answer = shown.substring(0, shown.lastIndexOf(PROMPT_TEXT));
+        // Its empty lines count.
+        return connectText ? answer : readable(answer);
     }
 
     /** It takes the modem 0.3 s, and it shows no more than a zero byte then. */

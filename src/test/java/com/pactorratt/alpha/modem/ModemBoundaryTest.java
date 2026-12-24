@@ -25,7 +25,7 @@ class ModemBoundaryTest {
     private static final Path SOURCE = Path.of("src/main/java/com/pactorratt/alpha");
 
     /** Where each driver's own code lives. A new driver adds its package. */
-    private static final List<String> DRIVER_CODE = List.of("modem/pk232/", "modem/ptc2/");
+    private static final List<String> DRIVER_CODE = List.of("modem/pk232/", "modem/ptc2/", "modem/ptc2e/");
     /** The one place outside a driver that names it. */
     private static final String DRIVER_LIST = "modem/ModemDrivers.java";
 
@@ -42,8 +42,8 @@ class ModemBoundaryTest {
 
     /** A new driver adds its own commands and words here. */
     private static final List<Pattern> MODEM_ONLY = List.of(
-            // A driver's classes.
-            Pattern.compile("alpha\\.modem\\.\\w+\\.|\\bHost(?:Session|FrameCodec|Event|CommandIni)\\b"),
+            // A driver's classes. Its package is in small letters; the general API's own types aren't.
+            Pattern.compile("alpha\\.modem\\.[a-z]\\w*\\.|\\bHost(?:Session|FrameCodec|Event|CommandIni)\\b"),
             // PK-232 commands, and its control bytes and status codes.
             Pattern.compile("\\b(?:" + PK232_COMMANDS + ")\\b"),
             Pattern.compile("\"(?:" + PK232_COMMANDS_ALONE + ")\"|\\{@code (?:" + PK232_COMMANDS_ALONE + ")\\}"),

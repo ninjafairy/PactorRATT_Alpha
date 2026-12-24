@@ -32,7 +32,15 @@ final class Commands {
             new String[] {"RESE", "RESET"}, new String[] {"REST", "RESTART"}, new String[] {"RELO", "RELOAD"},
             new String[] {"BOOT", "BOOT"}, new String[] {"UPDATE", "UPDATE"});
 
+    /** Hostmode's own commands that only do something, or only ask. The callsign for a call isn't a setting. */
+    private static final Pattern NO_SETTING = Pattern.compile("%[CIOQTV].*|@B|[CDGLV](?:[ \\d].*)?|#\\s*(?:DD?|U)\\b.*");
+
     private Commands() {
+    }
+
+    /** Then the settings have to be looked at afterwards. */
+    static boolean mayChangeASetting(String command) {
+        return !NO_SETTING.matcher(command.strip().toUpperCase(Locale.ROOT)).matches();
     }
 
     /** @return why it can't be sent, for the user, or null when it can */

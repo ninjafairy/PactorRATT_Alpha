@@ -12,15 +12,19 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A simulated PTC-II, to try its driver without a modem. It proves nothing about a real one.
@@ -97,6 +101,8 @@ final class SimPtc2 extends TestLink {
     /** Anything a driver must never do. */
     final List<String> wrong = new CopyOnWriteArrayList<>();
     private final Deque<Fault> faults = new ArrayDeque<>();
+    /** Settings it won't take a value for at its prompt. */
+    final Set<String> refused = new HashSet<>();
 
     // ---- the modem
 
@@ -157,7 +163,7 @@ final class SimPtc2 extends TestLink {
 
     /** @param letter as the first property of {@code VERSION #} has it */
     synchronized SimPtc2 model(String letter) {
-        answers.put("VERSION #", answers.get("VERSION #").replace("#0:A", "#0:" + letter));
+        answers.put("VERSION #", answers.get("VERSION #").replaceFirst("#0:\\w", "#0:" + letter));
         return this;
     }
 
@@ -256,13 +262,38 @@ final class SimPtc2 extends TestLink {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        // Not recorded, because it could be personal.
-        answers.put("CTEXT", "\r*** CONNECT TEXT: none" + PROMPT);
-        for (String known : List.of("LOCK", "MYLEVEL", "PSKAMPL", "FSKAMPL", "BOX", "REMOTE", "CMSG", "HCR",
-                "PDUPLEX", "LISTEN")) {
-            settings.put(known, answers.get(known).replaceFirst("(?s)^\\r?[^\\r]*: *(\\d+).*", "$1"));
+        // Not recorded, because it could be personal. This is the form a real one gives it.
+        answers.put("CTEXT", "\rConnect-Text:\r-------------\rHello from the test\r\rcall later\r" + PROMPT);
+        answers.forEach((command, answer) -> {
+            Matcher value = VALUE_AT.getOrDefault(command, NUMBER_AT).matcher(answer);
+            if (!command.isEmpty() && !command.equals("VERSION #") && !command.equals("NAVTEX") && value.find()) {
+                settings.put(command, value.group(1));
+            }
+        });
+    }
+
+    /** Where an answer has the value: after the last colon of its first line, or somewhere of its own. */
+    private static final Pattern NUMBER_AT = Pattern.compile("^\\r?[^\\r]*: *(-?\\d+)");
+    private static final Map<String, Pattern> VALUE_AT = Map.of(
+            "MYCALL", Pattern.compile(">(.*)<"),
+            "MYSELC", Pattern.compile("\\((\\w+)="),
+            "PHASE", Pattern.compile("^\\r?[^:]*: (-?\\d+)"),
+            "CWID", Pattern.compile(": (\\d+  \\d+)"),
+            "SERBAUD", Pattern.compile(": +(\\d+ BD \\(auto\\)|\\d+ BD)"),
+            "CTEXT", Pattern.compile("(?s)-\\r(.*?)\\r(?:\\u0004 )?\\rcmd: "));
+
+    /** As a real one takes it, and then shows it. @return the answer */
+    private String setAtPrompt(String name, String value) {
+        if (settings.get("LOCK").equals("1") && !name.equals("LOCK") && !name.equals("LISTEN") || refused.contains(name)) {
+            return "\r*** ERROR: PSE TYPE HELP\r" + prompt;
         }
-        settings.put("MYCALL", answers.get("MYCALL").replaceFirst("(?s).*>(.*)<.*", "$1"));
+        settings.put(name, switch (name) {
+            case "CTEXT" -> value.replace('#', '\r');
+            case "CWID" -> value.replaceAll(" +", "  ");
+            case "SERBAUD" -> value.equals("AUTO") ? "9600 BD (auto)" : value + " BD";
+            default -> value;
+        });
+        return answer(name);
     }
 
     // ---- the serial side
@@ -342,6 +373,11 @@ final class SimPtc2 extends TestLink {
         toHost.add(text.getBytes(StandardCharsets.ISO_8859_1));
     }
 
+    /** At the prompt. With this setting at 1, as in a new modem, a line feed comes after each line. */
+    private String lines(String text) {
+        return "1".equals(settings.get("LFIGNORE")) ? text.replace("\u0004 \r", "\u0004\r").replace("\r", "\r\n") : text;
+    }
+
     // ---- at the prompt
 
     private void typedByte(char c) {
@@ -374,14 +410,16 @@ final class SimPtc2 extends TestLink {
             return;
         }
         if (command.isEmpty()) {
-            show(prompt);
+            show(lines(prompt));
         } else if (command.equals("JHOST4")) {
             hostmode = true;
             headers = 0;
             lastCounter = -1;
-        } else if (answers.containsKey(command)) {
-            String answer = answer(command);
+        } else if (answers.containsKey(command) || command.matches("[A-Z]+ .+") && settings.containsKey(command.split(" ")[0])) {
+            String[] part = command.split(" ", 2);
+            String answer = answers.containsKey(command) ? answer(command) : setAtPrompt(part[0], part[1]);
             String news = "\u001E" + (char) status();
+            answer = lines(answer);
             String shown = !reportsStatus ? answer : typed.size() % 2 == 0 ? answer + news
                     : answer.substring(0, answer.length() / 2) + news + answer.substring(answer.length() / 2);
             if (answerMs == 0) {
@@ -399,10 +437,14 @@ final class SimPtc2 extends TestLink {
         String answer = answers.get(command);
         String now = settings.get(command);
         return command.equals("VERSION #") ? answer.replace("#5:N", licensed ? "#5:V" : "#5:N")
-                : now == null ? answer
-                : command.equals("MYCALL") ? answer.replaceFirst(">.*<", ">" + now + "<")
-                // The number after the first line's last colon.
-                : answer.replaceFirst("(?s)^(\\r?[^\\r]*: *)\\d+", "$1" + now);
+                : now == null ? answer : withValue(command, answer, now);
+    }
+
+    private static String withValue(String command, String answer, String value) {
+        // Only this one has a plus.
+        String now = command.equals("PHASE") && value.matches("[1-9]\\d*") ? "+" + value : value;
+        Matcher at = VALUE_AT.getOrDefault(command, NUMBER_AT).matcher(answer);
+        return at.find() ? answer.substring(0, at.start(1)) + now + answer.substring(at.end(1)) : answer;
     }
 
     // ---- Hostmode: the packets
@@ -650,7 +692,7 @@ final class SimPtc2 extends TestLink {
                     begin(FEC);
                 }
             }
-        } else if (settings.containsKey(part[0]) && value.matches("\\d+")) {
+        } else if (settings.containsKey(part[0]) && value.matches("-?\\d+")) {
             if (part[0].equals("LOCK") || part[0].equals("LISTEN") || settings.get("LOCK").equals("0")) {
                 settings.put(part[0], value);
             }

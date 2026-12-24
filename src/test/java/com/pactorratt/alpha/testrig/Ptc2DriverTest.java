@@ -9,10 +9,15 @@ import com.pactorratt.alpha.modem.LinkState.Mode;
 import com.pactorratt.alpha.modem.LinkState.Role;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDriver.AbortWhat;
+import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
+import com.pactorratt.alpha.modem.SettingsBackup;
+import com.pactorratt.alpha.modem.SettingsVisit;
+import com.pactorratt.alpha.modem.SettingsVisit.Difference;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
 import com.pactorratt.alpha.testrig.SimPtc2.Fault;
@@ -29,12 +34,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,7 +50,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Execution(ExecutionMode.CONCURRENT)
 class Ptc2DriverTest {
 
-    private static final String RESTORE_FILE = "ptc2-restore.txt";
+    private static final String FILES = "modems/PTC-II/";
+    private static final String RESTORE_FILE = FILES + "settings-backup-restore";
     private static final Fec NORMAL = Fec.pactor1(100, 2);
 
     @TempDir
@@ -105,9 +113,9 @@ class Ptc2DriverTest {
         // Only what isn't right already: Box and REMote are off, and there are no levels of the user's.
         assertEquals(List.of("I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
         assertEquals("""
-                MYCALL = N0CALL / N0AAA
-                CMSG = 1 / 0
-                LISTEN = 1 / 0
+                MYCALL = N0AAA
+                CMSG = 0
+                LISTEN = 0
                 """, saved());
         assertEquals(List.of(), prompts.said);
         assertEquals(15, type.modemsOwn(Ptc2Modem.PSK_LEVEL));
@@ -126,8 +134,7 @@ class Ptc2DriverTest {
     }
 
     private String saved() throws IOException {
-        return Files.readString(folder.resolve(RESTORE_FILE)).lines().filter(line -> !line.startsWith("#"))
-                .collect(Collectors.joining("\n", "", "\n"));
+        return Files.readString(folder.resolve(RESTORE_FILE)).split("\\[CHANGED BY PACTORRATT]\r\n")[1].replace("\r\n", "\n");
     }
 
     @Test
@@ -152,7 +159,7 @@ class Ptc2DriverTest {
 
         driver.setListen(true);
         assertEquals("1", modem.get("LISTEN"));
-        assertTrue(saved().contains("LISTEN = 5 / 1"), saved());
+        assertTrue(saved().contains("LISTEN = 1"), saved());
         driver.close(true);
         assertEquals(own, modem.settings());
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
@@ -177,9 +184,9 @@ class Ptc2DriverTest {
         assertEquals(List.of("JHOST0", "#PSKAMPL 15", "I"), sent());
         assertEquals(15, type.modemsOwn(Ptc2Modem.PSK_LEVEL));
         assertEquals("""
-                MYCALL = N0CALL / N0AAA
-                CMSG = 1 / 0
-                LISTEN = 1 / 0
+                MYCALL = N0AAA
+                CMSG = 0
+                LISTEN = 0
                 """, saved());
         driver.close(false);
         assertEquals(own, modem.settings());
@@ -203,15 +210,263 @@ class Ptc2DriverTest {
     }
 
     @Test
-    void aPtc2eInItsUsualTerminalMode() throws Exception {
-        modem.model("C").simpleTerminal();
+    void theSimplestTerminalMode() throws Exception {
+        modem.simpleTerminal();
         Map<String, String> own = modem.settings();
-        assertEquals(OpenResult.connected("PTC-IIe 4.0", "N0AAA"), open());
+        assertEquals(OpenResult.connected("PTC-II 4.0", "N0AAA"), open());
         assertEquals(List.of(), prompts.said);
         assertEquals(15, type.modemsOwn(Ptc2Modem.PSK_LEVEL));
         driver.close(false);
         assertEquals(own, modem.settings());
         assertFalse(modem.isInHostmode());
+    }
+
+    /** As a new modem has it: a line feed after each line at the prompt. */
+    @Test
+    void aModemWithLineFeeds() throws Exception {
+        modem.set("LFIGNORE", "1");
+        init("TXDELAY = 4");
+        for (int i = 0; i < 2; i++) {
+            Map<String, String> own = modem.settings();
+            assertTrue(open().connected());
+            assertEquals("Hello from the test##call later", parameters().backups().getFirst().values().get("CTEXT"));
+            assertEquals("4", modem.get("TXDELAY"));
+            driver.close(false);
+            assertEquals(own, modem.settings());
+            assertEquals(List.of(), prompts.said);
+            modem.simpleTerminal();
+        }
+    }
+
+    /** It has a driver of its own. */
+    @Test
+    void theOtherModelIsNamed() throws Exception {
+        modem.model("C");
+        OpenResult result = open();
+        assertEquals(OpenResult.Outcome.FAILED, result.outcome());
+        assertEquals("This is a PTC-IIe. Pick SCS PTC-IIe under Settings → Modem, then connect.", result.message());
+        assertEquals(List.of(), prompts.said);
+        assertFalse(modem.isInHostmode());
+        assertFalse(Files.exists(folder.resolve(FILES + "settings-backup.1")));
+    }
+
+    // ---- the modem's own settings, the init file and backups
+
+    private void init(String... lines) throws IOException {
+        Files.createDirectories(folder.resolve(FILES));
+        Files.writeString(folder.resolve(FILES + "init.ini"), "[INIT]\n" + String.join("\n", lines) + "\n");
+    }
+
+    private ModemParameters parameters() {
+        return type.parameters(folder, options);
+    }
+
+    private ModemParameter parameter(String key) {
+        return parameters().all().stream().filter(parameter -> parameter.key().equals(key)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void theInitFileIsSetBeforeHostmodeAndGoesBack() throws Exception {
+        init("TXDELAY = 04", "CWID = 4 2", "CYCLE = 2", "MAXERR = 100", "PHASE = +3");
+        Map<String, String> own = modem.settings();
+        assertNotEquals("4", own.get("TXDELAY"));
+        assertTrue(open().connected());
+        assertEquals(List.of(), prompts.said);
+        // Each is looked at afterwards. What is right already isn't touched, and nothing about it goes through Hostmode.
+        assertEquals(List.of("TXDELAY 4", "TXDELAY", "CWID 4 2", "CWID", "PHASE 3", "PHASE", "MAXERR 100", "MAXERR", "JHOST4"),
+                modem.typed.subList(64, 73));
+        assertEquals(List.of("I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals("4", modem.get("TXDELAY"));
+        assertEquals("4  2", modem.get("CWID"));
+        assertEquals(125, type.noAnswerSeconds());
+        // The window shows what the modem itself has.
+        assertEquals(own.get("TXDELAY"), parameters().modems(parameter("TXDELAY")));
+        assertEquals("4", parameters().chosen(parameter("TXDELAY")));
+        driver.close(false);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+    }
+
+    /** A locked modem takes no changes. */
+    @Test
+    void theInitFileOnALockedModem() throws Exception {
+        modem.set("LOCK", "1");
+        init("TXDELAY = 4");
+        Map<String, String> own = modem.settings();
+        assertTrue(open().connected());
+        assertEquals("4", modem.get("TXDELAY"));
+        driver.close(false);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+    }
+
+    @Test
+    void whatTheModemDoesNotTakeIsNamed() throws Exception {
+        modem.refused.add("TXDELAY");
+        init("TXDELAY = 4", "CSDELAY = 9", "MARK = 5000", "LOCK = 1");
+        Map<String, String> own = modem.settings();
+        assertTrue(open().connected());
+        assertEquals("9", modem.get("CSDELAY"));
+        assertEquals(1, prompts.warnings.size());
+        String said = prompts.warnings.getFirst();
+        assertTrue(said.contains("TXDELAY = 4: the PTC-II didn't take it, and has " + own.get("TXDELAY")), said);
+        assertTrue(said.contains("MARK = 5000: must be 300 to 2700."), said);
+        assertTrue(said.contains("LOCK = 1: "), said);
+        driver.close(false);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+    }
+
+    @Test
+    void afterACrashAnInitValueGoesBackToo() throws Exception {
+        init("TXDELAY = 4", "CSDELAY = 9");
+        Map<String, String> own = modem.settings();
+        assertTrue(open().connected());
+        modem.close();
+        await("the loss", () -> heard.only("lost").size() == 1);
+        driver.close(false);
+        assertEquals("4", modem.get("TXDELAY"));
+
+        init("CSDELAY = 9");
+        assertTrue(open().connected());
+        assertEquals(own.get("TXDELAY"), modem.get("TXDELAY"));
+        assertEquals("9", modem.get("CSDELAY"));
+        // Its own, not what the crash had left on it.
+        for (SettingsBackup backup : parameters().backups()) {
+            assertEquals(own.get("TXDELAY"), backup.values().get("TXDELAY"));
+            assertEquals(own.get("CSDELAY"), backup.values().get("CSDELAY"));
+            assertEquals("N0CALL", backup.values().get("MYCALL"));
+        }
+        driver.close(false);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+    }
+
+    /** The commands themselves don't say what they change. */
+    @Test
+    void whatAMacroChangedGoesBackToo() throws Exception {
+        Map<String, String> own = modem.settings();
+        assertTrue(open().connected());
+        driver.macroCommand("#MAXUP 9");
+        driver.sendTyped(List.of("#MAXDOWN 9"));
+        assertEquals("9", modem.get("MAXUP"));
+        assertEquals("9", modem.get("MAXDOWN"));
+        driver.close(false);
+        assertEquals(own, modem.settings());
+    }
+
+    @Test
+    void aBackupAtEveryConnect() throws Exception {
+        for (int i = 1; i <= 6; i++) {
+            modem.set("TXDELAY", String.valueOf(i));
+            assertTrue(open().connected());
+            driver.close(false);
+        }
+        List<SettingsBackup> backups = parameters().backups();
+        assertEquals(List.of("6", "5", "4", "3", "2"), backups.stream().map(b -> b.values().get("TXDELAY")).toList());
+        Map<String, String> newest = backups.getFirst().values();
+        // All but the version, which isn't a setting.
+        assertEquals(62, newest.size());
+        assertEquals("Hello from the test##call later", newest.get("CTEXT"));
+        assertTrue(newest.get("NAVTEX").contains("DISABLED"));
+        assertEquals("PTC-II 4.0, N0CALL", backups.getFirst().modem());
+    }
+
+    @Test
+    void aChangeWhileConnected() throws Exception {
+        Map<String, String> own = modem.settings();
+        assertTrue(open().connected());
+        sent();
+        assertTrue(driver.setParameter("TXDELAY", "9"));
+        assertEquals(List.of("#TXDELAY 9"), sent());
+        assertTrue(driver.setParameter("CWID", "4 1"));
+        assertEquals(List.of("#CWID 4 1"), sent());
+        // PactorRATT's own to set.
+        assertFalse(driver.setParameter("LOCK", "1"));
+        assertFalse(driver.setParameter("NONSENSE", "1"));
+        assertTrue(driver.setParameter("MAXERR", "200"));
+        assertEquals(250, type.noAnswerSeconds());
+        driver.call("N0XXX", false);
+        await("the call", modem::onTheAir);
+        assertFalse(driver.setParameter("TXDELAY", "10"));
+        driver.cancelCall();
+        await("its end", () -> !modem.onTheAir());
+        assertEquals("9", modem.get("TXDELAY"));
+        assertTrue(driver.setParameter("TXDELAY", null));
+        assertEquals(own.get("TXDELAY"), modem.get("TXDELAY"));
+        assertTrue(driver.setParameter("CSDELAY", "9"));
+        driver.close(false);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+    }
+
+    // ---- restoring a backup
+
+    private SettingsVisit visit() throws Exception {
+        return type.visitSettings(new DriverContext(new DebugLog(folder), folder, () -> modem, null, note -> {
+        }), options, prompts);
+    }
+
+    @Test
+    void afterAResetTheBackupGoesBack() throws Exception {
+        modem.set("LOCK", "1");
+        Map<String, String> own = modem.settings();
+        assertTrue(open().connected());
+        driver.close(false);
+
+        Map.of("MYCALL", "SCSPTC", "TXDELAY", "4", "CWID", "1  0", "CTEXT", "PTC-II System", "LOCK", "0", "PHASE", "5",
+                "SERBAUD", "9600 BD").forEach(modem::set);
+        modem.typed.clear();
+        modem.commands.clear();
+        try (SettingsVisit visit = visit()) {
+            assertEquals("PTC-II 4.0, SCSPTC", visit.modem());
+            SettingsBackup before = parameters().backups().getFirst();
+            List<Difference> found = visit.differences(before);
+            assertEquals(Set.of("MYCALL", "TXDELAY", "CWID", "CTEXT", "LOCK", "PHASE", "SERBAUD"),
+                    found.stream().map(Difference::key).collect(Collectors.toSet()));
+            assertEquals(List.of(), visit.restore(found));
+            assertEquals(own.get("CTEXT"), modem.get("CTEXT"));
+            assertEquals(List.of(), visit.differences(before));
+            // What it had before that isn't lost.
+            assertEquals("SCSPTC", parameters().backups().getFirst().values().get("MYCALL"));
+        }
+        own.put("SERBAUD", "9600 BD (auto)");
+        assertEquals(own, modem.settings());
+        assertFalse(modem.isInHostmode());
+        assertFalse(modem.isOpen());
+        // All of it at the prompt.
+        assertEquals(List.of(), modem.commands);
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+        // The lock last, or it would keep the others out.
+        assertEquals("LOCK 1", modem.typed.stream().filter(typed -> typed.contains(" ") && !typed.contains("#")).toList().getLast());
+    }
+
+    @Test
+    void onlyWhatWasChosenIsRestored() throws Exception {
+        assertTrue(open().connected());
+        driver.close(false);
+        String own = modem.get("TXDELAY");
+        modem.set("TXDELAY", "20");
+        modem.set("CSDELAY", "20");
+        modem.set("MAXUP", "20");
+        modem.refused.add("MAXUP");
+        try (SettingsVisit visit = visit()) {
+            List<Difference> found = visit.differences(parameters().backups().getFirst());
+            assertEquals(3, found.size());
+            List<Difference> failed = visit.restore(found.stream().filter(d -> !d.key().equals("CSDELAY")).toList());
+            assertEquals(List.of("MAXUP"), failed.stream().map(Difference::key).toList());
+            assertEquals(List.of("CSDELAY", "MAXUP"), visit.differences(parameters().backups().get(1)).stream()
+                    .map(Difference::key).sorted().toList());
+        }
+        assertEquals(own, modem.get("TXDELAY"));
+        assertEquals("20", modem.get("CSDELAY"));
+    }
+
+    @Test
+    void aBackupIsOnlyForTheSameKindOfModem() throws Exception {
+        modem.model("C");
+        assertTrue(assertThrows(IOException.class, this::visit).getMessage().startsWith("This is a PTC-IIe."));
+        assertFalse(modem.isOpen());
     }
 
     /** A real one did, right behind an answer, and that connect failed. */

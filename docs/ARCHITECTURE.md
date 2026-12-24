@@ -55,6 +55,7 @@ One JVM process. Layered packages (no Spring):
 | `modem` | What the program asks of any modem, and the list of modems. See [`Modem_Driver_API.md`](Modem_Driver_API.md) |
 | `modem.pk232` | Everything PK-232: Host Mode framing and sessions, connect, check and setup, every command, decoding and polling, `config.ini`, its options and wording, and its tool windows (Status Monitor, UBIT 10, PD bug check, Display) |
 | `modem.ptc2` | Everything SCS PTC-II: CRC-Hostmode, reading its settings at the prompt, changing and restoring them, every command, polling, its options and wording |
+| `modem.ptc2e` | The same for the SCS PTC-IIe. A full copy of `modem.ptc2` on purpose: they share nothing, so a fix for one can't break the other |
 | `serial` | jSerialComm port open/read/write (used only by drivers) |
 | `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, macros. Each modem's options come from its `ModemType` |
 | `radio` | Dial frequency parsing, display, and ham bands. No I/O and no link to the TNC |
@@ -90,7 +91,7 @@ Copying the jar (typical testbed: Downloads, or `Builds/`) creates `config/` **b
     mentioned.json                     Listen inbound; cap 12; most recent first
     config.ini                         Host-command groups; [INIT] after coded init (hand-edit)
     pk232-pd-check.txt                 which PK-232 firmware has the PD bug; written by the driver
-    ptc2-restore.txt                   the PTC-II's own values of what was changed on it; only there while connected
+    modems/PTC-II/, modems/PTC-IIe/    of each SCS modem: init.ini, settings-backup.1 to .5, and settings-backup-restore while connected
     debug-YYYYMMDD-HHMMSS.log          optional; one file per launch when Program debug log is on; newest 10 kept
   docs/                                optional in a release zip; not written by the app
 ```
@@ -243,7 +244,9 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 | `frequencies.txt` | Favorite frequencies (CRLF), always in kHz. Created when one is added |
 | `heard.json` / `mentioned.json` | Listen inbound lists, cap 12 |
 | `config.ini` | The PK-232's only. Created on app start if missing. **Re-read every TNC Connect.** `[INIT]` runs after coded init. Unknown sections ignored. Settings UI later |
-| `ptc2-restore.txt` | The PTC-II's only. The settings the driver changed, with the modem's own values. Written before the first change and deleted once they are back. After a crash the next connect uses it |
+| `modems/PTC-II/init.ini` | Settings PactorRATT uses instead of the modem's own, one a line. Written by the settings editor, or by hand. Set at each connect |
+| `modems/PTC-II/settings-backup.1` to `.5` | The modem's own settings at the last five connects, newest first. For after a reset |
+| `modems/PTC-II/settings-backup-restore` | The modem's own settings, and what was changed. Written before the first change and deleted once they are back. After a crash the next connect uses it. Build `ptc2-test1` had `ptc2-restore.txt` for this, which is still read once |
 | `pk232-pd-check.txt` | The PK-232's only. What the PD bug check found for each firmware fingerprint. Written at the first connect to each |
 | `debug-YYYYMMDD-HHMMSS.log` | Toggleable; new file each launch; no size limit/rotate; written only when enabled |
 

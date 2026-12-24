@@ -9,7 +9,13 @@ import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.ModemOption;
+import com.pactorratt.alpha.modem.ModemType;
+import com.pactorratt.alpha.modem.SettingsBackup;
+import com.pactorratt.alpha.modem.SettingsVisit;
+import com.pactorratt.alpha.modem.SettingsVisit.Difference;
 import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
+import com.pactorratt.alpha.modem.ptc2e.Ptc2eModem;
 import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.SerialPortService;
 import com.pactorratt.alpha.util.DebugLog;
@@ -36,11 +42,25 @@ import java.util.function.BooleanSupplier;
 public final class Ptc2Check {
 
     private static final int OWN_LEVEL = 100;
+    /** From the init file. Not likely to be the modem's own. */
+    private static final int INIT_SPEED = 111;
+    /** Other values than most modems have, for every setting that doesn't cut off the connection. The lock is on. */
+    private static final String AS_AFTER_A_RESET = """
+            MYCALL=N0TEST, MYSELC=TEST, MYLEVEL=1, PTCHN=4, PSKAMPL=150, FSKAMPL=70, APOWER=50, EQUALIZE=1, TXDELAY=5,
+            CSDELAY=7, CYCLE=1, LISTEN=5, CONTYPE=2, BOX=1, REMOTE=1, CMSG=0, CTEXT=#A test##of 3 lines #end, CWID=1 0,
+            CWSPEED=160, CWWEIGHT=55, CWMONI=0, MARK=1500, SPACE=1300, TONES=1, AQRG=0, PHASE=5, MAXUP=6, MAXDOWN=8,
+            MAXTRY=3, MAXSUM=25, MAXERR=70, MODE=1, RLE=0, UMLAUTS=1, PDUPLEX=1, PDTIMER=15, ARX=1, ACHECK=40, BC=0,
+            ADDLF=0, BMSG=0, SQUELCH=50, USOS=1, NULL=0, LFIGNORE=1, LIN=80, HCR=1, BELL=0, CHOBELL=1, MAIL=1, BRIGHTN=2,
+            CTRLCHR=23, CHOCHR=26, BKCHR=26, QRTCHR=5, STATUS=1, TERM=4, SERBAUD=9600, LOCK=1
+            """;
 
     private final Path out;
     private final String port;
     private final CaptureLog capture;
-    private final Ptc2Modem type = new Ptc2Modem();
+    private final ModemType type;
+    private final ModemOption<Integer> pskLevel;
+    private final ModemOption<Integer> fskLevel;
+    private final Path files;
     private final OptionValues options = new OptionValues();
     private final List<String> events = new ArrayList<>();
     private final ByteLink simulated;
@@ -48,21 +68,26 @@ public final class Ptc2Check {
     private long started;
     private DebugLog log;
 
-    private Ptc2Check(String port, Path out) throws IOException {
+    private Ptc2Check(String port, Path out, boolean ptc2e) throws IOException {
+        type = ptc2e ? new Ptc2eModem() : new Ptc2Modem();
+        pskLevel = ptc2e ? Ptc2eModem.PSK_LEVEL : Ptc2Modem.PSK_LEVEL;
+        fskLevel = ptc2e ? Ptc2eModem.FSK_LEVEL : Ptc2Modem.FSK_LEVEL;
+        files = out.resolve("modems").resolve(ptc2e ? "PTC-IIe" : "PTC-II");
         this.port = port;
         this.out = out;
         capture = new CaptureLog(out.resolve(StationMain.CAPTURE));
-        simulated = port.startsWith(StationMain.SIM_PREFIX) ? new SimPtc2(SimAir.pair()[0]) : null;
-        options.set(Ptc2Modem.PORT.port, port);
+        simulated = port.startsWith(StationMain.SIM_PREFIX) ? new SimPtc2(SimAir.pair()[0]).model(ptc2e ? "C" : "A") : null;
+        options.set(ptc2e ? Ptc2eModem.PORT.port : Ptc2Modem.PORT.port, port);
     }
 
-    /** @param args the port, the output folder, and perhaps {@code --no-radio} */
+    /** @param args the port, the output folder, and perhaps {@code --no-radio} and {@code --ptc2e} */
     public static void main(String[] args) throws Exception {
-        boolean mayTransmit = args.length == 3 && args[2].equals("--no-radio");
+        List<String> more = List.of(args).subList(2, args.length);
+        boolean mayTransmit = more.contains("--no-radio");
         if (!mayTransmit) {
             System.out.println("Nothing that transmits is tried. For that, disconnect the radio and add -NoRadio.");
         }
-        Ptc2Check check = new Ptc2Check(args[0], Path.of(args[1]).toAbsolutePath());
+        Ptc2Check check = new Ptc2Check(args[0], Path.of(args[1]).toAbsolutePath(), more.contains("--ptc2e"));
         check.run(mayTransmit);
         System.out.println(check.failed == 0 ? "All passed. Details in " + check.out
                 : check.failed + " FAILED. Details in " + check.out);
@@ -71,11 +96,13 @@ public final class Ptc2Check {
 
     private void run(boolean mayTransmit) throws Exception {
         Map<String, String> before;
+        Files.createDirectories(files);
+        Files.writeString(files.resolve("init.ini"), "[INIT]\nCWSPEED = " + INIT_SPEED + "\n");
         try (Session first = new Session("1 connect")) {
             before = first.settings();
             check("the levels in the settings window are the modem's own",
-                    ("" + type.modemsOwn(Ptc2Modem.PSK_LEVEL)).equals(number(before.get("PSKAMPL")))
-                            && ("" + type.modemsOwn(Ptc2Modem.FSK_LEVEL)).equals(number(before.get("FSKAMPL"))));
+                    ("" + type.modemsOwn(pskLevel)).equals(number(before.get("PSKAMPL")))
+                            && ("" + type.modemsOwn(fskLevel)).equals(number(before.get("FSKAMPL"))));
             check("standby with Listen off", first.driver.linkState().mode() == LinkState.Mode.STANDBY);
             first.driver.setListen(true);
             check("Listen", first.driver.linkState().mode() == LinkState.Mode.LISTEN);
@@ -89,7 +116,36 @@ public final class Ptc2Check {
             before.forEach((name, value) -> check(name + ": " + value + " before, " + now.get(name) + " now",
                     value.equals(now.get(name)), true));
         }
-        check("nothing left to put back", !Files.exists(out.resolve("ptc2-restore.txt")));
+        check("nothing left to put back", !Files.exists(files.resolve("settings-backup-restore")));
+        check("the init file caused no complaints", WARNINGS.isEmpty());
+        restore();
+    }
+
+    /** Changes nearly all settings for good, and gets them back from the backup. */
+    private void restore() throws Exception {
+        say("== 5 restoring a backup");
+        SettingsBackup own = type.parameters(out, options).backups().getFirst();
+        check("it has " + own.values().size() + " settings of a " + own.modem(), own.values().size() == 62);
+        log = new DebugLog(out.resolve("5"));
+        log.setEnabled(true);
+        try (SettingsVisit visit = type.visitSettings(new DriverContext(log, out, () ->
+                new RigLink(name -> simulated != null ? simulated : new SerialPortService(), capture), null, note -> {
+                }), options, PROMPTS)) {
+            check("nothing differs from it: " + visit.differences(own), visit.differences(own).isEmpty());
+            Map<String, String> values = new TreeMap<>();
+            for (String setting : AS_AFTER_A_RESET.strip().split("\\s*,\\s*")) {
+                String[] part = setting.split("=", 2);
+                values.put(part[0], part[1]);
+            }
+            List<Difference> other = visit.differences(new SettingsBackup("", "", "", values));
+            List<Difference> refused = visit.restore(other);
+            check("changed " + (other.size() - refused.size()) + " of " + other.size() + ", as a reset would"
+                    + (refused.isEmpty() ? "" : ", not taken: " + refused), refused.isEmpty());
+            refused = visit.restore(visit.differences(own));
+            check("restored all of them" + (refused.isEmpty() ? "" : ", but not " + refused.stream().map(Difference::key).toList()),
+                    refused.isEmpty() && visit.differences(own).isEmpty());
+        }
+        log.close();
     }
 
     private void transmit(Session first) throws Exception {
@@ -131,18 +187,20 @@ public final class Ptc2Check {
 
     private void crash() throws Exception {
         // With levels of the user's, and an end without a goodbye: the next connect shows whether they took.
-        options.set(Ptc2Modem.PSK_LEVEL, OWN_LEVEL);
-        options.set(Ptc2Modem.FSK_LEVEL, OWN_LEVEL + 1);
+        options.set(pskLevel, OWN_LEVEL);
+        options.set(fskLevel, OWN_LEVEL + 1);
         Session crashed = new Session("2 levels, then a crash");
         crashed.crash();
-        options.set(Ptc2Modem.PSK_LEVEL, null);
-        options.set(Ptc2Modem.FSK_LEVEL, null);
+        options.set(pskLevel, null);
+        options.set(fskLevel, null);
         try (Session after = new Session("3 after the crash")) {
             Map<String, String> left = after.settings();
             check("#PSKAMPL took effect in Hostmode: " + left.get("PSKAMPL"),
                     number(left.get("PSKAMPL")).equals("" + OWN_LEVEL));
             check("#FSKAMPL took effect in Hostmode: " + left.get("FSKAMPL"),
                     number(left.get("FSKAMPL")).equals("" + (OWN_LEVEL + 1)));
+            check("the init file's CWSPEED took effect: " + left.get("CWSPEED"),
+                    number(left.get("CWSPEED")).equals("" + INIT_SPEED));
             check("#CMSG took effect in Hostmode: " + left.get("CMSG"), number(left.get("CMSG")).equals("0"));
             check("the callsign set with I is MYCALL: " + left.get("MYCALL"), left.get("MYCALL").contains(">N0AAA<"));
         }
@@ -323,6 +381,7 @@ public final class Ptc2Check {
     };
 
     /** Says no to anything that needs the user. */
+    private static final List<String> WARNINGS = new ArrayList<>();
     private static final ModemPrompts PROMPTS = new ModemPrompts() {
         @Override
         public void tell(String title, String message) {
@@ -331,6 +390,7 @@ public final class Ptc2Check {
 
         @Override
         public void warn(String title, String message) {
+            WARNINGS.add(message);
             tell(title, message);
         }
 

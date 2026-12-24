@@ -1,6 +1,6 @@
 # Modem driver API
 
-PactorRATT talks to a modem only through a driver. The program asks for what it wants by name, and the driver does it its own way. There are two: the AEA PK-232 and the SCS PTC-II.
+PactorRATT talks to a modem only through a driver. The program asks for what it wants by name, and the driver does it its own way. There are three: the AEA PK-232, the SCS PTC-II and the SCS PTC-IIe.
 
 **Scope:** Pactor modems, over any connection (COM port, USB, network). One modem is connected at a time. Modems that don't speak Pactor, such as VARA and ARDOP, are out of scope. There is no plugin loader: every driver is built into the one jar.
 
@@ -61,6 +61,8 @@ The API grows as code moves, so it never has an action that no driver performs y
 | `ofConnection` | How the modem is reached. Changing it disconnects. The rest take effect at the next connect |
 
 `ModemOption.leftToModem` is for a number that the modem keeps itself until the user sets one, such as the PTC-II's audio levels. The settings window shows what the modem has (`ModemType.modemsOwn`), and that isn't saved as the user's choice.
+
+**The modem's own settings.** A modem that has `ModemType.parameters` gets a settings editor: `ModemParameter` is one setting, with the manual's text and what it may be, `ModemParameters` keeps what the user wants instead of the modem's own, and `ModemDriver.setParameter` changes one on a connected modem. `ModemType.visitSettings` goes to the modem without connecting, to restore a `SettingsBackup`.
 
 **Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
 
@@ -148,8 +150,8 @@ What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All o
 
 | Action | Sent |
 |---|---|
-| Connect | At the prompt: return, 63 settings read, `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `#LOCK 0` `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `%L 0`, then `I` to read back |
-| Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed, `JHOST0`, then those are read at the prompt |
+| Connect | At the prompt: return, 63 settings read, then each line of `init.ini` that differs, such as `TXDELAY 4`, and read back, then `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `#LOCK 0` `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `%L 0`, then `I` to read back |
+| Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed, `JHOST0`, then those are read at the prompt, and set there if one isn't right. After a macro or Debug Monitor command that may have changed a setting, all 63 are read and compared |
 | Listen on / off | `%L 1` / `%L 0`. The modem goes back to listening by itself after a link or FEC |
 | Call | `C CALL`, with `!` in front for long path |
 | Cancel a call, Abort | `#DD` |

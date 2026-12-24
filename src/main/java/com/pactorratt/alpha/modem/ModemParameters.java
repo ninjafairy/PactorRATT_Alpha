@@ -1,0 +1,33 @@
+package com.pactorratt.alpha.modem;
+
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * The settings one kind of modem keeps itself, and what the user wants for them while PactorRATT is connected.
+ * Needs no connection, and never blocks for one.
+ */
+public interface ModemParameters {
+
+    /** In the order to show, with those of a group together. */
+    List<ModemParameter> all();
+
+    /** What the modem itself had at the last connect, or null when that isn't known. */
+    String modems(ModemParameter parameter);
+
+    /** What the user wants instead, or null to leave it to the modem. */
+    String chosen(ModemParameter parameter);
+
+    /** Why the modem wouldn't take this, in words for the user, or null when it does. */
+    String problem(ModemParameter parameter, String value);
+
+    /**
+     * Keeps it for the next connect. {@link ModemDriver#setParameter} is for one that is connected.
+     *
+     * @param value null to leave it to the modem
+     */
+    void choose(ModemParameter parameter, String value) throws IOException;
+
+    /** Newest first. One that can't be read isn't there. */
+    List<SettingsBackup> backups() throws IOException;
+}

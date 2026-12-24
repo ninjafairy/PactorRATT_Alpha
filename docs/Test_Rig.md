@@ -60,7 +60,7 @@ Other options: `-Only a,b` runs some scenarios, `-Baud` sets the port speed (960
 
 ## PTC-II
 
-`-Modem ptc2` runs the scenarios with PTC-IIs, and `-Modem2` sets another modem for station B. Those that are about something only a PK-232 has are left out, which leaves 35.
+`-Modem ptc2` runs the scenarios with PTC-IIs, and `-Modem ptc2e` with PTC-IIes. `-Modem2` sets another modem for station B. Those that are about something only a PK-232 has are left out, which leaves 35.
 
 | Folder in `src\test\resources` | Station A (`-Port1`) | Station B (`-Port2`) |
 |---|---|---|
@@ -72,17 +72,17 @@ What is sent at connect and disconnect depends on the modem's own settings, beca
 **Recordings hold the modem's own callsign and connect text.** Take them out before they go into the project.
 
 ```powershell
-.\testStations.ps1 -Sim -Modem ptc2 -Compare src\test\resources\ptc2-baseline
+.\testStations.ps1 -Sim -Modem ptc2 -Modem2 ptc2e -Compare src\test\resources\ptc2-baseline
 ```
 
 ```powershell
 .\testStations.ps1 -Sim -Modem ptc2 -Modem2 pk232 -Only call-answered,text-both-ways
 ```
 
-One real PTC-II can be tried by itself, with no cable. FEC and calls transmit, so they are only tried with `-NoRadio`, which is your word that no radio is connected. Without it, only connecting and settings are tried:
+One real PTC-II or PTC-IIe can be tried by itself, with no cable. FEC and calls transmit, so they are only tried with `-NoRadio`, which is your word that no radio is connected. Without it, only connecting and settings are tried:
 
 ```powershell
-.\testStations.ps1 -CheckPtc2 COM13 -NoRadio
+.\testStations.ps1 -CheckPtc2 COM13 -Modem ptc2e -NoRadio
 ```
 
 ## What you get

@@ -1,0 +1,333 @@
+// Quoted word for word from "SCS PTC-IIe manual", version 4.0, chapter 6. Copyright SCS GmbH & Co. KG.
+// Only page numbers and line breaks were left out. One section for each setting in the settings editor.
+
+== PSKAMPL 6.73
+Default setting: 140
+
+Parameter: X 30... 3000, AF output voltage (peak to peak) in millivolts.
+
+This command serves to set the AF output voltage (transmitted signal) of the PTC-IIe for the DPSK modes (PACTOR-II ARQ and PACTOR-II Unproto). The DPSK signal of PACTOR-II has a variable envelope, the average power of which is approximately half the peak power. It is therefore necessary to be able to adjust the PSK signal amplitude separately from the FSK amplitude (refer also FSKAmpl command, chapter 6.42, page 55), in order that both forms of modulation should have the correct average power level. (A simple automatic adjustment of the PSK amplitude by a factor 1.45 does not give a satisfactory result, as the ALC control characteristics are different from transmitter to transmitter).
+
+The input sensitivity of most transceivers is adjusted for the output level of an average dynamic microphone. With 200 mV (peak to peak) therefore, most transmitters would be fully driven with the microphone control only slightly open. It is not recommended to use a very high PSKAmpl value, and then turn the MIC gain control right down, as the first AF stage is normally Before the gain control, and rather sensitive to overdriving. We recommend that the PSKAmpl value of 140 (the default setting) be left alone, and the PSK output to be increased with the microphone gain control (if available). The transceiver should be connected either to a 'dummy load' of appropriate power handling capacity, or a well matched antenna. (Please pay particular attention that the chosen frequency is really free. PTC-IIe links operate even when the signals are so weak as to be virtually 'non existent'!). Use U 3 <Return>to start the Unproto mode 3 (100 Bd DBPSK). Now, using the Mic gain control of the transceiver, the power is increased until the ALC voltage has reached the desired value.
+
+Do not in any circumstances overdrive the transmitter, otherwise the signal will be made considerably wider due to intermodulation products!
+
+When correctly adjusted, the peak power should be approximately the same as the PEP rated power output of the TRX. The effective average power is then approximately half the maximum power, so that continuous operation should pose no thermal problems. Note that many modern transmitters only show the peak power and this must then be taken into consideration. If the Mic gain control must be turned up over half way, then it is recommended the PSKAmpl value be increased. (By for example ‘<Esc> PSKA 200 <Return> ‘). If there is no Mic gain adjustment available, then naturally the PSK amplitude must be adjusted with the PSKAmpl command alone. The internal resistance of the AF output level of the PTC-IIe is 330 ohm and real.
+
+== FSKAMPL 6.42
+Default setting: 60
+
+Parameter: X 30... 3000, AF output voltage (peak to peak) in mV. This serves to set the Audio output (transmitted signal) of the PTC-IIe for all non PSK modes.
+
+Before this value is changed, the PSK amplitude should have been correctly set (see PSKAmpl command, chapter 6.71, page 67).
+
+After the PSK amplitude has been correctly set, the transceiver MIC gain control should not be further adjusted to attain the required power output for non PSK modes.
+
+For this adjustment, (i.e. FSK/CW output power) exclusively use the FSKAmpl command. The transceiver should be connected either to a dummy load of appropriate power handling capacity, or a well matched antenna. (please pay particular attention that the chosen frequency is really free. Using U 1 <Return> the Unproto mode 1 is started (100 Bd FSK). Now, using the FSKAmpl command, (use the ESCAPE character to enter the command mode before each change) adjust the audio output level of the PTC-IIe until the required output power is reached (e.g. <ESC> FSKA 100 <Return>). It should be noted that the ALC level of the transceiver must not exceed the prescribed level (exactly as with PSK). To prevent possible damage to the average TRX, caused by continuous transmission, we recommend that the FSK output power should never exceed 50% of the maximum PEP power. In the case of the average amateur transceiver of 100 watts, this represents the 50 watt level. The internal impedance of the AF output stage of the PTC-IIe is 330 Ohms and resistive.
+
+== TXDELAY 6.98
+Default setting: 4
+
+Parameter:
+  X    1... 31, PTT delay in X • 5 msec.
+
+Sets the TX keying delay (x times 5 ms). The TX keying delay (TXDelay) is the time between activating the PTT and the sending of the first data.
+
+== CSDELAY 6.24
+Default setting: 5
+
+Parameter:
+  X   1... 31, delay in X • 5 msec.
+
+Selection of time delay between the end of the RX packet, and start of the first CS data bit. The time equals the value X multiplied by 5 milliseconds. The parameter influences the response time (controls) of the RX at RX start. With a large value for CSDelay, even transceivers that have slow transmit-receive switching can be used for PACTOR. The maximum distance that can be covered is reduced due to the time delay caused by the final speed of radio waves. DX is only possible with fast transmit-receive switching.
+
+== CONTYPE 6.23
+Default setting: 3
+
+Parameter:  0   Accepts no connects
+           1   Accepts only normal connects
+           2   Accepts only robust connects
+           3   Accepts all connects
+
+CONType defines which connect types the PTC-IIe accepts while in standby mode and with this leadss to a connection to be established.
+
+== MAXERR 6.56
+Default setting: 70
+
+Parameter: X 30... 255, maximum number of retries or errors.
+
+MAXErr defines the timeout value. When initially calling a station, this value sets the maximum number of sync packets that the PTC sends without a response from the other station (refer to Connect command, chapter 6.22, page 45). When connected, MAXErr determines how many consecutive faulty blocks or controls are permitted before the connection is aborted ***TIMEOUT: DISCONNECTED. Request blocks or request controls are not interpreted as errors, and reset the error counter to zero. In AMTOR, the timeout is automatically doubled, so that with the default setting (70), a total of 140 packets (63 seconds) will be transmitted, until the system times out and completely breaks the link. The re-phase timeout for AMTOR is fixed to 32 packets.
+
+The value 255 disables the timeout and causes endless traffic. Never use this setting for unmanned operation!
+
+== CYCLE 6.32
+Default setting: 2
+
+Parameter:  0   Always switching to short cycles.
+           1   Always switching to long cycles.
+           2   Adapt cycle length adaptive.
+
+CYcle defines the cycle length used for a PACTOR-II connect. Usually this command is used for test purposes (speed comparison) and is described for the sake of completeness.
+
+== MAXUP 6.59
+Default setting: 4
+
+Parameter: X 2... 30, number of error free packets before up-speed.
+
+Selection of up-speed parameter for automatic speed changing. MAXUp determines how soon the system steps up under good channel conditions (2=fast / 30=slow). Example: MAXUp 3 i.e. the PTC switches to a higher speed after receiving 3 correct packets in a row.
+
+== MAXDOWN 6.55
+Default setting: 6
+
+Parameter: X 2... 30, number of error packets before down-speed.
+
+Selection of down-speed parameter for automatic speed changing. MAXDown determines how soon the system steps down to a lower speed but more robust mode during poor channel conditions (2=fast / 30=slow). Example: MAXDown 7, i.e. the PTC switches down after receiving 7 error packets in a row.
+
+== MAXTRY 6.58
+Default setting: 2
+
+Parameter:
+  X 1... 9, maximum number of 'speed-up' attempts.
+
+MAXTry determines how often the PTC repeats a packet with the next speed level during an attempt to 'speed-up' the transfer rate.
+
+== MAXSUM 6.57
+Default setting: 30
+
+Parameter:
+  X    5... 60, maximum count for memory ARQ.
+
+MAXSum is the timeout value for the memory ARQ counter. It determines the maximum number/sum of faulty packets that are summed up. If MAXSum is exceeded, the sums are deleted, since it can be assumed that crude errors have entered the sum, and that further summation of the packet will not restore it. The optimum value of MAXSum depends on the condition on the HF channel. The worse the condition, the higher should MAXSum be set in order to be able to pass any information at all.
+
+== APOWER 6.4
+Default setting: 0
+
+Parameter:
+  X 0… 200, minimal PSK amplitude.
+
+This command allows the automatic transmitter power adjustment of the PTC-IIe to be switched on and off. If the channel conditions fluctuate rapidly, it is recommended to switch off the Auto Power Option.
+
+APower operates only during a PACTOR-II link.
+
+If APower is set 0, no automatic power reduction happens. The audio output amplitude is always equal to the value being set with the command PSKAmpl. If the argument is greater than zero, the auto power will be activated, but the lowest automaticly established value will never be below the value defined by the argument of the APower command. The AP value is equivalent to the minimal PSK amplitude. (But it is furthermore valid, that the PTC-IIe reduces the power only to 1/64 of the maximum amplitude given by PSKAmpl, although the AP value would allow further reducement.)
+
+If AP is set to 200, the PTC-IIe will never set the PSK output level below 200 mV. That means that with a PSKA value of 140 (setting of the maximum PSK amplitude value, refer to the PSKAmpl command, chapter 6.73, page 68) and an AP of 200 the power never will be reduced. If the PSKA value is 140 and the AP is 70, e.g. the amplitude of the PSKA output signal of the PTC-IIe will at a maximum be reduced by the factor 2 (maximum power reduction by the factor 4). The setting of the minimum amplitude allows a limitation of the auto power adjustment range. This is sometimes obvious and necessary: Some transceiver only operate proper in a limited power range. This can also increase the average throughput in rapidly fluctuating channels.
+
+In most of all cases the auto power can be switched on with APower 1.
+
+== EQUALIZE 6.38
+Default setting: 0
+
+Parameter:  0  No transmit equalizing
+           1   Slight enhancement of the edge tones
+           2   Moderate enhancement of the edge tones
+
+EQualize allows slight to moderate adjustment of the frequency response of the PACTOR-III transmit signal. Some IF filters used in standard SSB transceivers already attenuate the edges of only 2 kHz wide signals due to a poor frequency response. As a countermeasure EQ allows to compensate for this effect. Please do only use the EQ command if you really know the actual transmit frequency response of your transceiver.
+
+== TONES 6.96
+Default setting: 0
+
+Parameter:  0  Low tones (1200/1400 Hz).
+           1  High tones (2300/2100 Hz).
+           2   Freely adjustable tones - definable with Mark - Space commands.
+
+The TOnes command allows the PTC-IIe to be switched between two preset Low tone or High tone standards, or to freely adjustable tone frequencies. The two tones are used for FSK as well as PSK operation.
+
+With PSK operation, care must be taken that the difference between the two tones is exactly 200 Hz, to remain compatible with the PT-II standard.
+
+There is nothing, however, against experimenting with a chosen partner station with different shifts. It should be noted, however, that shifts greater than 200 Hz cannot be used with a narrow IF filter. A description of the parameter follows:
+
+0 Low tones 1400 Hz = Mark frequency. 1200 Hz = Space frequency. If TR = 0 (default), then, in RTTY and AMTOR, the TRX must be switched to USB operation.
+1 High tones 2100 Hz = Mark frequency. 2300 Hz = Space frequency.
+
+If TR = 0 (default), then, in RTTY and AMTOR, the TRX must be switched to LSB or FSK (normally FSK operates on lower sideband).
+2 The freely definable MArk and SPAce tones are used. We recommend TR to be set to 0 and to operate using USB, whereby the Mark frequency should always be higher than the Space frequency. Using this convention allows the higher AF, as well as the higher HF frequency to represent the Mark condition, and Logic 1 in RTTY and AMTOR With PACTOR, the shift direction plays no part in the decoding, as the correct relationship is always obtained at the start of the link.
+
+[From the PTC-IIpro manual 4.0, section 6.97, which has more of them:]
+
+Default setting: 0
+
+Parameter:  0  Low tones (1200/1400 Hz).
+           1  High tones (2300/2100 Hz).
+           2   Freely adjustable tones - definable with Mark - Space commands.
+           3  PACTOR-III tones 1200/1400 Hz
+           4  Standard PACTOR-III tones 1400/1600 Hz
+           5  PACTOR-III tones 1600/1800 Hz
+
+The TOnes command allows the PTC-IIpro to be switched between two preset Low tone or High tone standards, or to freely adjustable tone frequencies. The two tones are used for FSK as well as PSK operation.
+
+With PSK operation, care must be taken that the difference between the two tones is exactly 200 Hz, to remain compatible with the PT-II standard.
+
+There is nothing, however, against experimenting with a chosen partner station with different shifts. It should be noted, however, that shifts greater than 200 Hz cannot be used with a narrow IF filter.
+
+A PACTOR connection will only switch to PACTOR-III during link establishment if the TOnes parameter is greater than 2! We generally recommend to use TOnes 4 - also for PACTOR-I/II connections. Furthermore we recommend to work PACTOR-III only on the upper sideband (USB).
+
+Please also note that the audio passband, i.e. the occupied audio spectrum, of the PACTOR-III signal always is fixed at 400-2600 Hz and INDEPENDENT of the TOnes setting. Regarding PACTOR-III, TOnes does ONLY define the (connect) tones used during link establishment, it does NOT define the relative location of the audio passband. If you want to adjust the audio passband, you can only do that by using the “passband tuning / IF shift” (or similar) at the radio!
+
+Both systems participating in a PACTOR-III connection MUST definitely use the same TOnes parameter - otherwise a link will not work properly!
+
+A description of the parameter follows:
+
+0 Low tones
+  1400 Hz = Mark frequency.
+  1200 Hz = Space frequency.
+
+If TR = 0 (default), in RTTY and AMTOR the TRX must be set to USB operation.
+
+1 High tones
+  2100 Hz = Mark frequency.
+  2300 Hz = Space frequency.
+
+If TR = 0 (default), in RTTY and AMTOR the TRX must be set to LSB or FSK
+2 The freely definable MArk and SPAce tones are used. We recommend TR to be set to 0 and to operate using USB, whereby the Mark frequency should always be higher than the Space frequency. Using this convention allows the higher AF, as well as the higher HF frequency to represent the Mark condition, and Logic 1 in RTTY and AMTOR With PACTOR, the shift direction plays no part in the decoding, as the correct relationship is always obtained at the start of the link.
+3 PACTOR-III 1200/1400 Hz Call (dial) tones for PACTOR-III link setup
+4 PACTOR-III (recommended setting) 1400/1600 Hz Call (dial) tones for PACTOR-III link setup
+5 PACTOR-III 1600/1800 Hz Call (dial) tones for PACTOR-III link setup
+
+== MARK 6.54
+Default setting: 1400
+
+Parameter:
+  X   300... 2700, frequency in Hz.
+
+Allows the adjustment of the mark frequency of the PTC-IIe in 1 Hertz steps (internal resolution 0.25 Hz, using DDS). The frequency chosen with the MARk command is only used when the TOnes parameter is set to 2 (refer to TOnes command, chapter 6.95, page 80).
+
+== SPACE 6.89
+Default setting: 1200
+
+Parameter:
+  X   300... 2700, frequency in Hz.
+
+Allows the adjustment of the space frequency of the PTC-IIe in 1 Hertz steps (internal resolution 0.25 Hz, using DDS). The frequency chosen is only used when the TOnes parameter is set to 2. (refer to chapter 6.96, page 81).
+
+== AQRG 6.5
+Default setting: 1
+
+Parameter:
+  0 Automatic carrier frequency compensation switched off.
+  1 Automatic carrier frequency compensation for PTC-IIe switched on.
+
+The PTC-IIe uses two totally separate compensation methods for frequency error during DPSK operation. The phase error on receive caused by frequency offset is always relatively quickly compensated, switching off this function, which is essential for PSK operation, is not possible. AQrg 1 activates the second, additional compensation method: The PTC-IIe pulls the two carrier frequencies of the modems (DSP) slowly towards the set value. This, in contrast to the pure error phase compensation, also influences the focussing indicator (The QRG-Display LED, which slides slowly back to the center position). To prevent completely drifting away from the chosen frequency, the PTC-IIe uses Master/Slave tracking. This means that the Slave station ( Called by the master station) only adjusts its receive frequency, but the Master station (initiating the contact) adjusts synchronously both the RX and TX frequencies (relative to the measured offset of the RX frequency to the set value). Depending on the cycle length and actual signal ratio, as well as on the size of the QRG error variegates the frequency adjustment speed. On average it tends to be around 15 Hz per minute.
+
+== PHASE 6.71
+Default setting: 0
+
+Parameter:
+  X   -120... +120, phase correction in ppm.
+
+Arguments are ignored when given from remote. This command allows fine adjustment of the system clock, and displays the accumulated phase correction during a PACTOR contact. As an argument of the Phase command may be the correction parameter to the hardware clock in ppm (Quartz). For example, a system clock running 10 ppm too fast can be compensated by typing -10. The entered correction parameter becomes valid when the next PACTOR contact is started. During slave mode, the PTC software automatically issues the appropriate phase correction setting, so that exact synchronization between the master and slave station will be established within a few minutes after start of the contact, provided the initial clock difference did not exceed 30 ppm. When called without an argument, the actual total phase correction, manually and system-generated initial values, are displayed. This is a powerful feature that you can use for aligning your PTC crystal oscillator, without any measuring instruments, following these steps. Perform a master call to a station with a known highly accurate PTC clock frequency. After at least five minutes of contact, you can read out the phase correction data from the reference station, by sending a remote control P command. Enter the phase correction data from the reference station as a new initial value for the Phase command, inverting the preceding factor (i.e. '-78' becomes '+78'). If a timeout occurs under 5 minutes, your system clock offset is probably too great to be compensated by the automatic phasing. In this case, the data readout will only show a tendency.
+
+== MODE 6.60
+Default setting: 2
+
+Parameter:  0  ASCII mode with no compression
+           1  Huffman mode & Auto-ASCII, if necessary (Level I compression).
+           2   Full Level II compression with Huffman, Pseudo-Markow and run
+                 length coding and Auto ASCII if required.
+
+The 8 bit ASCII mode allows to transmit all characters from 0 to 255 (8 bit), inclusive the IBM special characters. Defined special characters (e.g. Idle, CANGEOVER characters, etc.) can be transmitted using the Ctrl-character (refer to chapter 6.26, page 48). In the Huffman mode only the ASCII characters 0... 127 (7 bit) can be transmitted. To transfer certain IBM/ATARI special characters (umlauts), the PTC converts these characters according to the following table:
+
+                Umlaut   ASCII   Transmitted Character
+                      ä       132             14
+                    ö       148             15
+                    ü       129             16
+              Ä       142             20
+              Ö       153             21
+              Ü       154             22
+                    ß       225             23
+
+Table 6.2: Conversion of German special characters.
+
+The Huffman data compression, which can improve speed up to 80% (effective character length 4.5 to 5 bit) allows to reduce the middle character length. The data compression of lowercase letters is better as for uppercase letters. The ASCII mode will be useful only if the text contains non ASCII characters, or many uppercase letters. The PTC firmware scans through each packet determining whether HUFFMAN or ASCII coding will be more efficient for transmission, and selects the better one. Manually selecting the ASCII mode (MOde 0) makes the controller transmit ASCII anyway. Doing this should only be necessary in very special cases.
+
+Automatic mode also works on characters exceeding 127 decimal. Therefore 7PLUS files may be transferred without any user intervention. The parameter 2 is effective only with a PACTOR Level II link. With Level I contacts, the system behaves as if the parameter 1 had been chosen. The automatic compression used in PACTOR-II has proved to be very advantageous and reliable. Therefore, the MOde parameter should only need to be changed in exceptional circumstances (e.g. measuring the text throughput without compression) to a value < 2. There are no problems caused by leaving the Level II compression turned on, even when transmitting 7Plus, binary files or graphics. No manual intervention by the operator is required, as the PTC-IIe will switch automatically to uncompressed ASCII transmission for individual packets, if necessary.
+
+== RLE 6.84
+Default setting: 1
+
+Parameter:  0  Run length coding off.
+           1  Run length coding on.
+
+RLe allows the automatic run length coding for PACTOR-II links to be switched off (0), or to be reactivated (1). This command is usually only used for testing purposes (speed comparisons etc). and is only implemented for completeness.
+
+== UMLAUTS 6.99
+Default setting: 1
+
+Parameter:  0  No umlaut in Huffman.
+           1  German umlauts in Huffman.
+
+With UMlauts, the umlaut convention (for German umlauts) for Huffman coding is activated or de-activated. The coding table is described in the MOde command. Usually the activated umlaut convention is used, as this considerably increases the transmission speed of German plain-language texts. The very often occurring umlaut is then being transmitted within a Huffman packet. Unfortunately, within the ranks of PTC clones, there is equipment that cannot convert the umlaut (multimode controllers from the USA). In order to remain compatible with these systems, the PTC allows the umlaut coding table to be turned off.
+
+== CWID 6.27
+Default setting: 1 0
+
+Parameter 1:
+  0 CW identification disabled.
+  1 CW identification enabled only for PACTOR ARQ.
+  2 CW identification enabled for PACTOR ARQ and Unproto.
+  3 CW identification enabled for PACTOR ARQ, Unproto, AMTOR ARQ.
+  4 CW identification enabled only for PACTOR ARQ (refer to text).
+  5 CW identification enabled for PACTOR ARQ, Unproto, AMTOR ARQ.
+
+Parameter 2:
+  0 Normal CW identification using with keying the PTT.
+  1 CW identification before each PACTOR- or AMTOR-ARQ connect.
+  2 Audio-Only CW identification (refer to text).
+  3 Combination of 1 and 2.
+
+Automatic CW identification is given after a transmission of approximately 7 minutes and after QRT. The CW identification is keyed with the PTT line. The FSK output remains at the Mark frequency during the CW Transmission. The AFSK signal amplitude is also keyed. The frequency for AFSK is defined by the Center command in the Audio menu (refer to chapter 7, page 89). The speed is set with the CWSpeed command. With CWid 1-3, the CW identification is only given at QRT if it is self initiated. With CWid 4 and 5, it does not matter which station initiated the QRT procedure. The CW identification requires a quick keying of the transmitter and usually uses the PTT line for this purpose. This method produces a more or less noisy clicking of the transmitters relays, especially the older ones. A bad experience could be that the CW character could be multilated to illegibility if relatively high RX/TX switching times are in use. In this case the second parameter could be switched to Audio-Only CW identification. That means that the PTT will be active during the whole CW identification process and only the audio signal is switched on/off in the rhythm of the CW signal. The CW identifications uses the Mark tone.
+
+Switch CW identification to Audio-Only:
+
+    cmd: CW 1 2 <Return>
+
+For CW identification, one's own callsign (MYCALL) is always used. The CWID amplitude is generally 3 dB lower than the FSKA level!
+
+== CWSPEED 6.29
+Default setting: 160
+
+Parameter:
+  X   40... 1200, CW speed in LpM.
+
+The CWSpeed command enables the CW speed to be set continuously between 40 and 1200 LpM (Letters per minute). The CW speed applies to the CW ID as well as to the CW terminal.
+
+== CWWEIGHT 6.31
+Default setting: 50
+
+Parameter:
+  X    5... 95, weight of CW characters in %.
+
+This command sets the weighting of the CW character, that is dot dash relationship, together with dot space ratio (between character elements). Standard CW shows a ratio between dots and spaces of 1. The dot dash relationship is 3 to 1. With lighter CW characters, the ratio between dot and dash length is larger than 3, and the space to dot relationship greater than 1. With a CWWeight value of 50 (%), the PTC operates with normal ratios. With values greater than 50, the weight of the characters increase, and with smaller values, they decrease (percentage-wise). A weight of 25 means that the dot length would be only half that of the normal setting, the space length being respectively longer, this leading to a space to dot ratio of 3 to 1. The speed naturally stays the same, as the complete character length is not influenced by CWWeight. The value of CWWeight influences the CW identification as well as the CW terminal.
+
+== CHOBELL 6.18
+Default setting: 1
+
+Parameter:  0  CHANGEOVER bell off.
+           1  CHANGEOVER bell on.
+
+As a default, a CHANGEOVER (change of data transmission direction) is indicated by a beep of the internal beeper. In addition, the PTC sends for each CHANGEOVER a BEL character (ASCII 7) to the terminal and let it beep. CHOB 0 disables both the sending of the BEL character to the terminal and the beep of the internal buzzer.
+
+== BELL 6.11
+Default setting: 1
+
+Parameter:  0  SYSOP calling disabled.
+           1  SYSOP calling enabled.
+
+Use of this command causes an intermittent beep (approx. 10 secs) at the remote station. It serves as a SYSOP call. The SYSOP can interrupt the beep by pressing any key on the keyboard (e.g. <Return> or <Esc> The SYSOP can either enable the BEll command (1), or disable it (0) on his system. BEll also has an effect on the Sysop bell of the Packet-Radio side!
+
+== CWMONI 6.28
+Default setting: 1
+
+Parameter:  0 CW monitor tone disabled.
+           1 CW monitor tone enabled (TX).
+           2 CW monitor tone enabled (RX /TX).
+
+Defindes the operation of the CW monitor: With CWMoni 1, the PTC produces a side tone using the internal buzzer representing the transmitted CW characters entered at the CW terminal. CWMoni 2 also produces a tone from the received demodulated CW characters from the CW terminal.
+
+== BRIGHTN 6.16
+Default setting: 6
+
+Parameter:
+  X    1... 7, brightness value.
+
+This serves to set the brightness of the LED display between 6% and 100%. The parameter 1 is equivalent to 6% of the maximum brightness. Parameter 7 represents 100%.

@@ -7,7 +7,8 @@ import java.util.Set;
 
 /**
  * One kind of modem: what the program has to know about it without a connection, and the way to get one.
- * There is one of each for as long as the program runs. Nothing here blocks, except {@link #prepareFiles}.
+ * There is one of each for as long as the program runs. Nothing here blocks, except {@link #prepareFiles} and
+ * {@link #visitSettings}.
  */
 public interface ModemType {
 
@@ -61,6 +62,27 @@ public interface ModemType {
 
     /** Makes any file of its own that the user may want to edit, if it isn't there yet. */
     default void prepareFiles(Path configDir) throws IOException {
+    }
+
+    /**
+     * The settings the modem keeps itself, for the settings editor. Null when the program can't change them.
+     *
+     * @param options this modem's. Some of its settings may be kept there.
+     */
+    default ModemParameters parameters(Path configDir, OptionValues options) {
+        return null;
+    }
+
+    /**
+     * Reaches the modem to change its own settings. Only for one that has {@link #parameters}, and only while the
+     * program isn't connected. Blocks.
+     *
+     * @return null when the user said no to a question
+     * @throws IOException with a message for the user
+     */
+    default SettingsVisit visitSettings(DriverContext context, OptionValues options, ModemPrompts prompts)
+            throws IOException, InterruptedException {
+        throw new IOException("This modem's settings can't be restored.");
     }
 
     /** A driver for one connection. */

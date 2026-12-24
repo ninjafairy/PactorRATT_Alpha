@@ -3,6 +3,9 @@ The driver has its own check now: testStations.ps1 -CheckPtc2.
 
   look   Enters Hostmode, asks the modem about itself, and leaves Hostmode again. Changes no setting.
   fec    Also tries to start and stop Unproto from Hostmode. This keys the transmitter: no radio connected.
+  changes  Finds out which settings really change when they are sent in Hostmode, where the modem only ever says OK.
+         Each gets two other values in Hostmode, and is read at the prompt after each. Then all get their own back,
+         also when it stops halfway. Transmits nothing.
 
 Before Hostmode it reads every setting in terminal mode, because Hostmode can't. A modem that is already in Hostmode is
 taken out of it for that, and put back. Every byte is recorded, except the connect text, which can be personal.
@@ -326,6 +329,78 @@ class Probe:
         self.say(f"Left Hostmode: {self.link.text(2.0)!r}. Frames sent again: {self.link.repeats}")
 
 
+# Every setting the program may change, with two values to try. The first that isn't the modem's own is used.
+CHANGES = {"PSKAMPL": "150 160 170", "FSKAMPL": "70 80 90", "TXDELAY": "6 8 10", "CSDELAY": "6 8 10", "CONTYPE": "1 2 3",
+           "MAXERR": "40 50 60", "CYCLE": "0 1 2", "MAXUP": "5 7 9", "MAXDOWN": "7 8 9", "MAXTRY": "3 4 5",
+           "MAXSUM": "20 25 35", "APOWER": "50 60 70", "EQUALIZE": "0 1 2", "TONES": "0 1 4", "MARK": "1450 1500 1550",
+           "SPACE": "1250 1300 1350", "AQRG": "0 1", "PHASE": "3 -4 5", "MODE": "0 1 2", "RLE": "0 1", "UMLAUTS": "0 1",
+           "CWID": "1_1 2_2 3_1", "CWSPEED": "110 120 130", "CWWEIGHT": "45 55 60", "CHOBELL": "0 1", "BELL": "0 1",
+           "CWMONI": "0 1 2", "BRIGHTN": "2 3 4", "MYLEVEL": "1 2", "BOX": "0 1", "REMOTE": "0 1", "CMSG": "0 1",
+           "HCR": "0 1", "PDUPLEX": "0 1", "LISTEN": "0 1"}
+
+
+def value(name, shown):
+    """What the modem shows for one of CHANGES, as its command takes it."""
+    shown = re.sub("\x1e[\x80-\xff]", "", shown)
+    pattern = r": *(\d+ +\d+)" if name == "CWID" else r"^\W*[^:]*: *\+?(-?\d+)" if name == "PHASE" else r"^\r*[^\r]*: *(-?\d+)"
+    found = re.search(pattern, shown)
+    return " ".join(found.group(1).split()) if found else None
+
+
+def try_changes(probe, keep):
+    """probe is in Hostmode, and has read all settings."""
+    link, say = probe.link, probe.say
+    own = {name: value(name, probe.settings[name]) for name in CHANGES}
+    unknown = [name for name, now in own.items() if now is None]
+    if unknown:
+        raise SystemExit(f"Not understood, so nothing was changed: {unknown}")
+    if value("LOCK", probe.settings["LOCK"]) != "0":
+        raise SystemExit("The modem is locked, so nothing was changed.")
+    with open(keep, "w", encoding="utf-8") as out:
+        out.write("".join(f"{name} {now}\n" for name, now in own.items()))
+    others = {name: [v.replace("_", " ") for v in tries.split() if v.replace("_", " ") != own[name]]
+              for name, tries in CHANGES.items()}
+    took = {name: [] for name in CHANGES}
+
+    def hostmode(again):
+        if again:
+            link.write(b"JHOST4\r")
+            time.sleep(0.4)
+            link.text(0.3)
+            link.first = True
+            link.command(255, "G")
+
+    try:
+        for turn in range(2):
+            hostmode(turn > 0)
+            # Only one other value is left when there are two in all: then the second turn is its own again.
+            tried = {name: (values + [own[name]])[turn] for name, values in others.items()}
+            for name, new in tried.items():
+                link.command(probe.channel, f"#{name} {new}")
+            probe.leave()
+            for name, new in tried.items():
+                got = value(name, link.answer(name))
+                took[name].append((new, got, got == new))
+    finally:
+        # At the prompt, where it can be checked.
+        if link.answer("").find("cmd: ") < 0:
+            probe.leave()
+        left = []
+        for name, now in own.items():
+            for _ in range(3):
+                if value(name, link.answer(name)) == now:
+                    break
+                link.answer(f"{name} {now}")
+            else:
+                left.append(f"{name} {now}")
+        say("All settings are the modem's own again." if not left else f"!! NOT BACK: {left}. The values are in {keep}")
+    for name, tries in took.items():
+        good = len(tries) == 2 and all(ok for _, _, ok in tries)
+        say(f"{'yes' if good else 'NO '} {name:<9} own {own[name]:<5} "
+            + ", ".join(f"sent {new}: {got}" for new, got, _ in tries))
+    say(f"Changed in Hostmode: {sum(len(t) == 2 and all(ok for *_, ok in t) for t in took.values())} of {len(took)}")
+
+
 def recorder(path):
     out = open(path, "w", encoding="utf-8", buffering=1)
 
@@ -336,7 +411,7 @@ def recorder(path):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=["look", "fec"])
+    p.add_argument("what", choices=["look", "fec", "changes"])
     p.add_argument("port")
     p.add_argument("--baud", type=int, default=9600)
     p.add_argument("--no-radio", action="store_true", help="needed for fec: no radio is connected to the modem")
@@ -354,6 +429,13 @@ def main():
         log("--", line)
     with serial.Serial(a.port, a.baud, timeout=0.5) as port:
         probe = Probe(Link(port, log), say)
+        if a.what == "changes":
+            probe.say = lambda line: None  # The settings would fill the screen.
+            probe.enter()
+            probe.find_channel()
+            probe.say = say
+            try_changes(probe, a.record + ".own")
+            return
         probe.enter()
         try:
             probe.find_channel()

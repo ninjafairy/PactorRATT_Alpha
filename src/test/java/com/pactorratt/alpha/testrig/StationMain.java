@@ -36,6 +36,8 @@ public final class StationMain {
 
     /** A simulated PTC-II. */
     static final String SIM_PTC2 = "SIM-PTC2";
+    /** A simulated PTC-IIe. */
+    static final String SIM_PTC2E = "SIM-PTC2E";
 
     static final int EXIT_NOT_A_STATION = 2;
 
@@ -84,7 +86,14 @@ public final class StationMain {
         try {
             SimAir air = SimAir.connect(Integer.getInteger(AIR_PORT));
             if (port.startsWith(SIM_PTC2)) {
-                return new SimPtc2(air).atRealSpeed();
+                SimPtc2 modem = new SimPtc2(air).atRealSpeed();
+                if (port.startsWith(SIM_PTC2E)) {
+                    modem.model("C");
+                    // As the real one that was recorded has them.
+                    modem.set("LISTEN", "0");
+                    modem.set("CMSG", "0");
+                }
+                return modem;
             }
             SimTnc tnc = new SimTnc(air, port.startsWith(SIM_NEW_FIRMWARE));
             return port.startsWith(SIM_PATCHED) ? tnc.patched() : tnc;

@@ -15,7 +15,8 @@ final class ModemSettings {
 
     private static final String VERSION = "VERSION #";
     private static final String HOST_CHANNEL = "PTCHN";
-    private static final String TIMEOUT = "MAXERR";
+    /** How many times it calls a station that doesn't answer. */
+    static final String TIMEOUT = "MAXERR";
 
     /**
      * Main menu commands that only show their setting when they get no value (manual, chapter 6). Most are only
@@ -33,9 +34,25 @@ final class ModemSettings {
             "STATUS", "TERM", "TNC", "SERBAUD");
     /** Can be personal, so not for the log. */
     static final String CONNECT_TEXT = "CTEXT";
+    /** The modem shows these, but there is no telling it back. */
+    static final Set<String> ONLY_SHOWN = Set.of("NAVTEX");
 
     private static final Pattern VALUE = Pattern.compile("^[^\\n]*:\\s*(-?\\d+)");
-    private static final Pattern CALLSIGN = Pattern.compile(">\\s*([^<\\s]*)\\s*<");
+    /** The ones that don't end their first line with a number. Each gives what the command takes to set it. */
+    private static final Map<String, Pattern> VALUES = Map.of(
+            "MYCALL", Pattern.compile(">\\s*([^<\\s]*)\\s*<"),
+            "MYSELC", Pattern.compile("\\(\\s*([^=)\\s]*)"),
+            // The default comes after it on the same line. Above 0 it has a plus.
+            "PHASE", Pattern.compile("^[^:]*:\\s*\\+?(-?\\d+)"),
+            "CWID", Pattern.compile(":\\s*(\\d+\\s+\\d+)"),
+            // It finds the speed itself, or always starts with the same one.
+            "SERBAUD", Pattern.compile("(?s).*(auto)|(\\d+)"),
+            // Several lines about files and messages. There is no one command that sets them all.
+            "NAVTEX", Pattern.compile("(?s)(.+)"),
+            // Below a line of dashes.
+            CONNECT_TEXT, Pattern.compile("(?s)-{5,}\\r(.*?)(?:\\r(?:\\x04 ?)?\\r?)?\\z"));
+    /** An answer can be garbled by something heard at the same moment, or by the cable. */
+    private static final int TRIES = 3;
     /** Such as {@code #0:A#1:4.0  #2:2.08#3:T#4:0A0A#5:N}. */
     private static final Pattern PROPERTY = Pattern.compile("#(\\d):([^#]*)");
 
@@ -43,8 +60,10 @@ final class ModemSettings {
     private static final Map<String, String> MODELS = Map.of("A", "PTC-II", "B", "PTC-IIpro", "C", "PTC-IIe",
             "D", "PTC-IIex", "E", "PTC-IIusb", "F", "PTC-IInet", "H", "DR-7800", "L", "PTC-IIIusb");
 
-    /** Those the driver has been tried with: the PTC-II and the PTC-IIe. */
-    private static final Set<String> TESTED = Set.of("A", "C");
+    /** The one this driver is for. */
+    private static final Set<String> TESTED = Set.of("A");
+    /** Models with a driver of their own, and what the user picks for them. */
+    static final Map<String, String> OTHER_DRIVERS = Map.of("PTC-IIe", "SCS PTC-IIe");
 
     private final Map<String, String> shown;
 
@@ -57,6 +76,10 @@ final class ModemSettings {
         long started = System.nanoTime();
         for (String command : ALL) {
             String text = terminal.ask(command);
+            for (int i = 1; i < TRIES && !command.equals(VERSION) && value(command, text) == null; i++) {
+                debugLog.info(command + " not understood, so asked again");
+                text = terminal.ask(command);
+            }
             shown.put(command, text);
             debugLog.info(command + ": " + (command.equals(CONNECT_TEXT) ? text.length() + " characters"
                     : text.replace("\n", " | ")));
@@ -65,14 +88,46 @@ final class ModemSettings {
         return new ModemSettings(shown);
     }
 
-    /** What one of them is now, or null when the modem doesn't show it in a way that is understood. */
-    static String value(Setting setting, String shown) {
-        Matcher found = (setting == Setting.CALLSIGN ? CALLSIGN : VALUE).matcher(shown);
-        return found.find() ? found.group(1) : null;
+    /**
+     * What one of them is, the way its command takes it, or null when the modem doesn't show it in a way that is
+     * understood.
+     */
+    static String value(String command, String shown) {
+        // With LFIGNORE at 1, as it is in a new modem, each line of the connect text also ends with a line feed.
+        String text = command.equals(CONNECT_TEXT) ? shown.replace("\n", "") : shown;
+        Matcher found = VALUES.getOrDefault(command, VALUE).matcher(text);
+        if (!found.find()) {
+            return null;
+        }
+        if (command.equals(CONNECT_TEXT)) {
+            // As it has to be typed: # is a new line.
+            return found.group(1).replace('\r', '#');
+        }
+        if (command.equals("SERBAUD")) {
+            return found.group(1) != null ? "AUTO" : found.group(2);
+        }
+        return found.group(1).strip().replaceAll("\\n", " | ").replaceAll("\\s+", " ");
     }
 
-    String value(Setting setting) {
-        return value(setting, shown.get(setting.command));
+    /** What it is on the modem right now. */
+    static String now(Terminal terminal, String command) throws IOException, InterruptedException {
+        String value = null;
+        for (int i = 0; i < TRIES && value == null; i++) {
+            value = value(command, terminal.ask(command));
+        }
+        return value;
+    }
+
+    /** All that are understood, by their command, in the order they were asked. */
+    Map<String, String> values() {
+        Map<String, String> values = new LinkedHashMap<>();
+        shown.forEach((command, text) -> {
+            String value = command.equals(VERSION) ? null : value(command, text);
+            if (value != null) {
+                values.put(command, value);
+            }
+        });
+        return values;
     }
 
     /** Null when the modem doesn't say what it is. */
@@ -96,14 +151,19 @@ final class ModemSettings {
         return "V".equals(property(5));
     }
 
+    /** Which modem it is, for the user to tell backups apart. @param callsign its own */
+    String about(String callsign) {
+        return (model() == null ? "PTC-II" : model()) + " " + firmware() + (callsign == null ? "" : ", " + callsign);
+    }
+
+    /** The name of the folder for this kind of modem. */
+    String folder() {
+        return isTested() || model() == null ? ModemFolder.NAME : model().replaceAll("[^A-Za-z0-9-]", "_");
+    }
+
     /** The channel Pactor is on in Hostmode, or -1. */
     int hostChannel() {
         return number(HOST_CHANNEL, -1);
-    }
-
-    /** How many times it calls a station that doesn't answer, or -1. */
-    int timeout() {
-        return number(TIMEOUT, -1);
     }
 
     private int number(String command, int unknown) {

@@ -13,6 +13,7 @@ import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
+import com.pactorratt.alpha.modem.ptc2e.Ptc2eModem;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +33,8 @@ final class Rig {
     enum Kind {
         PK232(Pk232Modem.ID, 9600, "<C>", "XO Y"),
         /** The macro's command only asks for the version, because the rig doesn't put back what a macro changes. */
-        PTC2(Ptc2Modem.ID, 9600, null, "%V");
+        PTC2(Ptc2Modem.ID, 9600, null, "%V"),
+        PTC2E(Ptc2eModem.ID, 9600, null, "%V");
 
         final String id;
         final int baud;
@@ -136,7 +138,11 @@ final class Rig {
         Kind kind = s == a ? modemA : modemB;
         config.setModem(kind.id);
         OptionValues modem = config.modemOptions(kind.id);
-        ComPortOptions where = kind == Kind.PK232 ? Pk232Modem.PORT : Ptc2Modem.PORT;
+        ComPortOptions where = switch (kind) {
+            case PK232 -> Pk232Modem.PORT;
+            case PTC2 -> Ptc2Modem.PORT;
+            case PTC2E -> Ptc2eModem.PORT;
+        };
         modem.set(where.port, setup.badPort() ? NO_SUCH_PORT : port);
         modem.set(where.baud, baud == 0 ? kind.baud : baud);
         if (kind == Kind.PK232) {

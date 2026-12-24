@@ -21,6 +21,7 @@ config/startup-error.log
 config/settings.bad.json
 config/pk232-pd-check.txt
 config/ptc2-restore.txt
+config/modems/
 
 # SCS's own manual, copyrighted. Get it from SCS and keep it here.
 docs/SCS PTC-II/

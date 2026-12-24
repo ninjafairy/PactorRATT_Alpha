@@ -102,7 +102,10 @@ final class CaptureScript {
             String told = line.replace(callA, "{A}").replace(callB, "{B}");
             // How many it has read when a connect is cancelled is only a matter of time.
             if (PTC2_QUESTION.matcher(told).matches()) {
-                if (result.isEmpty() || !result.getLast().equals(PTC2_READING)) {
+                int n = result.size();
+                // One more can be on its way when a connect is cancelled.
+                boolean cancelled = n > 1 && result.getLast().startsWith("== ") && result.get(n - 2).equals(PTC2_READING);
+                if (!cancelled && (n == 0 || !result.getLast().equals(PTC2_READING))) {
                     result.add(PTC2_READING);
                 }
                 continue;

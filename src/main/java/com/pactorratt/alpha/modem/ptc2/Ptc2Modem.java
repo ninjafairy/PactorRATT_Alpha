@@ -11,12 +11,17 @@ import com.pactorratt.alpha.modem.Feature;
 import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemOption;
+import com.pactorratt.alpha.modem.ModemParameters;
+import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.ModemTool;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.StartupWarning;
 import com.pactorratt.alpha.modem.TrafficReader;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -101,15 +106,19 @@ public final class Ptc2Modem implements ModemType {
     }
 
     /** Remembers what the settings window shows for options that aren't set. */
-    void connectedTo(Map<Setting, String> own, int tries) {
+    void connectedTo(Map<String, String> own) {
         modemsOwn.clear();
-        if (own.containsKey(Setting.PSK_LEVEL)) {
-            modemsOwn.put(PSK_LEVEL, Integer.valueOf(own.get(Setting.PSK_LEVEL)));
+        if (own.containsKey(Setting.PSK_LEVEL.command)) {
+            modemsOwn.put(PSK_LEVEL, Integer.valueOf(own.get(Setting.PSK_LEVEL.command)));
         }
-        if (own.containsKey(Setting.FSK_LEVEL)) {
-            modemsOwn.put(FSK_LEVEL, Integer.valueOf(own.get(Setting.FSK_LEVEL)));
+        if (own.containsKey(Setting.FSK_LEVEL.command)) {
+            modemsOwn.put(FSK_LEVEL, Integer.valueOf(own.get(Setting.FSK_LEVEL.command)));
         }
-        callTries = tries > 0 ? tries : USUAL_TRIES;
+    }
+
+    /** @param tries how often the modem calls a station that doesn't answer, or null when that isn't known */
+    void calls(String tries) {
+        callTries = tries == null ? USUAL_TRIES : Integer.parseInt(tries);
     }
 
     @Override
@@ -206,6 +215,22 @@ public final class Ptc2Modem implements ModemType {
     @Override
     public List<CommandBox> commandBoxes() {
         return List.of(new CommandBox("Command", 24));
+    }
+
+    @Override
+    public void prepareFiles(Path configDir) throws IOException {
+        new InitFile(configDir).ensure();
+    }
+
+    @Override
+    public ModemParameters parameters(Path configDir, OptionValues options) {
+        return new Parameters(configDir, options);
+    }
+
+    @Override
+    public SettingsVisit visitSettings(DriverContext context, OptionValues options, ModemPrompts prompts)
+            throws IOException, InterruptedException {
+        return new Ptc2ModemDriver(context, this).visit(options, prompts);
     }
 
     @Override

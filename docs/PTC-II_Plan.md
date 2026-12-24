@@ -66,7 +66,7 @@ Done 2026-12-22 on one PTC-II (firmware 4.0, BIOS 2.08, no Pactor-III license), 
 | CTRL-D in the text | Sent as text. It doesn't end anything |
 | **Reading stored values** | **Not possible in Hostmode.** Every `#` command gets "ok", even a made-up one, and never a value or an error |
 | **Reading settings before Hostmode** | **Works.** At `cmd:`, a command without a value shows the present one. 63 settings take 1.3 s, and read the same whether the modem started in terminal mode or in Hostmode |
-| Pactor-III modes 30 to 41 | Not tried, because this modem has no license. The owner's other PTC-II has one |
+| Pactor-III modes 30 to 41 | Not tried here, because this modem has no license. The owner tried Pactor-III FEC and a Pactor-III link on 2026-12-23 with a licensed PTC-II, and both work |
 
 **Reading stored values, what was tried** (2026-12-22): `#` commands on every likely channel, with and without a value, and with the Hostmode extension on. Every channel polled for a late answer, the monitor channel with everything switched on. Extension levels above 1, which this firmware refuses. SCS's manuals for the PTC-II family and the P4dragon don't mention `#`, and LinBPQ's source says of it "there isn't a response". SCS's [note on firmware 3.2](http://web.archive.org/web/20150307025927/http://www.scs-ptc.com:80/pactor/firmware/firmware-update-information-3.2/view) mentions Hostmode improvements that programmers can ask SCS about. Nobody has asked yet. What Hostmode can read is in the next table.
 
