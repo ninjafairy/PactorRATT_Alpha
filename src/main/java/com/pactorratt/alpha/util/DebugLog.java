@@ -12,6 +12,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Per-launch debug log under portable {@code config/}. Toggleable. {@link #sweepOldLogs} keeps the
@@ -26,6 +27,9 @@ public final class DebugLog implements AutoCloseable {
     private static final DateTimeFormatter LINE_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 
     private final Path logFile;
+    private static final Consumer<String> NOBODY = message -> {
+    };
+    private Consumer<String> copy = NOBODY;
     private PrintWriter out;
     private boolean enabled;
 
@@ -91,7 +95,20 @@ public final class DebugLog implements AutoCloseable {
     }
 
     public synchronized void info(String message) {
+        copy.accept(message);
         writeLine("INFO", message);
+    }
+
+    /** Also gets every {@link #info}, whether this log is on or off, until {@link #stopCopying}. */
+    public synchronized void copyTo(Consumer<String> other) {
+        copy = other;
+    }
+
+    /** Does nothing when someone else gets them by now. */
+    public synchronized void stopCopying(Consumer<String> other) {
+        if (copy == other) {
+            copy = NOBODY;
+        }
     }
 
     public synchronized void host(String direction, String detail) {

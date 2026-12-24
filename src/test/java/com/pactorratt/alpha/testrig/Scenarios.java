@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.testrig;
 
 import com.pactorratt.alpha.config.ConfigStore;
+import com.pactorratt.alpha.modem.Fec;
 import com.pactorratt.alpha.testrig.Rig.Kind;
 import com.pactorratt.alpha.testrig.Rig.Setup;
 import com.pactorratt.alpha.testrig.Rig.Steps;
@@ -42,7 +43,7 @@ final class Scenarios {
             }),
             new Scenario("connect-cancel", "Disconnect while still connecting", r -> {
                 r.disconnect(r.a);
-                r.a.menu("TNC", "Connect");
+                r.pressConnect(r.a);
                 Station.sleep(400);
                 r.disconnect(r.a);
                 r.a.expect("no dialog after cancelling", s -> s.dialogs().isEmpty());
@@ -63,7 +64,7 @@ final class Scenarios {
                 }
             }),
             new Scenario("connect-no-port", "The COM port doesn't exist", new Setup("", false, true), r -> {
-                r.a.menu("TNC", "Connect");
+                r.pressConnect(r.a);
                 r.a.waitFor("failure message", 20, s -> s.dialogs().contains("TNC connection failed"));
                 r.a.press("dialog:TNC connection failed", "OK");
                 r.a.expect("no TNC", s -> !s.connected());
@@ -240,7 +241,7 @@ final class Scenarios {
                 r.a.press("fec", "Send FEC");
                 r.a.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
                 // The text must be on its way first, or the two could be captured in either order.
-                Station.sleep(r.secs(100, 1500));
+                Station.sleep(r.secs(400, 1500));
                 r.a.close("fec");
                 fecDone(r);
             }),
@@ -344,8 +345,8 @@ final class Scenarios {
             "fec-200", "xmit-inhibit", "mailbox", "tool-debug-command", "tool-ubit10", "tool-display",
             "tool-pd-bug-check");
 
-    /** What only a PTC-II has. */
-    private static final List<Scenario> PTC2_ONLY = List.of(
+    /** What only the SCS modems have. */
+    private static final List<Scenario> SCS_ONLY = List.of(
             new Scenario("fec-custom", "Custom FEC: Pactor-II at 400 baud, long cycle, 3 times", r -> {
                 r.listen(r.a, true);
                 r.listen(r.b, true);
@@ -374,8 +375,14 @@ final class Scenarios {
     /** A normal run. */
     static List<Scenario> all(Kind modemA, Kind modemB) {
         List<Scenario> all = modemA == Kind.PK232 ? ALL
-                : Stream.concat(ALL.stream().filter(s -> !PK232_ONLY.contains(s.name())), PTC2_ONLY.stream()).toList();
-        return all.stream().filter(s -> modemB.connectFrame != null || !s.name().equals("call-heard")).toList();
+                : Stream.concat(ALL.stream().filter(s -> !PK232_ONLY.contains(s.name())), SCS_ONLY.stream()).toList();
+        Fec faster = new Fec(2, 400, Fec.Cycle.LONG, 3);
+        return all.stream().filter(s -> switch (s.name()) {
+            case "call-heard" -> modemB.connectFrame != null;
+            case "fec-custom" -> modemA.canSend(faster) && modemB.canSend(faster);
+            case "tool-debug-command" -> modemA.macroCommand != null;
+            default -> true;
+        }).toList();
     }
 
     /** Run only when named. */

@@ -29,6 +29,9 @@ public final class FakeModem implements ModemType {
     final List<String> calls = new CopyOnWriteArrayList<>();
     /** What the connected one can do. */
     volatile FecAbility connectedFec;
+    /** What the connected one turns out not to have. */
+    volatile Set<Feature> missing = Set.of();
+    volatile boolean tested = true;
     /** Open waits for this, so a test can cancel it. */
     final CountDownLatch answers = new CountDownLatch(1);
     /** What the connected one is told through. */
@@ -73,6 +76,11 @@ public final class FakeModem implements ModemType {
     @Override
     public String name() {
         return "Fake " + id;
+    }
+
+    @Override
+    public boolean tested() {
+        return tested;
     }
 
     @Override
@@ -239,6 +247,11 @@ public final class FakeModem implements ModemType {
         @Override
         public FecAbility fec() {
             return connectedFec;
+        }
+
+        @Override
+        public Set<Feature> missing() {
+            return missing;
         }
 
         @Override

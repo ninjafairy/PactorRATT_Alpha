@@ -24,8 +24,8 @@ class ModemBoundaryTest {
 
     private static final Path SOURCE = Path.of("src/main/java/com/pactorratt/alpha");
 
-    /** Where each driver's own code lives. A new driver adds its package. */
-    private static final List<String> DRIVER_CODE = List.of("modem/pk232/", "modem/ptc2/", "modem/ptc2e/");
+    /** Where each driver's own code lives: a package of its own below the general API. */
+    private static final Pattern DRIVER_CODE = Pattern.compile("modem/[a-z0-9]+/.*");
     /** The one place outside a driver that names it. */
     private static final String DRIVER_LIST = "modem/ModemDrivers.java";
 
@@ -52,7 +52,10 @@ class ModemBoundaryTest {
             Pattern.compile("(?i)host ?mode|pk-?232|pk-?900|\\baea\\b|opmode|ubit|tmail|xmitok|mnemonic|tclear|ptsend|ptconn|ptover"),
             // The same for the PTC-II. Its Hostmode is caught by the words above.
             Pattern.compile(PTC2_COMMANDS),
-            Pattern.compile("\\bSCS\\b|(?i)\\bptc|connect-frame:|dirty ?disconnect"),
+            Pattern.compile("\\bSCS\\b|(?i)\\bptc|connect-frame:|dirty ?disconnect|p4dragon|\\bdr-7\\d00"),
+            // The DXP38's words of two bytes, and HAL's names for things.
+            Pattern.compile("\\$80[0-9A-Fa-f]{2}\\b|(?i)dxp-?38|\\bE2005\\b|\\bP-MODE\\b|\\bCLOVER\\b"),
+            Pattern.compile("\\bHAL\\b"),
             Pattern.compile("\\bHost\\b|\\bACHG\\b|\\bAA\\b|\\bch0\\b|\\bCTL\\b|<C>|\\[INIT\\]"));
 
     @Test
@@ -83,7 +86,13 @@ class ModemBoundaryTest {
                 "port.write(\"JHOST4\\r\");",
                 "String level = \"PSKAMPL\";",
                 "if (model.equals(\"PTC-II\")) {",
-                "// The SCS modem says it in words.")) {
+                "// The SCS modem says it in words.",
+                "return \"DR-7800\".equals(model);",
+                "// Only for a P4dragon.",
+                "import com.pactorratt.alpha.modem.dxp38.Report;",
+                "return \"$8019\";",
+                "// The HAL modem calls it something else.",
+                "String mode = \"P-MODE standby\";")) {
             assertTrue(isModemOnly(leak), leak);
         }
         for (String fine : List.of(
@@ -94,7 +103,8 @@ class ModemBoundaryTest {
                 "String.format(\"%d of %S\", a, b);",
                 "Color.decode(\"#1A2B3C\")",
                 "DateTimeFormatter.ofPattern(\"MM-dd-yy\")",
-                "new Color(0x33, 0x1A, 0x04)")) {
+                "new Color(0x33, 0x1A, 0x04)",
+                "halfWidth = width / 2;")) {
             assertFalse(isModemOnly(fine), fine);
         }
     }
@@ -108,7 +118,7 @@ class ModemBoundaryTest {
         try (Stream<Path> files = Files.walk(SOURCE)) {
             for (Path path : files.filter(f -> f.toString().endsWith(".java")).toList()) {
                 String file = SOURCE.relativize(path).toString().replace('\\', '/');
-                if (file.equals(DRIVER_LIST) || DRIVER_CODE.stream().anyMatch(file::startsWith)) {
+                if (file.equals(DRIVER_LIST) || DRIVER_CODE.matcher(file).matches()) {
                     continue;
                 }
                 List<String> lines = Files.readAllLines(path);

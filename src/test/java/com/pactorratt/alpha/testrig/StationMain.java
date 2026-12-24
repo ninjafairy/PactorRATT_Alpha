@@ -11,9 +11,11 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 /**
  * Starts the program as one test station: the normal program, plus a capture log and a control port
@@ -34,10 +36,27 @@ public final class StationMain {
     /** One whose firmware uses the PD repeat count. */
     static final String SIM_PATCHED = "SIM-PATCHED";
 
-    /** A simulated PTC-II. */
-    static final String SIM_PTC2 = "SIM-PTC2";
-    /** A simulated PTC-IIe. */
-    static final String SIM_PTC2E = "SIM-PTC2E";
+    /** Each simulated modem but the PK-232's, by the ID of its type. */
+    private static final Map<String, Function<SimAir, ByteLink>> SIMULATED = Map.of(
+            "ptc2", air -> new SimPtc2(air).atRealSpeed(),
+            "ptc2e", air -> {
+                SimPtc2 modem = new SimPtc2(air).atRealSpeed().model("C");
+                // As the real one that was recorded has them.
+                modem.set("LISTEN", "0");
+                modem.set("CMSG", "0");
+                return modem;
+            },
+            "ptc2ex", air -> new SimPtc2(air).atRealSpeed().model("D"),
+            "ptc2pro", air -> new SimPtc2(air).atRealSpeed().model("B"),
+            "ptc2usb", air -> new SimPtc2(air).atRealSpeed().model("E"),
+            "ptc3usb", air -> new SimPtc2(air).atRealSpeed().model("L").licensed(),
+            "dragon", SimDragon::new,
+            "dxp38", SimDxp38::new);
+
+    /** The port name of a simulated modem. @param type its ID */
+    static String simulated(String type) {
+        return SIM_PREFIX + "-" + type.toUpperCase(Locale.ROOT);
+    }
 
     static final int EXIT_NOT_A_STATION = 2;
 
@@ -85,15 +104,10 @@ public final class StationMain {
     private static ByteLink simulate(String port) {
         try {
             SimAir air = SimAir.connect(Integer.getInteger(AIR_PORT));
-            if (port.startsWith(SIM_PTC2)) {
-                SimPtc2 modem = new SimPtc2(air).atRealSpeed();
-                if (port.startsWith(SIM_PTC2E)) {
-                    modem.model("C");
-                    // As the real one that was recorded has them.
-                    modem.set("LISTEN", "0");
-                    modem.set("CMSG", "0");
+            for (Map.Entry<String, Function<SimAir, ByteLink>> modem : SIMULATED.entrySet()) {
+                if (port.equals(simulated(modem.getKey()))) {
+                    return modem.getValue().apply(air);
                 }
-                return modem;
             }
             SimTnc tnc = new SimTnc(air, port.startsWith(SIM_NEW_FIRMWARE));
             return port.startsWith(SIM_PATCHED) ? tnc.patched() : tnc;

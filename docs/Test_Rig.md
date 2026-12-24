@@ -79,7 +79,25 @@ What is sent at connect and disconnect depends on the modem's own settings, beca
 .\testStations.ps1 -Sim -Modem ptc2 -Modem2 pk232 -Only call-answered,text-both-ways
 ```
 
-One real PTC-II or PTC-IIe can be tried by itself, with no cable. FEC and calls transmit, so they are only tried with `-NoRadio`, which is your word that no radio is connected. Without it, only connecting and settings are tried:
+## The modems nobody has tried yet
+
+`-Modem` takes the ID of any modem in the list: `ptc2ex`, `ptc2pro`, `ptc2usb`, `ptc3usb`, `dragon` or `dxp38`. There are no recordings of real ones, so there is nothing to compare with. A run shows that the driver, the windows and the other station fit together, and only that. What the simulated modem does is what the manual says, or a guess.
+
+```powershell
+.\testStations.ps1 -Sim -Modem dxp38 -Modem2 pk232
+```
+
+A volunteer's log is what counts ([`Testing_A_New_Modem.md`](Testing_A_New_Modem.md)). Make one readable with:
+
+```powershell
+python src\test\tools\read_modem_log.py log-20261223-201500.txt
+```
+
+`--settings` lists the modem's own settings from it, and `--from` and `--to` pick a time. It also reads this rig's captures.
+
+## One real PTC-II or PTC-IIe
+
+One real PTC-II or PTC-IIe can be tried by itself, with no cable. FEC and calls transmit, so they are only tried with `-NoRadio`, which is your word that no radio is connected. Without it, only connecting and settings are tried: two crashes, connects that are cut off halfway, a locked modem, and a restored backup. Afterwards the modem has all its own settings again.
 
 ```powershell
 .\testStations.ps1 -CheckPtc2 COM13 -Modem ptc2e -NoRadio

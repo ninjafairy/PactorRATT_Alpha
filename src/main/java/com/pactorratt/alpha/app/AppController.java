@@ -14,6 +14,7 @@ import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.ModemLog;
 import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemOption;
 import com.pactorratt.alpha.modem.ModemParameter;
@@ -37,6 +38,10 @@ import com.pactorratt.alpha.ui.ProgramSettingsDialog;
 import com.pactorratt.alpha.ui.WindowPlacement;
 import com.pactorratt.alpha.util.DebugLog;
 
+import java.awt.Desktop;
+import java.nio.file.Files;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -134,6 +139,14 @@ public final class AppController {
     private volatile boolean tncConnected;
     /** What the last connected modem said, while its type is selected. Null before that. */
     private volatile FecAbility fecAbility;
+    /** What the last connected modem turned out not to have, while its type is selected. */
+    private volatile Set<Feature> missingFeatures = Set.of();
+    /** The same as the main window shows it. EDT. */
+    private Set<Feature> shownMissing = Set.of();
+    /** Types nobody has tried yet, that the user agreed to connect to in this run. */
+    private final Set<String> agreedToTry = ConcurrentHashMap.newKeySet();
+    /** Of the present or last connection, when its modem is one of those. */
+    private volatile Path modemLogFile;
     /** Listen-on-start for this launch. Consumed by the first successful TNC connect. */
     private volatile boolean listenOnStartPending;
     /** The station callsign as the modem has it, shown after TNC status. Cleared when not connected. */
@@ -215,7 +228,7 @@ public final class AppController {
     }
 
     public boolean hasFeature(Feature feature) {
-        return modemType().features().contains(feature);
+        return modemType().features().contains(feature) && !missingFeatures.contains(feature);
     }
 
     public boolean hasFec() {
@@ -283,6 +296,8 @@ public final class AppController {
         }
         // Nothing of the other modem's stays on screen, and its port isn't kept open.
         fecAbility = null;
+        missingFeatures = Set.of();
+        shownMissing = Set.of();
         toolWindows.values().forEach(Window::dispose);
         toolWindows.clear();
         ModemDriver retained = retainedModem;
@@ -627,7 +642,7 @@ public final class AppController {
 
     /** After a failed connect: keep the port open if a monitor window is up, otherwise let the modem go. */
     private void retainOrClose(ModemDriver failed) {
-        if (!failed.isOpen()) {
+        if (failed == null || !failed.isOpen()) {
             return;
         }
         if (isAnyMonitorOpen()) {
@@ -1783,6 +1798,83 @@ public final class AppController {
      * TNC menu Connect: reach the selected modem, check it, and set it up. Runs off the EDT.
      * Begin ARQ calls a station ({@link #requestConnect}).
      */
+    // ---- a modem nobody has tried yet
+
+    /** Asked once in a run. @return false when the user would rather not */
+    private boolean agreesToTry(ModemType type) throws InterruptedException {
+        if (type.tested() || agreedToTry.contains(type.id())) {
+            return true;
+        }
+        boolean agreed = modemPrompts.confirm("Untested modem",
+                "The driver for the " + type.name() + " was written from its manual.", "",
+                "Nobody has tried it on a real one yet, so some things may not work.\n"
+                        + "Everything that is sent and received goes into a log in\n"
+                        + modemFolder(type) + "\n"
+                        + "Please send the log to " + AppConfig.SUPPORT_EMAIL + ", whether it works or not.\n"
+                        + "Your callsign and chats are in it too.\n"
+                        + "Connect now?");
+        if (agreed) {
+            agreedToTry.add(type.id());
+        }
+        return agreed;
+    }
+
+    private Path modemFolder(ModemType type) {
+        return configStore.configDir().resolve("modems").resolve(type.folder());
+    }
+
+    /** For one connection. */
+    private ModemDriver newDriver(ModemType type, OptionValues options) {
+        ModemLog log = startModemLog(type, options);
+        return log == null ? type.driver(driverContext) : log.watch(type.driver(watched(log)));
+    }
+
+    /** @return null for a modem that needs none */
+    private ModemLog startModemLog(ModemType type, OptionValues options) {
+        modemLogFile = null;
+        if (type.tested()) {
+            return null;
+        }
+        List<String> about = List.of(
+                "PactorRATT's log of the modem " + type.name() + ". Nobody has tried its driver on a real one yet.",
+                "Please send it to " + AppConfig.SUPPORT_EMAIL + ", whether it worked or not.",
+                "It has everything that was sent and received, your callsign and chats included.",
+                "Program: " + BuildInfo.displayBuild() + ", version " + BuildInfo.version().orElse("unknown") + ", built "
+                        + BuildInfo.buildTime(),
+                "Java " + System.getProperty("java.version") + " on " + System.getProperty("os.name") + " "
+                        + System.getProperty("os.version") + ", " + System.getProperty("os.arch"),
+                "Options: " + type.options().stream().map(option -> option.key() + "=" + options.get(option))
+                        .collect(Collectors.joining(", ")));
+        try {
+            ModemLog log = ModemLog.start(modemFolder(type), about);
+            Consumer<String> notes = log::note;
+            debugLog.copyTo(notes);
+            log.whenClosed(() -> debugLog.stopCopying(notes));
+            modemLogFile = log.file();
+            return log;
+        } catch (IOException e) {
+            debugLog.info("The modem log can't be written: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private DriverContext watched(ModemLog log) {
+        return new DriverContext(debugLog, driverContext.configDir(), driverContext.comPorts(),
+                log.traffic(trafficToTools), driverContext.monitorNote());
+    }
+
+    /** Where the logs are, in the computer's own file manager. */
+    public void openModemFolder() {
+        Path folder = modemFolder(modemType());
+        try {
+            Files.createDirectories(folder);
+            Desktop.getDesktop().open(folder.toFile());
+        } catch (IOException | RuntimeException e) {
+            JOptionPane.showMessageDialog(mainWindow, "The folder is " + folder, "PactorRATT_Alpha",
+                    JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
     // ---- the modem's own settings
 
     /** For the settings editor. Null when this kind of modem has none. */
@@ -1841,15 +1933,23 @@ public final class AppController {
             throw new IOException("Disconnect first.");
         }
         SettingsVisit visit = null;
+        ModemLog log = null;
         try {
             // It can still have the port, after a connect that failed.
             ModemDriver retained = retainedModem;
             retainedModem = null;
             closeModem(retained, false);
-            visit = type.visitSettings(driverContext, options, modemPrompts);
+            if (agreesToTry(type)) {
+                log = startModemLog(type, options);
+                visit = type.visitSettings(log == null ? driverContext : watched(log), options, modemPrompts);
+                visit = visit == null || log == null ? visit : log.watch(visit);
+            }
         } finally {
             if (visit == null) {
                 tncBusy.set(false);
+                if (log != null) {
+                    log.close();
+                }
             }
         }
         return visit == null ? null : new BusyVisit(visit);
@@ -1909,7 +2009,6 @@ public final class AppController {
             return;
         }
         connectCancelled.set(false);
-        final ModemDriver next = type.driver(driverContext);
         final ModemDriver retained = retainedModem;
         retainedModem = null;
         if (mainWindow != null) {
@@ -1919,8 +2018,14 @@ public final class AppController {
         modemEvents = events;
 
         Thread worker = new Thread(() -> {
+            ModemDriver next = null;
             try {
                 closeModem(retained, false);
+                if (!agreesToTry(type)) {
+                    finishConnect(null, OpenResult.cancelled());
+                    return;
+                }
+                next = newDriver(type, options);
                 OpenResult result = next.open(config.getCallsign(), options, modemPrompts, events);
                 finishConnect(next, result);
             } catch (InterruptedException e) {
@@ -1965,6 +2070,7 @@ public final class AppController {
             tncMycall = result.callsign();
             xmitInhibited = readXmitInhibited(opened);
             fecAbility = opened.fec();
+            missingFeatures = Set.copyOf(opened.missing());
         } else {
             retainOrClose(opened);
         }
@@ -1978,6 +2084,10 @@ public final class AppController {
                 case CONNECTED -> {
                     setTncConnected(true);
                     applyModemToChats();
+                    if (mainWindow != null && !missingFeatures.equals(shownMissing)) {
+                        shownMissing = missingFeatures;
+                        mainWindow.applyModem();
+                    }
                     debugLog.info("TNC connected" + (result.model().isEmpty() ? "" : " (" + result.model() + ")"));
                     tellTools(ToolHost.Watcher::connected);
                     boolean fromStart = listenOnStartPending;
@@ -1995,7 +2105,9 @@ public final class AppController {
                 case FAILED -> {
                     setTncConnected(false);
                     JOptionPane.showMessageDialog(mainWindow,
-                            result.message().isBlank() ? "TNC connection failed." : result.message(),
+                            (result.message().isBlank() ? "TNC connection failed." : result.message())
+                                    + (modemLogFile == null ? "" : "\n\nWhat was sent and received is in\n" + modemLogFile
+                                    + "\nPlease send that file to " + AppConfig.SUPPORT_EMAIL + "."),
                             "TNC connection failed",
                             JOptionPane.ERROR_MESSAGE);
                 }

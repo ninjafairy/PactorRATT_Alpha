@@ -16,6 +16,9 @@ final class Commands {
      */
     private static final Pattern OWN = Pattern.compile("[%@][A-Z].*|(?:[A-IK-Z]|PS)(?:[ \\d].*)?");
 
+    /** Those that start receiving fax, which blocks Pactor. {@code @F0} ends it. */
+    private static final Pattern FAX = Pattern.compile("@F *[1-9].*");
+
     /**
      * Main menu commands that would take the modem away from Pactor or from this program, or erase it: the least
      * that has to be typed, and the whole name.
@@ -28,9 +31,9 @@ final class Commands {
             new String[] {"CWT", "CWTERM"}, new String[] {"MON", "MONITOR"}, new String[] {"FE", "FEC"},
             // The connection itself.
             new String[] {"J", "JHOST"}, new String[] {"SERB", "SERBAUD"},
-            // Restarting, erasing and loading.
-            new String[] {"RESE", "RESET"}, new String[] {"REST", "RESTART"}, new String[] {"RELO", "RELOAD"},
-            new String[] {"BOOT", "BOOT"}, new String[] {"UPDATE", "UPDATE"});
+            // Restarting, switching off, erasing and loading.
+            new String[] {"RESE", "RESET"}, new String[] {"REST", "RESTART"}, new String[] {"OFF", "OFF"},
+            new String[] {"RELO", "RELOAD"}, new String[] {"BOOT", "BOOT"}, new String[] {"UPDATE", "UPDATE"});
 
     /** Hostmode's own commands that only do something, or only ask. The callsign for a call isn't a setting. */
     private static final Pattern NO_SETTING = Pattern.compile("%[CIOQTV].*|@B|[CDGLV](?:[ \\d].*)?|#\\s*(?:DD?|U)\\b.*");
@@ -58,6 +61,7 @@ final class Commands {
         }
         if (!typed.startsWith("#")) {
             return typed.startsWith("@K") ? "KISS mode would end the connection."
+                    : FAX.matcher(typed).matches() ? "Receiving fax would keep the modem from Pactor."
                     : typed.matches("G\\s*\\d?") ? "PactorRATT reads the modem's news itself."
                     : OWN.matcher(typed).matches() ? null
                     : "Put # in front of a command from the PTC-IIe's main menu, such as #" + name + ".";

@@ -1,0 +1,207 @@
+// Quoted word for word from SCS's own manual for the P4dragon DR-7800, https://github.com/scsptc/Manual_DR-7800, the chapter
+// "Commands". Copyright SCS GmbH & Co. KG. Only links, line breaks, and the marks for tables, bold and code were left out. SCS
+// still calls it work in progress, and parts of it come from the PTC-IIpro's manual, so it can name that modem and its chapters.
+// One section for each setting in the settings editor. After its name comes the heading in the manual.
+
+== PSKAMPL PSKAmpl
+Default setting: 140
+
+Parameter:   X   10... 9000, AF output voltage (peak to peak) in millivolts.
+
+Sets the AF output voltage (transmitted signal) of the modem for the DPSK modes (PACTOR-2 and up). The DPSK signal has a variable envelope, the average power of which is approximately half the peak power. It is therefore necessary to be able to adjust the PSK signal amplitude separately from the FSK amplitude (FSKAmpl command), in order that both forms of modulation should have the correct average power level. (A simple automatic adjustment of the PSK amplitude by a factor 1.45 does not give a satisfactory result, as the ALC control characteristics are different from transmitter to transmitter).
+
+The input sensitivity of most transceivers is adjusted for the output level of an average dynamic microphone. With 200 mV (peak to peak) therefore, most transmitters would be fully driven with the microphone control only slightly open. It is not recommended to use a very high PSKAmpl value, and then turn the MIC gain control right down, as the first AF stage is normally before the gain control, and rather sensitive to overdriving. We recommend that the PSKAmpl value of 140 (the default setting) be left alone, and the PSK output to be increased with the microphone gain control (if available). The transceiver should be connected either to a dummy load of appropriate power handling capacity, or a well matched antenna. (Please pay particular attention that the chosen frequency is really free. PACTOR links operate even when the signals are so weak as to be virtually non existent!). Use U 3<Return> to start the Unproto mode 3 (100 Bd DBPSK). Now, using the Mic gain control of the transceiver, the power is increased until the ALC voltage has reached the desired value.
+
+Do not in any circumstances overdrive the transmitter, otherwise the signal will be made considerably wider due to intermodulation products!
+
+When correctly adjusted, the peak power should be approximately the same as the PEP rated power output of the TRX. The effective average power is then approximately half the maximum power, so that continuous operation should pose no thermal problems. Note that many modern transmitters only show the peak power and this must then be taken into consideration. If the Mic gain control must be turned up over half way, then it is recommended the PSKAmpl value be increased. (By for example <Esc>PSKA 200<Return>). If there is no Mic gain adjustment available, then naturally the PSK amplitude must be adjusted with the PSKAmpl command alone. The internal resistance of the AF output level of the modem is 330 ohm and real.
+
+== FSKAMPL FSKAmpl
+Default setting: 60
+
+Parameter:   X   10... 9000, AF output voltage (peak to peak) in mV.
+
+Sets the Audio output (transmitted signal) of the modem for all non PSK modes. Before this value is changed, the PSK amplitude should have been correctly set with the PSKAmpl command.
+
+After the PSK amplitude has been correctly set, the transceiver MIC gain control should not be further adjusted to attain the required power output for non PSK modes.
+
+For this adjustment, (i.e. FSK/CW output power) exclusively use the FSKAmpl command. The transceiver should be connected either to a dummy load of appropriate power handling capacity, or a well matched antenna. (please pay particular attention that the chosen frequency is really free. Using U 1<Return> the Unproto mode 1 is started (100 Bd FSK). Now, using the FSKAmpl command, (use the ESCAPE character to enter the command mode before each change) adjust the audio output level of the modem until the required output power is reached (e.g. <ESC>FSKA 200<Return>). It should be noted that the ALC level of the transceiver must not exceed the prescribed level (exactly as with PSK). To prevent possible damage to the average TRX, caused by continuous transmission, we recommend that the FSK output power should never exceed 50% of the maximum PEP power. In the case of the average amateur transceiver of 100 watts, this represents the 50 watt level. The internal impedance of the AF output stage of the modem is 330 Ohms and resistive.
+
+== TXDELAY TXDelay
+Default setting: 4
+
+Parameter:   X   1... 31, PTT delay in X • 5 msec.
+
+Sets the TX keying delay (x times 5 ms). The TX keying delay (TXDelay) is the time between activating the PTT and the sending of the first data.
+
+== CSDELAY CSDelay
+Default setting: 5
+
+Parameter:   X   1... 31, delay in X • 5 msec.
+
+Selection of time delay between the end of the RX packet, and start of the first CS data bit. The time equals the value X multiplied by 5 milliseconds. The parameter influences the response time (controls) of the RX at RX start. With a large value for CSDelay, even transceivers that have slow transmit-receive switching can be used for PACTOR. The maximum distance that can be covered is reduced due to the time delay caused by the final speed of radio waves. DX is only possible with fast transmit-receive switching.
+
+== CONTYPE CONType
+Default setting: 3
+
+Parameter:   0   Accepts no connects
+             1   Accepts only normal connects
+             2   Accepts only robust connects
+             3   Accepts all connects
+
+With CONType you determine which connect variants are accepted by the P4dragon DR-7800 in the standby mode, i.e. lead to a connection being established.
+
+== CONINTEGRITY CONIntegrity
+Default setting: 0
+
+Parameter:   0   Normal.
+             1   Reduced error tolerance.
+
+If set to 1, the Robust Connect (SLAVE side) is searching for incoming calls with less error tolerance. The required minimum SNR for establishing a PACTOR connection increases by roughly 2 dB, but the (already very low) probability of false connects is further reduced significantly.
+
+== MAXERR MAXError
+Default setting: 70
+
+Parameter:   X   30... 255, maximum number of retries or errors.
+
+MAXError defines the timeout value. When initially calling a station, this value sets the maximum number of sync packets that the PTC sends without a response from the other station (refer to Connect command).
+
+When connected, MAXError determines how many consecutive faulty blocks or controls are permitted before the connection is aborted ***TIMEOUT: DISCONNECTED. Request blocks or request controls are not interpreted as errors, and reset the error counter to zero.
+
+The value 255 disables the timeout and causes endless traffic. Never use this setting for unmanned operation!
+
+== EQUALIZE EQualize
+Default setting: 0
+
+Parameter:   0   No transmit equalizing.
+             1   Moderate enhancement of the edge tones.
+             2   Strong enhancement of the edge tones.
+
+EQualize allows slight to moderate adjustment of the frequency response of the PACTOR-3 transmit signal.
+
+Some IF filters used in standard SSB transceivers already attenuate the edges of only 2 kHz wide signals due to a poor frequency response. As a countermeasure EQ allows to compensate for this effect. Please do only use the EQ command if you really know the actual transmit frequency response of your transceiver.
+
+== TONES TOnes
+Default setting: 4
+
+Parameter:   0   Low tones (1200/1400 Hz).
+             1   High tones (2300/2100 Hz).
+             2   Freely adjustable tones - definable with Mark - Space commands.
+             3   PACTOR-3/4 tones 1200/1400 Hz
+             4   Standard PACTOR-3/4 tones 1400/1600 Hz
+             5   PACTOR-3/4 tones 1600/1800 Hz
+
+The TOnes command allows to switch between various tone standards.
+
+With PSK operation, care must be taken that the difference between the two tones is exactly 200 Hz, to remain compatible with the PT-II standard.
+
+There is nothing, however, against experimenting with a chosen partner station with different shifts. It should be noted, however, that shifts greater than 200 Hz cannot be used with a narrow IF filter.
+
+A PACTOR connection will only switch to PACTOR-3/4 during link establishment if the TOnes parameter is greater than 2! We generally recommend to use TOnes 4 - also for PACTOR-1/2 connections. Furthermore we recommend to work PACTOR-3/4 only on the upper sideband (USB).
+
+Please also note that the audio passband, i.e. the occupied audio spectrum, of the PACTOR-3/4 signal always is fixed at 400-2600 Hz and INDEPENDENT of the TOnes setting. Regarding PACTOR-3/4, TOnes does ONLY define the (connect) tones used during link establishment, it does NOT define the relative location of the audio passband. If you want to adjust the audio passband, you can only do that by using the “passband tuning / IF shift” (or similar) at the radio!
+
+Both systems participating in a PACTOR-3/4 connection MUST definitely use the same TOnes parameter - otherwise a link will not work properly!
+
+A description of the parameter follows:
+
+0. Low tones
+  1400 Hz = Mark frequency.
+  1200 Hz = Space frequency.
+1. High tones
+  2100 Hz = Mark frequency.
+  2300 Hz = Space frequency.
+2. The freely definable MArk and SPAce tones are used.
+3. PACTOR-3/4
+  1200/1400 Hz
+  Call (dial) tones for PACTOR-3/4 link setup
+4. PACTOR-3/4 (recommended setting)
+  1400/1600 Hz
+  Call (dial) tones for PACTOR-3/4 link setup
+5. PACTOR-3/4
+  1600/1800 Hz
+  Call (dial) tones for PACTOR-3/4 link setup
+
+== MARK MARk
+Default setting: 1400
+
+Parameter:   X   300... 2700, frequency in Hz.
+
+Allows the adjustment of the mark frequency of the modem in 1 Hertz steps. The frequency chosen is only used when the TOnes parameter is set to 2.
+
+== SPACE SPAce
+Default setting: 1200
+
+Parameter:   X   300... 2700, frequency in Hz.
+
+Allows the adjustment of the space frequency of the modem in 1 Hertz steps. The frequency chosen is only used when the TOnes parameter is set to 2.
+
+== ANOTCH ANotch
+Default setting: 1
+
+Parameter:   0   PACTOR-4 Autonotch off
+             1   PACTOR-4 Autonotch on
+
+This is a newly developed, minimal-phase, real 6-fold Autonotch filter that very effectively removes narrowband interference.
+
+== MODE MOde
+Default setting: 2
+
+Parameter:   0   ASCII mode with no compression
+             1   Huffman mode & Auto-ASCII, if necessary (Level I compression).
+             2   Full Level 2 compression with Huffman, Pseudo-Markow and run length coding and Auto ASCII if required.
+
+The 8 bit ASCII mode allows to transmit all characters from 0 to 255 (8 bit), inclusive the IBM special characters. Defined special characters (e.g. Idle, CANGEOVER characters, etc). can be transmitted using the Ctrl-character.
+
+In the Huffman mode only the ASCII characters 0... 127 (7 bit) can be transmitted. To transfer certain IBM special characters (umlauts), the PTC converts these characters according to the following table:
+
+Umlaut   ASCII   Transmitted Character
+ä        132     14
+ö        148     15
+ü        129     16
+Ä        142     20
+Ö        153     21
+Ü        154     22
+ß        225     23
+
+The Huffman data compression, which can improve speed up to 80% (effective character length 4.5 to 5 bit) allows to reduce the middle character length. The data compression of lowercase letters is better as for uppercase letters. The ASCII mode will be useful only if the text contains non ASCII characters, or many uppercase letters.
+
+The PTC firmware scans through each packet determining whether HUFFMAN or ASCII coding will be more efficient for transmission, and selects the better one. Manually selecting the ASCII mode (MOde 0) makes the controller transmit ASCII anyway. Doing this should only be necessary in very special cases.
+
+Automatic mode also works on characters exceeding 127 decimal. Therefore 7PLUS files may be transferred without any user intervention.
+
+The parameter 2 is effective only with a PACTOR Level 2 link. With Level 1 contacts, the system behaves as if the parameter 1 had been chosen. The automatic compression used in PACTOR-2 has proved to be very advantageous and reliable. Therefore, the MOde parameter should only need to be changed in exceptional circumstances (e.g. measuring the text throughput without compression) to a value < 2. There are no problems caused by leaving the Level 2 compression turned on, even when transmitting binary files or graphics. No manual intervention by the operator is required, as the modem will switch automatically to uncompressed ASCII transmission for individual packets, if necessary.
+
+== CWID CWid
+Default setting: 1 0
+
+Parameter 1: 0   CW identification disabled.
+             1   CW identification enabled only for PACTOR ARQ.
+             2   CW identification enabled for PACTOR ARQ and Unproto.
+             3   CW identification enabled for PACTOR ARQ, Unproto, AMTOR ARQ.
+             4   CW identification enabled only for PACTOR ARQ (refer to text).
+             5   CW identification enabled for PACTOR ARQ, Unproto, AMTOR ARQ.
+
+Parameter 2: 0   No delay.
+             4   6 second delay.
+
+Automatic CW identification is given after a transmission of approximately 7 minutes and after QRT. The CW identification is keyed with the PTT line. The FSK output remains at the Mark frequency during the CW Transmission. The AFSK signal amplitude is also keyed. The frequency for AFSK is defined by the Center command in the Audio menu (refer to chapter 7, page 119). The speed is set with the CWSpeed command.
+
+With CWid 1-3, the CW identification is only given at QRT if it is self initiated. With CWid* 4 and 5, it does not matter which station initiated the QRT procedure.
+
+In this case the second parameter could be switched to Audio-Only CW identification. That means that the PTT will be active during the whole CW identification process and only the audio signal is switched on/off in the rhythm of the CW signal. The CW identifications uses the Mark tone.
+
+For CW identification, one's own callsign (MYCALL) is always used.
+
+The CWID amplitude is generally 3 dB lower than the FSKA level!
+
+The second parameter in the CWid command is used for a 6-second delay of the CWID. If the parameter is set to 4, the CWID is delayed by 6 seconds after last PACTOR packet has been sent during link termination.
+
+== BRIGHTN BRightn
+Default setting: 6
+
+Parameter:   X   1... 7, brightness value.
+
+This command was only retained to achieve the maximum possible compatibility with existing PC software.
+
+The brightness of the OLED display on the P4dragon DR-7800 should be controlled using the DISPlay BRight command. However, the brightness values between BRightn and DISPlay BRight are converted into one another.

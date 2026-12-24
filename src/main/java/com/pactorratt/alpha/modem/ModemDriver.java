@@ -2,6 +2,7 @@ package com.pactorratt.alpha.modem;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 
 /**
  * One connection to one modem. {@link ModemType#driver} makes a new one for each connect, and it is not
@@ -98,6 +99,14 @@ public interface ModemDriver {
     String seize() throws IOException, InterruptedException;
 
     // ---- FEC
+
+    /**
+     * Those of {@link ModemType#features} that this modem turned out not to have, once connected. The program then
+     * hides them. Never blocks.
+     */
+    default Set<Feature> missing() {
+        return Set.of();
+    }
 
     /** How this modem can send FEC, once connected. {@link ModemListener#fecChanged} says when that changes. Never blocks. */
     FecAbility fec();

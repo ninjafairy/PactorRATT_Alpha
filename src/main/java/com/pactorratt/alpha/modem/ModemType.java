@@ -18,6 +18,24 @@ public interface ModemType {
     /** What the user sees. */
     String name();
 
+    /**
+     * False until the driver has been tried on a real one. Then the program marks it in the list, asks before it
+     * connects, and keeps a {@link ModemLog} of each connection that the user can send back.
+     */
+    default boolean tested() {
+        return true;
+    }
+
+    /** {@link #name}, marked when nobody has tried it yet. */
+    default String listedName() {
+        return tested() ? name() : name() + " (untested)";
+    }
+
+    /** Its folder under {@code config/modems}, for files of its own and the log. Never change one: users have it. */
+    default String folder() {
+        return id();
+    }
+
     /** What can be set for it, in the order to show. */
     List<ModemOption<?>> options();
 
@@ -32,6 +50,7 @@ public interface ModemType {
     /** Why these can't be used to connect yet, in words for the user, or null when they can. */
     String notReady(OptionValues options);
 
+    /** What it can do, as far as can be said before it is connected. See {@link ModemDriver#missing}. */
     Set<Feature> features();
 
     /** How it can send FEC, as far as can be said before it is connected. {@link ModemDriver#fec} knows better. */

@@ -450,7 +450,7 @@ public final class MainWindow extends JFrame {
         JMenu help = new JMenu("Help");
         JMenuItem about = new JMenuItem("About");
         about.addActionListener(e -> AboutDialog.show(this,
-                app.modemTypes().stream().map(ModemType::name).toList()));
+                app.modemTypes().stream().map(ModemType::listedName).toList()));
         help.add(about);
 
         bar.add(file);
@@ -467,6 +467,9 @@ public final class MainWindow extends JFrame {
         addDevTool("Debug Monitor…", app::openDebugMonitor);
         for (ModemTool tool : app.modemType().tools()) {
             addDevTool(tool.name(), () -> app.openTool(tool));
+        }
+        if (!app.modemType().tested()) {
+            addDevTool("Open modem log folder", app::openModemFolder);
         }
         devTools.addSeparator();
         addDevTool("Preview ARQ window", app::openPreviewArqWindow);

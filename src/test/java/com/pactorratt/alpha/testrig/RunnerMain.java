@@ -253,11 +253,7 @@ public final class RunnerMain {
     }
 
     private static String simulated(Kind modem, String pk232) {
-        return switch (modem) {
-            case PK232 -> pk232;
-            case PTC2 -> StationMain.SIM_PTC2;
-            case PTC2E -> StationMain.SIM_PTC2E;
-        };
+        return modem == Kind.PK232 ? pk232 : StationMain.simulated(modem.id);
     }
 
     private static List<Scenario> choose(String only, Kind modemA, Kind modemB) {

@@ -86,6 +86,21 @@ final class RigLink extends TestLink {
     }
 
     @Override
+    public boolean clearToSend() {
+        ByteLink l = link;
+        return l == null || l.clearToSend();
+    }
+
+    @Override
+    public void dataTerminalReady(boolean on) throws IOException {
+        ByteLink l = link;
+        if (l != null) {
+            capture.shown("DTR " + (on ? "on" : "off"));
+            l.dataTerminalReady(on);
+        }
+    }
+
+    @Override
     public String portName() {
         ByteLink l = link;
         return l == null ? "" : l.portName();

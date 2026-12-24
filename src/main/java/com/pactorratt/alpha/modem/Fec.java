@@ -5,8 +5,8 @@ import java.util.Locale;
 /**
  * One way to send FEC.
  *
- * @param level the Pactor level, 1 to 3
- * @param speed in baud, or for Pactor-III the speed level, 1 to 6
+ * @param level the Pactor level, 1 to 4
+ * @param speed in baud, or from Pactor-III on the speed level, from 1
  * @param cycle null when the level has no choice of one
  * @param times how many times each packet is sent
  */
@@ -20,7 +20,7 @@ public record Fec(int level, int speed, Cycle cycle, int times) {
 
     /** Such as {@code P-II 200, long, x3}. */
     public String label() {
-        return "P-" + roman(level) + " " + (level == 3 ? "SL" : "") + speed
+        return "P-" + roman(level) + " " + (level >= 3 ? "SL" : "") + speed
                 + (cycle == null ? "" : ", " + cycleName(cycle).toLowerCase(Locale.ROOT)) + ", x" + times;
     }
 
@@ -29,7 +29,7 @@ public record Fec(int level, int speed, Cycle cycle, int times) {
     }
 
     public String speedName() {
-        return level == 3 ? "Speed level " + speed : speed + " baud";
+        return level >= 3 ? "Speed level " + speed : speed + " baud";
     }
 
     public static String cycleName(Cycle cycle) {
@@ -41,7 +41,8 @@ public record Fec(int level, int speed, Cycle cycle, int times) {
         return switch (level) {
             case 1 -> "Every Pactor station can read this.";
             case 2 -> "Only stations with Pactor-II or better can read this.";
-            default -> "Only stations with Pactor-III can read this.";
+            case 3 -> "Only stations with Pactor-III or better can read this.";
+            default -> "Only stations with Pactor-4 can read this.";
         };
     }
 
@@ -50,7 +51,8 @@ public record Fec(int level, int speed, Cycle cycle, int times) {
         return "P" + level + " " + speed + (cycle == null ? "" : " " + cycle) + " x" + times;
     }
 
+    /** The fourth is written as a number. */
     private static String roman(int level) {
-        return "I".repeat(level);
+        return level > 3 ? String.valueOf(level) : "I".repeat(level);
     }
 }

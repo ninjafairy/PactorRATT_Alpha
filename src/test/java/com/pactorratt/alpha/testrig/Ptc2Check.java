@@ -111,7 +111,9 @@ public final class Ptc2Check {
             }
         }
         crash();
-        try (Session last = new Session("4 everything is back")) {
+        cutShort(before);
+        locked();
+        try (Session last = new Session("9 everything is back")) {
             Map<String, String> now = last.settings();
             before.forEach((name, value) -> check(name + ": " + value + " before, " + now.get(name) + " now",
                     value.equals(now.get(name)), true));
@@ -121,16 +123,45 @@ public final class Ptc2Check {
         restore();
     }
 
+    /** The modem's owner can have locked it. Then it shows no settings before it is opened. */
+    private void locked() throws Exception {
+        lock("1");
+        try (Session session = new Session("8 a modem that was locked before")) {
+            check("it takes the user's callsign", session.callsign.equals("N0AAA"));
+            Map<String, String> shown = session.settings();
+            check("it shows its settings: TXDELAY is " + number(shown.get("TXDELAY")),
+                    number(shown.get("TXDELAY")).matches("\\d+"));
+        }
+        check("it is locked again", lock("0").equals("1"));
+    }
+
+    /** @return what it was */
+    private String lock(String value) throws Exception {
+        log = new DebugLog(out.resolve("8"));
+        log.setEnabled(true);
+        try (SettingsVisit visit = visit()) {
+            List<Difference> lock = visit.differences(new SettingsBackup("", "", "", Map.of("LOCK", value)));
+            check("LOCK " + value, visit.restore(lock).isEmpty());
+            return lock.isEmpty() ? value : lock.getFirst().now();
+        } finally {
+            log.close();
+        }
+    }
+
+    private SettingsVisit visit() throws IOException, InterruptedException {
+        return type.visitSettings(new DriverContext(log, out, () ->
+                new RigLink(name -> simulated != null ? simulated : new SerialPortService(), capture), null, note -> {
+                }), options, PROMPTS);
+    }
+
     /** Changes nearly all settings for good, and gets them back from the backup. */
     private void restore() throws Exception {
-        say("== 5 restoring a backup");
+        say("== 10 restoring a backup");
         SettingsBackup own = type.parameters(out, options).backups().getFirst();
         check("it has " + own.values().size() + " settings of a " + own.modem(), own.values().size() == 62);
-        log = new DebugLog(out.resolve("5"));
+        log = new DebugLog(out.resolve("10"));
         log.setEnabled(true);
-        try (SettingsVisit visit = type.visitSettings(new DriverContext(log, out, () ->
-                new RigLink(name -> simulated != null ? simulated : new SerialPortService(), capture), null, note -> {
-                }), options, PROMPTS)) {
+        try (SettingsVisit visit = visit()) {
             check("nothing differs from it: " + visit.differences(own), visit.differences(own).isEmpty());
             Map<String, String> values = new TreeMap<>();
             for (String setting : AS_AFTER_A_RESET.strip().split("\\s*,\\s*")) {
@@ -206,6 +237,24 @@ public final class Ptc2Check {
         }
     }
 
+    /** The modem's own settings survive a crash and then two connects that fail halfway, and a lock that was typed. */
+    private void cutShort(Map<String, String> before) throws Exception {
+        options.set(pskLevel, OWN_LEVEL);
+        options.set(fskLevel, OWN_LEVEL + 1);
+        new Session("4 another crash").crash();
+        options.set(pskLevel, null);
+        options.set(fskLevel, null);
+        new Session("5 cut off while that is put back", "PSKAMPL " + number(before.get("PSKAMPL")) + "\r");
+        new Session("6 cut off in Hostmode", "I N0AAA");
+        try (Session locked = new Session("7 a lock that was only typed")) {
+            locked.driver.sendTyped(List.of("#LOCK 1"));
+            Thread.sleep(500);
+            locked.watchFor = "LOCK 0\r";
+            locked.driver.close(false);
+            check("the modem was locked, and disconnecting opened it", locked.seen);
+        }
+    }
+
     private static String number(String shown) {
         return shown.replaceFirst("(?s)^[^|]*:\\s*(-?\\d+).*", "$1");
     }
@@ -241,18 +290,46 @@ public final class Ptc2Check {
 
         private final ModemDriver driver;
         private volatile ByteLink link;
+        /** Null, or what to look for in what is sent. */
+        private volatile String watchFor;
+        private volatile boolean seen;
+        private final String callsign;
 
         private Session(String title) throws Exception {
+            this(title, null);
+        }
+
+        /** @param cutAt null, or what is sent last: then the port closes, and the connect has to fail */
+        private Session(String title, String cutAt) throws Exception {
+            watchFor = cutAt;
             say("== " + title);
             log = new DebugLog(out.resolve(title.substring(0, 1)));
             log.setEnabled(true);
             driver = type.driver(new DriverContext(log, out, () -> {
                 link = new RigLink(name -> simulated != null ? simulated : new SerialPortService(), capture);
+                link.addByteListener((transmit, data, offset, length) -> {
+                    String text = watchFor;
+                    if (transmit && text != null
+                            && new String(data, offset, length, StandardCharsets.ISO_8859_1).contains(text)) {
+                        seen = true;
+                        if (cutAt != null) {
+                            link.close();
+                        }
+                    }
+                });
                 return link;
             }, null, note -> {
             }));
             started = System.nanoTime();
             OpenResult result = driver.open("N0AAA", options, PROMPTS, new Events());
+            callsign = result.callsign();
+            if (cutAt != null) {
+                check("cut off after \"" + cutAt.strip() + "\": " + result.message().replace("\n", " "),
+                        seen && !result.connected());
+                check("what to put back is still known", Files.exists(files.resolve("settings-backup-restore")));
+                log.close();
+                return;
+            }
             check("connected as " + result.callsign() + ", " + result.model() + " " + result.message().replace("\n", " ")
                     + ", in " + (System.nanoTime() - started) / 1_000_000 + " ms", result.connected());
             if (!result.connected()) {

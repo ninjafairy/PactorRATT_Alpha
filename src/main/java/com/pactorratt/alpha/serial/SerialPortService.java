@@ -141,6 +141,23 @@ public final class SerialPortService implements ByteLink {
         return n;
     }
 
+    @Override
+    public boolean clearToSend() {
+        SerialPort p = port;
+        return !opened || p == null || p.getCTS();
+    }
+
+    @Override
+    public void dataTerminalReady(boolean on) throws IOException {
+        SerialPort p = port;
+        if (!opened || p == null) {
+            throw new IOException("Serial port is not open");
+        }
+        if (!(on ? p.setDTR() : p.clearDTR())) {
+            throw new IOException("The DTR line of " + p.getSystemPortName() + " can't be switched.");
+        }
+    }
+
     private void notifyListeners(boolean transmit, byte[] data) {
         if (data.length == 0 || listeners.isEmpty()) {
             return;

@@ -11,6 +11,7 @@ import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDriver.AbortWhat;
 import com.pactorratt.alpha.modem.ModemParameter;
 import com.pactorratt.alpha.modem.ModemParameters;
+import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.RecordingListener;
@@ -20,6 +21,7 @@ import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.SettingsVisit.Difference;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.ptc2e.Ptc2eModem;
+import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.testrig.SimPtc2.Fault;
 import com.pactorratt.alpha.util.DebugLog;
 import org.junit.jupiter.api.AfterEach;
@@ -29,12 +31,15 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
@@ -109,7 +114,7 @@ class Ptc2eDriverTest {
         assertTrue(modem.isInHostmode());
         assertEquals("", modem.typed.getFirst());
         assertEquals("JHOST4", modem.typed.getLast());
-        assertEquals(63 + 2, modem.typed.size());
+        assertEquals(64 + 2, modem.typed.size());
         // Only what isn't right already: Box and REMote are off, and there are no levels of the user's.
         assertEquals(List.of("I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
         assertEquals("""
@@ -128,7 +133,7 @@ class Ptc2eDriverTest {
         assertEquals(own, modem.settings());
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
         // To see that they are back.
-        assertEquals(List.of("", "MYCALL", "CMSG", "LISTEN"), modem.typed.subList(65, 69));
+        assertEquals(List.of("", "MYCALL", "CMSG", "LISTEN"), modem.typed.subList(66, 70));
         assertFalse(driver.isOpen());
         driver.close(true);
     }
@@ -149,8 +154,8 @@ class Ptc2eDriverTest {
         options.set(Ptc2eModem.HIGHEST_LEVEL, "Pactor-I");
         Map<String, String> own = modem.settings();
         assertTrue(open().connected());
-        // The lock first, or none of the others would do anything.
-        assertEquals(List.of("#LOCK 0", "I N0AAA", "#MYLEVEL 1", "#PSKAMPL 140", "#FSKAMPL 60", "#BOX 0", "#REMOTE 0",
+        // The lock is open already, or it would have shown none of them.
+        assertEquals(List.of("I N0AAA", "#MYLEVEL 1", "#PSKAMPL 140", "#FSKAMPL 60", "#BOX 0", "#REMOTE 0",
                 "#CMSG 0", "#HCR 0", "#PDUPLEX 0", "%L 0", "I"), sent());
         assertEquals("140", modem.get("PSKAMPL"));
         assertEquals("0", modem.get("REMOTE"));
@@ -181,7 +186,7 @@ class Ptc2eDriverTest {
         options.set(Ptc2eModem.PSK_LEVEL, null);
         modem.commands.clear();
         assertTrue(open().connected());
-        assertEquals(List.of("JHOST0", "#PSKAMPL 15", "I"), sent());
+        assertEquals(List.of("JHOST0", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
         assertEquals(15, type.modemsOwn(Ptc2eModem.PSK_LEVEL));
         assertEquals("""
                 MYCALL = N0AAA
@@ -206,7 +211,7 @@ class Ptc2eDriverTest {
     void aModemThatWasJustSwitchedOn() throws Exception {
         modem.fresh();
         assertTrue(open().connected());
-        assertEquals(63 + 2, modem.typed.size());
+        assertEquals(64 + 2, modem.typed.size());
     }
 
     @Test
@@ -274,7 +279,7 @@ class Ptc2eDriverTest {
         assertEquals(List.of(), prompts.said);
         // Each is looked at afterwards. What is right already isn't touched, and nothing about it goes through Hostmode.
         assertEquals(List.of("TXDELAY 4", "TXDELAY", "CWID 4 2", "CWID", "PHASE 3", "PHASE", "MAXERR 100", "MAXERR", "JHOST4"),
-                modem.typed.subList(64, 73));
+                modem.typed.subList(65, 74));
         assertEquals(List.of("I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
         assertEquals("4", modem.get("TXDELAY"));
         assertEquals("4  2", modem.get("CWID"));
@@ -295,6 +300,46 @@ class Ptc2eDriverTest {
         Map<String, String> own = modem.settings();
         assertTrue(open().connected());
         assertEquals("4", modem.get("TXDELAY"));
+        driver.close(false);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+    }
+
+    /** It doesn't even show its settings, so it is open while they are read. */
+    @Test
+    void aLockedModemIsReadAndLockedAgain() throws Exception {
+        modem.set("LOCK", "1");
+        Map<String, String> own = modem.settings();
+        assertTrue(open().connected());
+        assertEquals("N0AAA", modem.get("MYCALL"));
+        assertEquals("0", modem.get("LOCK"));
+        String backup = Files.readString(folder.resolve(FILES + "settings-backup.1"));
+        assertTrue(backup.contains("LOCK = 1") && backup.contains("TXDELAY = " + own.get("TXDELAY")), backup);
+        driver.close(false);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+
+        // A crash, then someone locks it, and the next connect is cut short while it reads the settings.
+        assertTrue(open().connected());
+        modem.close();
+        await("the loss", () -> heard.only("lost").size() == 1);
+        driver.close(false);
+        heard.events.clear();
+        modem.set("LOCK", "1");
+        AtomicBoolean cancelled = new AtomicBoolean();
+        modem.addByteListener((transmit, data, offset, length) -> {
+            if (transmit && new String(data, StandardCharsets.ISO_8859_1).equals("SPACE\r")
+                    && cancelled.compareAndSet(false, true)) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertThrows(InterruptedException.class, this::open);
+        assertFalse(modem.isOpen());
+        assertEquals("1", modem.get("LOCK"));
+        assertEquals("N0AAA", modem.get("MYCALL"));
+
+        // What the crash left behind is still known.
+        assertTrue(open().connected());
         driver.close(false);
         assertEquals(own, modem.settings());
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
@@ -486,13 +531,13 @@ class Ptc2eDriverTest {
     /** The question comes before anything is changed. */
     @Test
     void anotherModelIsAskedAbout() throws Exception {
-        modem.model("B");
+        modem.model("F");
         assertEquals(OpenResult.Outcome.CANCELLED, open().outcome());
         assertEquals(1, prompts.said.size());
         assertFalse(modem.isInHostmode());
         assertEquals(List.of(), modem.commands);
         driver = driver(modem, folder);
-        assertEquals(OpenResult.connected("PTC-IIpro 4.0", "N0AAA"),
+        assertEquals(OpenResult.connected("PTC-IInet 4.0", "N0AAA"),
                 driver.open("N0AAA", options, new RecordingPrompts(true), heard));
     }
 
@@ -580,6 +625,76 @@ class Ptc2eDriverTest {
         options.set(Ptc2eModem.PSK_LEVEL, 3000);
         options.set(Ptc2eModem.FSK_LEVEL, 29);
         assertTrue(type.notReady(options).startsWith("FSK"));
+    }
+
+    /** Cut short after the user's settings and before the driver's own, some of which the crash left on the modem. */
+    @Test
+    void cancellingTheConnectAfterACrashPutsEverythingBack() throws Exception {
+        Map<String, String> own = modem.settings();
+        assertTrue(open().connected());
+        modem.close();
+        await("the loss", () -> heard.only("lost").size() == 1);
+        driver.close(false);
+        assertNotEquals(own, modem.settings());
+
+        init("NONSENSE = 1");
+        ModemPrompts closing = (ModemPrompts) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {ModemPrompts.class}, (self, method, args) -> {
+                    throw new InterruptedException(method.getName());
+                });
+        driver = driver(modem, folder);
+        assertEquals("warn", assertThrows(InterruptedException.class,
+                () -> driver.open("N0AAA", options, closing, heard)).getMessage());
+        assertEquals(own, modem.settings());
+        assertFalse(modem.isInHostmode());
+        assertFalse(modem.isOpen());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+    }
+
+    /** A lock that was only typed goes too. */
+    @Test
+    void aModemThatTheUserLocksIsOpenAgainAfterwards() throws Exception {
+        init("TXDELAY = 9");
+        Map<String, String> own = modem.settings();
+        assertEquals("0", own.get("LOCK"));
+        assertTrue(open().connected());
+        driver.sendTyped(List.of("#LOCK 1"));
+        assertEquals("1", modem.get("LOCK"));
+        driver.close(false);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+    }
+
+    /** Cut short while what the crash left behind goes back, or right after. */
+    @Test
+    void cancellingWhileThatGoesBackForgetsNothing() throws Exception {
+        for (String last : List.of("SERBAUD\r", "PSKAMPL 15", "%T", "#CMSG 0")) {
+            Map<String, String> own = modem.settings();
+            options.set(Ptc2eModem.PSK_LEVEL, 140);
+            assertTrue(open().connected());
+            modem.close();
+            await("the loss", () -> heard.only("lost").size() == 1);
+            driver.close(false);
+            heard.events.clear();
+
+            // Not wanted any more, so only what the crash left behind tells what the modem's own was.
+            options.set(Ptc2eModem.PSK_LEVEL, null);
+            modem.typed.clear();
+            AtomicBoolean cancelled = new AtomicBoolean();
+            SerialByteListener cancel = (transmit, data, offset, length) -> {
+                boolean read = modem.typed.contains("SERBAUD") || last.startsWith("SERBAUD");
+                if (transmit && read && new String(data, StandardCharsets.ISO_8859_1).contains(last)
+                        && cancelled.compareAndSet(false, true)) {
+                    Thread.currentThread().interrupt();
+                }
+            };
+            modem.addByteListener(cancel);
+            assertThrows(InterruptedException.class, this::open, last);
+            modem.removeByteListener(cancel);
+            assertEquals(own, modem.settings(), last);
+            assertFalse(modem.isInHostmode());
+            assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+        }
     }
 
     @Test

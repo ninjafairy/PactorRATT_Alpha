@@ -109,6 +109,8 @@ final class HostLink {
                 late = true;
                 debugLog.info("No good answer on channel " + channel + " (try " + (i + 1) + ")");
             }
+            // It may have got this one all the same, and must not take the next for a repeat.
+            first = true;
             return null;
         } finally {
             turn.unlock();

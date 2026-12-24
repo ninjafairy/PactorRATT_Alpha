@@ -8,20 +8,23 @@ import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.modem.pk232.HostCommandIni;
 import com.pactorratt.alpha.modem.pk232.PdBugResults;
 import com.pactorratt.alpha.logging.LoggingProgram;
-import com.pactorratt.alpha.modem.ComPortOptions;
+import com.pactorratt.alpha.modem.Fec;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.ModemOption;
+import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
-import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
-import com.pactorratt.alpha.modem.ptc2e.Ptc2eModem;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** The two stations, and the moves every scenario is built from. */
 final class Rig {
@@ -29,29 +32,39 @@ final class Rig {
     static final String MACRO = "rig-macro";
     private static final String NO_SUCH_PORT = "COM254";
 
-    /** A modem the rig can test. */
-    enum Kind {
-        PK232(Pk232Modem.ID, 9600, "<C>", "XO Y"),
-        /** The macro's command only asks for the version, because the rig doesn't put back what a macro changes. */
-        PTC2(Ptc2Modem.ID, 9600, null, "%V"),
-        PTC2E(Ptc2eModem.ID, 9600, null, "%V");
+    /** A modem the rig can test: any that the program has. */
+    static final class Kind {
 
+        static final Kind PK232 = new Kind(new Pk232Modem(), "<C>", "XO Y");
+
+        final ModemType type;
         final String id;
-        final int baud;
         /** What marks a call it hears in the transcript. Null for one that doesn't report them. */
         final String connectFrame;
-        private final String macroCommand;
+        /** Null for one that takes no commands. */
+        final String macroCommand;
 
-        Kind(String id, int baud, String connectFrame, String macroCommand) {
-            this.id = id;
-            this.baud = baud;
+        private Kind(ModemType type, String connectFrame, String macroCommand) {
+            this.type = type;
+            this.id = type.id();
             this.connectFrame = connectFrame;
             this.macroCommand = macroCommand;
         }
 
         static Kind of(String id) {
-            return Arrays.stream(values()).filter(kind -> kind.id.equals(id)).findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("No modem named " + id));
+            if (id.equals(PK232.id)) {
+                return PK232;
+            }
+            List<ModemType> all = ModemDrivers.builtIn(() -> null).types();
+            ModemType type = all.stream().filter(t -> t.id().equals(id)).findFirst().orElseThrow(() ->
+                    new IllegalArgumentException("No modem named " + id + ". There are "
+                            + all.stream().map(ModemType::id).collect(Collectors.joining(", "))));
+            // It only asks for the version, because the rig doesn't put back what a macro changes.
+            return new Kind(type, null, type.macroHelp().isEmpty() ? null : "%V");
+        }
+
+        boolean canSend(Fec how) {
+            return type.fec().allows(how);
         }
     }
 
@@ -76,6 +89,8 @@ final class Rig {
     private final int baud;
     private final boolean real;
     private Setup current;
+    /** Those that have been asked about their untested modem since they were started. */
+    private final Set<Station> agreed = new HashSet<>();
 
     Rig(Station a, Station b, String portA, String portB, Kind modemA, Kind modemB, int baud, boolean real) {
         this.modemA = modemA;
@@ -120,6 +135,7 @@ final class Rig {
             return;
         }
         writeSettings(s, port, setup);
+        agreed.remove(s);
         s.start();
     }
 
@@ -138,13 +154,10 @@ final class Rig {
         Kind kind = s == a ? modemA : modemB;
         config.setModem(kind.id);
         OptionValues modem = config.modemOptions(kind.id);
-        ComPortOptions where = switch (kind) {
-            case PK232 -> Pk232Modem.PORT;
-            case PTC2 -> Ptc2Modem.PORT;
-            case PTC2E -> Ptc2eModem.PORT;
-        };
-        modem.set(where.port, setup.badPort() ? NO_SUCH_PORT : port);
-        modem.set(where.baud, baud == 0 ? kind.baud : baud);
+        set(kind.type, modem, "comPort", setup.badPort() ? NO_SUCH_PORT : port);
+        if (baud != 0) {
+            set(kind.type, modem, "baudRate", baud);
+        }
         if (kind == Kind.PK232) {
             modem.set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, setup.xmitEnable());
         }
@@ -176,8 +189,18 @@ final class Rig {
         MacroFile macros = new MacroFile(store.configDir(), "");
         Files.deleteIfExists(macros.file());
         macros.ensureFile();
-        macros.add(MACRO, List.of("typed by macro", ">sent by macro", ">>literal arrow",
-                "\\" + kind.macroCommand));
+        List<String> lines = new ArrayList<>(List.of("typed by macro", ">sent by macro", ">>literal arrow"));
+        if (kind.macroCommand != null) {
+            lines.add("\\" + kind.macroCommand);
+        }
+        macros.add(MACRO, lines);
+    }
+
+    /** Safe, because each of these options has the type its value is given with here. */
+    @SuppressWarnings("unchecked")
+    private static void set(ModemType type, OptionValues values, String key, Object value) {
+        ModemOption<?> option = type.options().stream().filter(o -> o.key().equals(key)).findFirst().orElseThrow();
+        values.set((ModemOption<Object>) option, value);
     }
 
     /** As if every TNC had been checked for the PD bug and has it, so connecting is the same for each. */
@@ -194,7 +217,7 @@ final class Rig {
     void connectForTheFirstTime(Station s) throws IOException {
         disconnect(s);
         Files.delete(ConfigStore.configDir(s.folder).resolve(PdBugResults.FILE_NAME));
-        s.menu("TNC", "Connect");
+        pressConnect(s);
         s.waitFor("the message about the check", 60, state -> state.dialogs().contains("New TNC firmware"));
         s.press("dialog:New TNC firmware", "OK");
         s.waitFor("TNC connection", 90, Station.State::connected);
@@ -203,9 +226,18 @@ final class Rig {
         listen(s, true);
     }
 
+    /** Presses Connect. The first time, a modem nobody has tried on a real one yet needs the user's OK. */
+    void pressConnect(Station s) {
+        s.menu("TNC", "Connect");
+        if (!(s == a ? modemA : modemB).type.tested() && agreed.add(s)) {
+            s.waitFor("the question about an untested modem", 20, state -> state.dialogs().contains("Untested modem"));
+            s.press("dialog:Untested modem", "Yes");
+        }
+    }
+
     void connect(Station s) {
         if (!s.state().connected()) {
-            s.menu("TNC", "Connect");
+            pressConnect(s);
             s.waitFor("TNC connection", 60, Station.State::connected);
         }
     }

@@ -1,8 +1,14 @@
 package com.pactorratt.alpha.modem;
 
+import com.pactorratt.alpha.modem.dragon.DragonModem;
+import com.pactorratt.alpha.modem.dxp38.Dxp38Modem;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
 import com.pactorratt.alpha.modem.ptc2e.Ptc2eModem;
+import com.pactorratt.alpha.modem.ptc2ex.Ptc2exModem;
+import com.pactorratt.alpha.modem.ptc2pro.Ptc2proModem;
+import com.pactorratt.alpha.modem.ptc2usb.Ptc2usbModem;
+import com.pactorratt.alpha.modem.ptc3usb.Ptc3usbModem;
 import com.pactorratt.alpha.serial.ByteLink;
 
 import java.util.List;
@@ -22,7 +28,9 @@ public final class ModemDrivers {
 
     /** @param comPorts makes an unopened COM port */
     public static ModemDrivers builtIn(Supplier<ByteLink> comPorts) {
-        return new ModemDrivers(List.of(new Pk232Modem(), new Ptc2Modem(), new Ptc2eModem()), comPorts);
+        return new ModemDrivers(List.of(new Pk232Modem(), new Ptc2Modem(), new Ptc2eModem(), new Ptc2exModem(),
+                new Ptc2proModem(), new Ptc2usbModem(), new Ptc3usbModem(), new DragonModem(), new Dxp38Modem()),
+                comPorts);
     }
 
     public ModemDrivers(List<ModemType> types, Supplier<ByteLink> comPorts) {

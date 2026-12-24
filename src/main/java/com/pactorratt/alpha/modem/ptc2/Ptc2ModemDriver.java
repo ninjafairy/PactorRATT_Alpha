@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
@@ -141,6 +142,14 @@ final class Ptc2ModemDriver implements ModemDriver {
             return OpenResult.cancelled();
         }
         new Backups(configDir, shown.folder()).add(shown.about(settings.own(Setting.CALLSIGN.command)), settings.all());
+        Set<String> left = settings.changes().keySet();
+        // Open anyway while connected.
+        left.remove(Setting.LOCK.command);
+        if (!left.isEmpty()) {
+            // All of it, before anything is changed again: only one change of each setting can be remembered.
+            debugLog.info("Not put back last time: " + String.join(", ", left) + ". Done now.");
+            loadBack(settings.all());
+        }
         List<String> problems = new ArrayList<>();
         Map<String, String> init = new InitFile(configDir).read(problems);
         type.connectedTo(settings.all());
@@ -185,6 +194,7 @@ final class Ptc2ModemDriver implements ModemDriver {
         terminal = new Terminal(opened, debugLog);
         host = new HostLink(opened, debugLog);
         reachPrompt(where);
+        unlock();
 
         ModemSettings shown = ModemSettings.read(terminal, debugLog);
         if (shown.model() != null && ModemSettings.OTHER_DRIVERS.containsKey(shown.model())) {
@@ -197,6 +207,25 @@ final class Ptc2ModemDriver implements ModemDriver {
         now.putAll(shown.values());
         settings.take(shown.values());
         return shown;
+    }
+
+    /**
+     * At the prompt. A locked modem doesn't even show its settings, so it has to be open to read them. Its lock is one
+     * of the settings to put back.
+     */
+    private void unlock() throws IOException, InterruptedException {
+        String lock = Setting.LOCK.command;
+        if (!"1".equals(ModemSettings.now(terminal, lock))) {
+            return;
+        }
+        debugLog.info("The modem is locked. Opening it, because it shows no settings like this.");
+        if (settings.all().isEmpty()) {
+            settings.opened(lock);
+        } else {
+            settings.change(lock, "0");
+            settings.save();
+        }
+        setAtPrompt(lock, "0");
     }
 
     /** Whatever mode it is in, except in the middle of something in terminal mode, which isn't ours to end. */
@@ -409,6 +438,9 @@ final class Ptc2ModemDriver implements ModemDriver {
             if (terminal.knock() != Terminal.Found.PROMPT) {
                 throw new IOException("The PTC-II isn't at its prompt.");
             }
+            if (isLocked()) {
+                unlock();
+            }
             now.replaceAll((name, value) -> changes.containsKey(name) ? null : value);
             loadBack(settings.all());
             return;
@@ -426,11 +458,16 @@ final class Ptc2ModemDriver implements ModemDriver {
         Setting[] order = Setting.values();
         for (int i = order.length - 1; i >= 0; i--) {
             Change change = changes.get(order[i].command);
-            if (change != null) {
+            // The lock waits until all is checked at the prompt.
+            if (change != null && order[i] != Setting.LOCK) {
                 host.command(channel, order[i].set(change.own()));
             }
         }
         leaveHostmode();
+        if (userCommands || isLocked()) {
+            // They may have locked it.
+            unlock();
+        }
         if (userCommands) {
             // What they changed isn't known, so this looks at everything.
             now.clear();
@@ -459,7 +496,10 @@ final class Ptc2ModemDriver implements ModemDriver {
         String lock = order.remove(Setting.LOCK.command);
         boolean any = order.entrySet().stream().anyMatch(back -> !back.getValue().equals(now.get(back.getKey())));
         if (any && isLocked()) {
-            lock = "1";
+            if (lock == null) {
+                // Not one of those to put back, so it stays as it is.
+                lock = "1";
+            }
             setAtPrompt(Setting.LOCK.command, "0");
         }
         if (lock != null) {

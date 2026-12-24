@@ -167,6 +167,27 @@ final class SimPtc2 extends TestLink {
         return this;
     }
 
+    /**
+     * For another model: something it has and the recorded one doesn't, or shows in another way.
+     *
+     * @param answer without the prompt, such as {@code "\r*** THIS SETTING: 1\r"}. Its number is the setting's value.
+     */
+    synchronized SimPtc2 shows(String command, String answer) {
+        answers.put(command, answer + prompt);
+        Matcher value = VALUE_AT.getOrDefault(command, NUMBER_AT).matcher(answer);
+        if (value.find()) {
+            settings.put(command, value.group(1));
+        }
+        return this;
+    }
+
+    /** For another model: a command it doesn't have. A real one answers any mistake this way. */
+    synchronized SimPtc2 lacks(String command) {
+        settings.remove(command);
+        answers.put(command, "\r*** ERROR: PSE TYPE HELP\r" + prompt);
+        return this;
+    }
+
     /** As the terminal mode it has when new, where nothing follows the prompt. */
     synchronized SimPtc2 simpleTerminal() {
         answers.replaceAll((command, answer) -> answer.replace(PROMPT, SIMPLE_PROMPT));
@@ -284,7 +305,7 @@ final class SimPtc2 extends TestLink {
 
     /** As a real one takes it, and then shows it. @return the answer */
     private String setAtPrompt(String name, String value) {
-        if (settings.get("LOCK").equals("1") && !name.equals("LOCK") && !name.equals("LISTEN") || refused.contains(name)) {
+        if (refused.contains(name)) {
             return "\r*** ERROR: PSE TYPE HELP\r" + prompt;
         }
         settings.put(name, switch (name) {
@@ -417,7 +438,8 @@ final class SimPtc2 extends TestLink {
             lastCounter = -1;
         } else if (answers.containsKey(command) || command.matches("[A-Z]+ .+") && settings.containsKey(command.split(" ")[0])) {
             String[] part = command.split(" ", 2);
-            String answer = answers.containsKey(command) ? answer(command) : setAtPrompt(part[0], part[1]);
+            String answer = isLocked(part[0]) ? "\r*** COMMAND LOCKED!\r" + prompt
+                    : answers.containsKey(command) ? answer(command) : setAtPrompt(part[0], part[1]);
             String news = "\u001E" + (char) status();
             answer = lines(answer);
             String shown = !reportsStatus ? answer : typed.size() % 2 == 0 ? answer + news
@@ -431,6 +453,11 @@ final class SimPtc2 extends TestLink {
             wrong.add("typed at the prompt: " + command);
             show("\r*** ?" + prompt);
         }
+    }
+
+    /** Then it isn't even shown. */
+    private boolean isLocked(String name) {
+        return "1".equals(settings.get("LOCK")) && !name.equals("LOCK") && !name.equals("LISTEN") && !name.equals("VERSION");
     }
 
     private String answer(String command) {
@@ -693,7 +720,7 @@ final class SimPtc2 extends TestLink {
                 }
             }
         } else if (settings.containsKey(part[0]) && value.matches("-?\\d+")) {
-            if (part[0].equals("LOCK") || part[0].equals("LISTEN") || settings.get("LOCK").equals("0")) {
+            if (!isLocked(part[0])) {
                 settings.put(part[0], value);
             }
         }

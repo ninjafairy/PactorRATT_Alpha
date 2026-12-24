@@ -57,13 +57,18 @@ final class ModemSettings {
     private static final Pattern PROPERTY = Pattern.compile("#(\\d):([^#]*)");
 
     /** Of the first property (manual, 6.106). */
-    private static final Map<String, String> MODELS = Map.of("A", "PTC-II", "B", "PTC-IIpro", "C", "PTC-IIe",
-            "D", "PTC-IIex", "E", "PTC-IIusb", "F", "PTC-IInet", "H", "DR-7800", "L", "PTC-IIIusb");
+    private static final Map<String, String> MODELS = Map.ofEntries(Map.entry("A", "PTC-II"),
+            Map.entry("B", "PTC-IIpro"), Map.entry("C", "PTC-IIe"), Map.entry("D", "PTC-IIex"),
+            Map.entry("E", "PTC-IIusb"), Map.entry("F", "PTC-IInet"), Map.entry("H", "DR-7800"),
+            Map.entry("I", "DR-7400"), Map.entry("K", "DR-7000"), Map.entry("L", "PTC-IIIusb"),
+            Map.entry("T", "PTC-IItrx"));
 
     /** The one this driver is for. */
     private static final Set<String> TESTED = Set.of("A");
     /** Models with a driver of their own, and what the user picks for them. */
-    static final Map<String, String> OTHER_DRIVERS = Map.of("PTC-IIe", "SCS PTC-IIe");
+    static final Map<String, String> OTHER_DRIVERS = Map.of("PTC-IIe", "SCS PTC-IIe", "PTC-IIex", "SCS PTC-IIex",
+            "PTC-IIpro", "SCS PTC-IIpro", "PTC-IIusb", "SCS PTC-IIusb", "PTC-IIIusb", "SCS PTC-IIIusb",
+            "DR-7800", "SCS P4dragon", "DR-7400", "SCS P4dragon", "DR-7000", "SCS P4dragon");
 
     private final Map<String, String> shown;
 

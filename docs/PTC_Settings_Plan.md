@@ -4,6 +4,8 @@ For the SCS PTC-II and PTC-IIe. The PK-232 and its `config.ini` stay as they are
 
 **Status:** built, and tested on a real PTC-II and PTC-IIe on 2026-12-23. The manuals are still to do.
 
+**The other SCS modems** (PTC-IIex, PTC-IIpro, PTC-IIusb, PTC-IIIusb, P4dragon) have all of this too, each with its own files. Nobody has tried them on a real one, so by decision 3 a change in their editor only counts from the next connect. What else is different is in [`Drivers`](Drivers).
+
 **Done means:** a user can change any Pactor setting for PactorRATT in a window, the modem gets its own values back at disconnect, and a modem that was reset can be put back from a backup.
 
 ## Decided
@@ -45,7 +47,7 @@ config\modems\
   CSDELAY = 5
   ```
 
-- **`settings-backup-restore`** has the modem's own values while PactorRATT is connected. It is deleted once they are back. It replaces `ptc2-restore.txt`; one that is left over from an older build is still used once.
+- **`settings-backup-restore`** has the modem's own values while something on it is changed. It is deleted once they are back. It replaces `ptc2-restore.txt`; one that is left over from an older build is still used once.
 - **`settings-backup.1` to `.5`** are plain text. Each starts with the date, the modem type, firmware, callsign, and the electronic serial number if the modem has one, so that two modems of one type can be told apart by eye.
 - The connect text is in the backups. It is never written to the debug log.
 - The audio levels are the only ones not in `init.ini`: they stay in `settings.json`, where **Settings → Modem** has them.
@@ -54,7 +56,7 @@ config\modems\
 ## Connecting
 
 1. Read every setting at the prompt.
-2. If `settings-backup-restore` is still there, the last session didn't end properly, and the modem still has some of PactorRATT's values. For those, the file says what the modem's own are, so the backup gets the right ones.
+2. If `settings-backup-restore` is still there, the last session didn't end properly, and the modem still has some of PactorRATT's values. For those, the file says what the modem's own are, so the backup gets the right ones. Then all of them go back at once, before anything is changed again: only one change of each setting can be remembered.
 3. Move the backups down one, drop the fifth, and write `settings-backup.1`.
 4. Write `settings-backup-restore`.
 5. Set what is in `init.ini` and differs. Read each one back.
@@ -144,4 +146,6 @@ A button in the editor. Only without a connection to the modem in Hostmode, beca
      .\testStations.ps1 -CheckPtc2 COM13 -Modem ptc2e
      ```
    - What only the real ones showed: `PHASE` has a plus above 0 (`+3 PPM`), and with `LFIGNORE` at 1, as it is in a new modem, every line at the prompt also ends with a line feed. Both are handled now, and the simulated modem does the same.
+   - **A locked modem** (`LOCK` 1) shows none of its settings, only `*** COMMAND LOCKED!`. The simulated modem showed them, so nobody noticed that the callsign and the init file weren't used on a modem that was locked before the connect, and that its backup was nearly empty. Found and fixed on 2026-12-24, in all SCS drivers: they ask for `LOCK` first, open the modem to read it, and lock it again at the end, also after a crash or a cancelled connect.
+   - **Links between the two real modems**, on 2026-12-24 with the drivers of `multimodem-test1` and an audio cable: all 35 scenarios passed with each modem as station A, compared with the recordings. FEC, abort and unanswered calls passed on each modem by itself.
 6. **Both manuals**, and a build `ptc2-test2`. To do.

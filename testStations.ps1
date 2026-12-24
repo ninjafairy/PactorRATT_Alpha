@@ -23,9 +23,7 @@ param(
     [switch]$NoRadio,
     [string]$Call1,
     [string]$Call2,
-    [ValidateSet("pk232", "ptc2", "ptc2e")]
     [string]$Modem,
-    [ValidateSet("pk232", "ptc2", "ptc2e")]
     [string]$Modem2,
     [int]$Baud,
     [string[]]$Only,

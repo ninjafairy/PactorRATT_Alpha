@@ -3,6 +3,7 @@ package com.pactorratt.alpha.modem;
 import com.pactorratt.alpha.serial.PortSettings;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /** The options of a modem on a COM port. Its driver lists these and opens the port they describe. */
 public final class ComPortOptions {
@@ -16,13 +17,28 @@ public final class ComPortOptions {
             .askedWhenMissing().ofConnection();
     public final ModemOption<String> parity = ModemOption.choice("parity", "Parity",
             List.of("NONE", "EVEN", "ODD"), "NONE").askedWhenMissing().ofConnection();
-    public final ModemOption<String> flowControl = ModemOption.choice("flowControl", "Flow control",
-            List.of("NONE", "RTS_CTS", "XON_XOFF"), "NONE").askedWhenMissing().ofConnection();
+    public final ModemOption<String> flowControl;
 
+    /** What most ports can do. */
+    private static final List<Integer> SPEEDS =
+            List.of(300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200);
+    public static final String NO_FLOW_CONTROL = "NONE";
+    public static final String RTS_CTS = "RTS_CTS";
+
+    /** Without flow control. */
     public ComPortOptions(int standardBaud) {
-        baud = ModemOption.number("baudRate", "Baud",
-                        List.of(300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200), standardBaud)
-                .askedWhenMissing().ofConnection();
+        this(standardBaud, NO_FLOW_CONTROL);
+    }
+
+    /**
+     * @param standardBaud        may also be one that only this modem has
+     * @param standardFlowControl {@link #NO_FLOW_CONTROL} or {@link #RTS_CTS}
+     */
+    public ComPortOptions(int standardBaud, String standardFlowControl) {
+        List<Integer> speeds = Stream.concat(SPEEDS.stream(), Stream.of(standardBaud)).distinct().sorted().toList();
+        baud = ModemOption.number("baudRate", "Baud", speeds, standardBaud).askedWhenMissing().ofConnection();
+        flowControl = ModemOption.choice("flowControl", "Flow control",
+                List.of(NO_FLOW_CONTROL, RTS_CTS, "XON_XOFF"), standardFlowControl).askedWhenMissing().ofConnection();
     }
 
     public List<ModemOption<?>> all() {

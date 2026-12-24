@@ -132,6 +132,11 @@ public final class Ptc2Modem implements ModemType {
     }
 
     @Override
+    public String folder() {
+        return ModemFolder.NAME;
+    }
+
+    @Override
     public List<ModemOption<?>> options() {
         List<ModemOption<?>> options = new ArrayList<>(PORT.all());
         options.addAll(List.of(HIGHEST_LEVEL, PSK_LEVEL, FSK_LEVEL));

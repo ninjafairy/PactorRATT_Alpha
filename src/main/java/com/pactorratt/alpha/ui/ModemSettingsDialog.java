@@ -38,7 +38,7 @@ public final class ModemSettingsDialog extends JDialog {
         super(owner, "Settings — Modem", ModalityType.APPLICATION_MODAL);
         this.app = app;
         List<ModemType> types = app.modemTypes();
-        types.forEach(type -> modems.addItem(type.name()));
+        types.forEach(type -> modems.addItem(type.listedName()));
         modems.setSelectedIndex(Math.max(0, types.indexOf(app.modemType())));
         modems.setName("modem");
         // The width it asks for cuts the names off.

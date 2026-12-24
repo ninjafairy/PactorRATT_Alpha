@@ -1,6 +1,6 @@
 # Modem driver API
 
-PactorRATT talks to a modem only through a driver. The program asks for what it wants by name, and the driver does it its own way. There are three: the AEA PK-232, the SCS PTC-II and the SCS PTC-IIe.
+PactorRATT talks to a modem only through a driver. The program asks for what it wants by name, and the driver does it its own way. There are nine. Three are proven on real modems: the AEA PK-232, the SCS PTC-II and the SCS PTC-IIe. Six are written from the manuals and wait for someone who has the modem: the SCS PTC-IIex, PTC-IIpro, PTC-IIusb, PTC-IIIusb and P4dragon, and the HAL DXP38. Each of those has a document in [`Drivers`](Drivers), with what is uncertain about it.
 
 **Scope:** Pactor modems, over any connection (COM port, USB, network). One modem is connected at a time. Modems that don't speak Pactor, such as VARA and ARDOP, are out of scope. There is no plugin loader: every driver is built into the one jar.
 
@@ -24,7 +24,10 @@ A word list can't catch everything, so there is a second guard: `FakeModem`, an 
 1. Put its protocol manual in the repo. Don't guess at a protocol.
 2. In a new package, `com.pactorratt.alpha.modem.<name>`, write a `ModemType` that describes it and a `ModemDriver` that runs one connection, with everything they need. `Pk232Modem` is the example.
 3. Add the type to `ModemDrivers.builtIn`. Its ID goes into users' settings files, so never change it.
-4. In `ModemBoundaryTest`, add its package to `DRIVER_CODE`, and its commands and words to the patterns.
+4. In `ModemBoundaryTest`, add its commands and words to the patterns.
+5. Nobody has it at hand? Then `tested` returns false, and `docs/Drivers/<modem>.md` lists every assumption, what happens if it is wrong, and what the log would show. [`Testing_A_New_Modem.md`](Testing_A_New_Modem.md) is for the volunteers. When their logs prove it, return true.
+
+**An SCS modem** starts as a full copy of another's package, and shares nothing with it. So when a bug turns up in one, look for it in all of them.
 
 ## What is there now
 
@@ -67,6 +70,14 @@ The API grows as code moves, so it never has an action that no driver performs y
 **Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
 
 **FEC.** `ModemType.fec` says what is sure before connecting, and `ModemDriver.fec` what the connected modem can do, which may be more: a PK-232 without the PD bug, or a license. A driver lists named ways, and every custom way it can do. The program builds the FEC window, the **Custom FEC** popup and the CQ editor from that list, so the popup never offers what doesn't go together. It keeps the user's choices for each modem (`FecSettings`), and sends the standard way when the modem can't do what was chosen.
+
+**A feature that turns out to be missing.** `ModemType.features` says what this kind of modem can do as far as anyone knows. If a connected one can't do something after all, such as a DXP38 whose firmware has no Listen any more, `ModemDriver.missing` says so and the program hides it.
+
+**A modem nobody has tried yet.** `ModemType.tested` is false until someone has used the driver with a real one. Until then the program lists it as "(untested)", asks once in a run before it connects, and writes a `ModemLog` of each connection to `config/modems/<ModemType.folder>/log-<date>-<time>.txt`, for a volunteer to send back: every byte both ways, everything the program asked the driver with its result, everything the driver reported, and each line of the debug log, whether that is on or off. When connecting fails, the message names the file. The last ten are kept.
+
+- The driver needs to do nothing for this. A `debugLog.info` where it decides something makes the log easier to follow.
+- `python src/test/tools/read_modem_log.py LOG` makes such a log readable.
+- What the program holds is then a wrapper around the driver, so a tool window of the driver's own must not cast `ToolHost.modem`.
 
 **Picking another modem** works only while disconnected. Its tool windows close, the Debug Monitor switches over, and every open window shows what the new modem can do.
 
@@ -119,6 +130,8 @@ An action returns what it did in the modem's own words. The program writes the r
 | 4 | Tool windows, settings, macros, `[INIT]`, tips and wording | Done |
 | 5 | `hostmode` itself, so the check has no exception left. Then both manuals | Done |
 | 6 | A second modem, the SCS PTC-II ([PTC-II_Plan.md](PTC-II_Plan.md)). The FEC rework comes first, for both modems | Done, except for the manuals |
+| 7 | The settings editor, and the SCS PTC-IIe ([PTC_Settings_Plan.md](PTC_Settings_Plan.md)) | Done, except for the manuals |
+| 8 | Six more modems, written from their manuals ([Drivers](Drivers)) | Written. Waits for volunteers |
 
 Every step matched the baseline on two real TNCs, all 43 scenarios, before the next began. So did the FEC rework after them, which added a 44th, `connect-first-time`.
 
@@ -150,7 +163,7 @@ What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All o
 
 | Action | Sent |
 |---|---|
-| Connect | At the prompt: return, 63 settings read, then each line of `init.ini` that differs, such as `TXDELAY 4`, and read back, then `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `#LOCK 0` `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `%L 0`, then `I` to read back |
+| Connect | At the prompt: return, `LOCK`, 63 settings read, then each line of `init.ini` that differs, such as `TXDELAY 4`, and read back, then `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `%L 0`, then `I` to read back. A locked modem shows none of its settings, so it gets `LOCK 0` before they are read, and `LOCK 1` last of all at the disconnect |
 | Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed, `JHOST0`, then those are read at the prompt, and set there if one isn't right. After a macro or Debug Monitor command that may have changed a setting, all 63 are read and compared |
 | Listen on / off | `%L 1` / `%L 0`. The modem goes back to listening by itself after a link or FEC |
 | Call | `C CALL`, with `!` in front for long path |

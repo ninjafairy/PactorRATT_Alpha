@@ -82,12 +82,12 @@ class Ptc2PartsTest {
         for (String refused : List.of("JHOST0", "jhost 0", "#JHOST0", "#jho", "J0", "@K", "@k1", "G", "G3", "", "  ",
                 "PSKA 100", "PSKAMPL", "MYLEVEL 1", "Box 1", "#PAC", "#packet", "#FAX", "#AUDIO",
                 "#RESTART", "#REST", "#RESE", "#BOOT", "#UPDATE", "#SERB 9600", "#A", "#AMTOR", "#BAU 45", "#FEC",
-                "#MONITOR", "# RESTART", "#CWID 1\rJHOST0")) {
+                "#MONITOR", "# RESTART", "#OFF", "@F1", "@f 17", "#CWID 1\rJHOST0")) {
             assertNotNull(Commands.refusal(refused), refused);
         }
         for (String fine : List.of("#CWID 1 2", "#PSKA 100", "#MYLEVEL 2", "#MAXERR 70", "#APOWER 0", "#AQRG 1",
                 "#FSKA 60", "#MODE 0", "#BOX 0", "#CMSG 0", "%O", "%C", "%L 1", "%V", "V", "L", "I", "C N0CALL", "D",
-                "@B", "M UI", "#U 1", "#DD", "#TXD 4", "#CWSPEED 100")) {
+                "@B", "@F", "@F0", "M UI", "#U 1", "#DD", "#TXD 4", "#CWSPEED 100")) {
             assertNull(Commands.refusal(fine), fine);
         }
     }
@@ -142,9 +142,25 @@ class Ptc2PartsTest {
         OwnSettings next = new OwnSettings(folder);
         next.take(Map.of("PSKAMPL", "140", "MYCALL", "N0XXX", "TXDELAY", "31", "CTEXT", "x"));
         assertEquals(Map.of("PSKAMPL", "15", "MYCALL", "N0XXX", "TXDELAY", "31", "CTEXT", "x"), next.all());
-        assertEquals(Map.of(), next.changes());
+        // The one that is still ours has to go back, whatever happens next.
+        assertEquals(Map.of("PSKAMPL", new Change("15", "140")), next.changes());
         assertTrue(Files.readString(file).contains("CTEXT = ##in = the = middle# \r\n"));
         next.done();
+        assertFalse(Files.exists(file));
+    }
+
+    @Test
+    void thereIsNoFileWhileTheModemHasOnlyItsOwn(@TempDir Path folder) throws Exception {
+        Path file = ModemFolder.in(folder).resolve(OwnSettings.FILE_NAME);
+        OwnSettings own = new OwnSettings(folder);
+        own.take(Map.of("TXDELAY", "31"));
+        own.save();
+        assertFalse(Files.exists(file));
+        own.change("TXDELAY", "4");
+        own.save();
+        assertTrue(Files.exists(file));
+        own.change("TXDELAY", "31");
+        own.save();
         assertFalse(Files.exists(file));
     }
 

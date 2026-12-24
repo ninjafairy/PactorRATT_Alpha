@@ -7,9 +7,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The modem's own settings, all of them, and what the driver has changed. They are in a file for as long as the
- * program is connected, to be loaded back afterwards. The modem keeps its settings when it is switched off, so if
- * the program ends without loading them back, the next connect finds them here.
+ * The modem's own settings, all of them, and what the driver has changed. They are in a file for as long as the modem
+ * has something that isn't its own, to be loaded back afterwards. The modem keeps its settings when it is switched
+ * off, so if the program ends without loading them back, the next connect finds them here.
  */
 final class OwnSettings {
 
@@ -32,6 +32,8 @@ final class OwnSettings {
     private final Path formerFile;
     private final Map<String, String> own = new LinkedHashMap<>();
     private final Map<String, String> ours = new LinkedHashMap<>();
+    /** What the last connection left behind, for as long as the modem's settings haven't been read. */
+    private final Map<String, Change> waiting = new LinkedHashMap<>();
 
     OwnSettings(Path configDir) {
         file = ModemFolder.in(configDir).resolve(FILE_NAME);
@@ -40,16 +42,31 @@ final class OwnSettings {
 
     /**
      * Takes note of what the modem has now. After a crash it still has some of ours, so for those, what the last
-     * connection left behind counts. If it has neither, someone changed it since, or it is another modem.
+     * connection left behind counts, and they are among the {@link #changes} until the modem has its own back. If it
+     * has neither, someone changed it since, or it is another modem.
      */
     void take(Map<String, String> now) throws IOException {
         Map<String, Change> left = leftBehind();
+        waiting.clear();
         own.clear();
         ours.clear();
         now.forEach((name, value) -> {
-            Change change = left.get(name);
-            own.put(name, change != null && change.ours().equals(value) ? change.own() : value);
+            Change before = left.get(name);
+            own.put(name, before != null && before.ours().equals(value) ? before.own() : value);
+            change(name, value);
         });
+    }
+
+    /**
+     * Before {@link #take}: the modem is locked, and gets opened to read its settings. Until then, what the last
+     * connection left behind stays in the file.
+     */
+    void opened(String lock) throws IOException {
+        waiting.putAll(leftBehind());
+        waiting.remove(lock);
+        own.put(lock, "1");
+        ours.put(lock, "0");
+        save();
     }
 
     /** What the last connection had changed and not loaded back. A line that can't be read counts as not there. */
@@ -92,7 +109,7 @@ final class OwnSettings {
         return changes;
     }
 
-    /** Takes note that the modem gets this value. Call {@link #save} before changing it on the modem. */
+    /** Takes note that the modem has or gets this value. Call {@link #save} before changing it on the modem. */
     void change(String name, String value) {
         if (value.equals(own.get(name))) {
             ours.remove(name);
@@ -101,17 +118,28 @@ final class OwnSettings {
         }
     }
 
+    /** Leaves no file when the modem has nothing but its own. */
     void save() throws IOException {
+        if (ours.isEmpty() && waiting.isEmpty()) {
+            done();
+            return;
+        }
         StringBuilder text = new StringBuilder(HEADER).append('\n').append(OWN).append('\n');
         own.forEach((name, value) -> text.append(ModemFolder.line(name, value)));
+        waiting.forEach((name, change) -> text.append(ModemFolder.line(name, change.own())));
         text.append('\n').append(OURS).append('\n');
         ours.forEach((name, value) -> text.append(ModemFolder.line(name, value)));
+        waiting.forEach((name, change) -> text.append(ModemFolder.line(name, change.ours())));
         ModemFolder.write(file, text.toString());
         Files.deleteIfExists(formerFile);
     }
 
     /** The modem has its own settings again, so nothing is left to do. */
     void done() throws IOException {
+        if (!waiting.isEmpty()) {
+            save();
+            return;
+        }
         Files.deleteIfExists(file);
         Files.deleteIfExists(formerFile);
     }

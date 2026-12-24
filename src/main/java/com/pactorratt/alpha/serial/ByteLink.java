@@ -26,6 +26,18 @@ public interface ByteLink {
      */
     int read(byte[] buf) throws IOException;
 
+    /**
+     * What the other end says with its CTS line: false while it can't take more. True on a link that has no such line.
+     * A USB adapter tells the change some 20 ms late, and can hold what was written meanwhile. Never blocks.
+     */
+    default boolean clearToSend() {
+        return true;
+    }
+
+    /** Sets the DTR line, which is on once the port is open. Does nothing on a link that has none. */
+    default void dataTerminalReady(boolean on) throws IOException {
+    }
+
     String portName();
 
     void addByteListener(SerialByteListener listener);
