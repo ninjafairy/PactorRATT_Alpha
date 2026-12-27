@@ -19,7 +19,7 @@ Only what differs from the [PTC-II's control map](../Modem_Driver_API.md#ptc-ii-
 | Connect | At the prompt: return, `LOCK`, then `LOCK 0` if the modem is locked, `VERSION ##`, `VERSION #`, 65 settings read. Then each setting that isn't as wanted, and read back. Return, `PMONITOR STOP`, `JHOST4`. In Hostmode: `%T` on the channel that `PTCHN` gives, and `I`. `I CALL` only if the callsign isn't right |
 | Highest level Pactor-III | `PTCCOMP 0`, `MYLEVEL 3`, `PTCCOMP` as it was, each read back |
 | Disconnect | `#DD` if it is sending, `JHOST0`. At the prompt: the settings the driver or the user changed are read, and those that aren't the modem's own are set and read back. `PTCCOMP` goes last, and only `LOCK` after it |
-| Cancel a call, Abort | `#DD`. If the modem is still sending after 2.5 s, `D` twice, and so on in turn |
+| Cancel a call, Abort, a call or FEC that failed | `#DD`. If the modem is still sending after 2.5 s, `D` twice, and so on in turn |
 | FEC in Pactor-4 | `#U *times`, `#U 405` to `#U 420`, the text, `#D` |
 | Restore a backup | At the prompt, each setting and read back, then `SAP` |
 

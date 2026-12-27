@@ -10,6 +10,7 @@ import com.pactorratt.alpha.modem.LinkState.Role;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
+import com.pactorratt.alpha.modem.OnAirSignal;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.serial.ByteLink;
@@ -17,6 +18,9 @@ import com.pactorratt.alpha.serial.PortSettings;
 import com.pactorratt.alpha.util.DebugLog;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,16 +62,6 @@ final class Dxp38ModemDriver implements ModemDriver {
     private static final int DXP38 = 0x3800;
     private static final int DSP4100 = 0x4100;
 
-    /**
-     * HAL's DOS program has these for P-MODE (manual, figure 4.10). E2005 names them as a default too, but also 2125
-     * and 2295 Hz, without saying when each applies ({@code $80EC}, 3.4). Pactor needs a shift of 200 Hz, not of 170.
-     */
-    private static final int MARK = 2_100;
-    private static final int SPACE = 2_300;
-    /** 100 Hz, as E2005 suggests for P-MODE ({@code $80EB}, 3.4). */
-    private static final int P_MODE_FILTER = 2;
-    /** Its default. The program relies on it: see {@link Dxp38Modem#noAnswerSeconds}. */
-    private static final int TRIES = 80;
     /** Then the modem answers AMTOR calls too, which this program can't do anything with. */
     private static final int ALL_CODES = 7;
     private static final int P_MODE_ONLY = 0;
@@ -76,13 +70,13 @@ final class Dxp38ModemDriver implements ModemDriver {
     private static final long QUESTION_MS = 5_000;
     /** A question without an answer, and nothing else heard either. */
     private static final long SILENT_MS = 6_000;
-    /** The same with text in front of the question. A link that has failed takes up to 112 s to end. */
-    private static final long SILENT_WITH_TEXT_MS = 130_000;
     /** A user who wants to disconnect waits this long for the link before the other way out is taken. */
     private static final long GET_OUT_MS = 6_000;
 
     private static final long FEC_START_MS = 4_000;
     private static final int ABORT_TRIES = 6;
+    /** Of a stop that isn't the user's Abort. */
+    private static final int STOP_TRIES = 3;
     private static final long ABORT_CHECK_MS = 3_000;
     /** While disconnecting. The program waits no longer than 6 s for all of it when it ends. */
     private static final long QUIET_ANSWER_MS = 500;
@@ -115,6 +109,9 @@ final class Dxp38ModemDriver implements ModemDriver {
     private volatile boolean wasReset;
     private volatile Set<Feature> missing = Set.of();
     private volatile String mycall = "";
+    /** What the user wants instead of the standard, as the modem has it. Guarded by {@link #action} once connected. */
+    private final Map<Setting, String> chosen = new EnumMap<>(Setting.class);
+    private volatile OnAirSignal onAir = onAir(Setting.TONES.standard);
     /** The modem didn't turn this off, so {@code +?} in a text would hand the link over. */
     private volatile boolean overInText;
 
@@ -173,7 +170,14 @@ final class Dxp38ModemDriver implements ModemDriver {
         reach(where);
         String model = identify();
         changed = true;
-        setUp(callsign);
+        List<String> problems = new ArrayList<>();
+        InitFile init = new InitFile(context.configDir());
+        Map<String, String> wanted = init.read(problems);
+        setUp(callsign, wanted, problems);
+        if (!problems.isEmpty()) {
+            prompts.warn("Modem settings not used", "The DXP38 has its standard settings for these lines of\n"
+                    + ModemFolder.in(context.configDir()).resolve(InitFile.FILE_NAME) + ":\n\n" + String.join("\n", problems));
+        }
         learnListen(prompts);
         learnCts(where, prompts);
         if (wasReset) {
@@ -263,12 +267,16 @@ final class Dxp38ModemDriver implements ModemDriver {
     }
 
     /** What the driver relies on. The modem can't show its settings, so all of them are set, right already or not. */
-    private void setUp(String callsign) throws IOException, InterruptedException {
+    private void setUp(String callsign, Map<String, String> wanted, List<String> problems)
+            throws IOException, InterruptedException {
         optional("to end what is going on", Command.ABORT.bytes(), ANSWER_MS);
         // P-MODE is an FSK mode, and may be refused in CLOVER ("FSK only", 3.1).
         optional("FSK modes", Command.FSK_MODES.bytes(), MODE_MS);
         needed("P-MODE", Command.STANDBY.bytes(), MODE_MS);
-        setTones();
+        String tones = wanted.get(Setting.TONES.key);
+        if (!setTones(tones == null ? Setting.TONES.standard : tones) && tones != null) {
+            problems.add(Setting.TONES.key + " = " + tones + ": the DXP38 didn't take it.");
+        }
         // The callsign comes before the settings. If the modem took its letters for commands, those put it right.
         if (callsign.isEmpty()) {
             debugLog.info("No callsign is set, so the modem keeps what it has");
@@ -282,8 +290,18 @@ final class Dxp38ModemDriver implements ModemDriver {
         overInText = optional("+? is only text", Command.OVER_IN_TEXT_OFF.bytes(), ANSWER_MS) == null;
         optional("no answer to WRU", Command.WRU_OFF.bytes(), ANSWER_MS);
         optional("no AMTOR calls", Command.CROSS_CODE.bytes(P_MODE_ONLY), ANSWER_MS);
-        optional("filter for P-MODE", Command.FILTER.bytes(P_MODE_FILTER), ANSWER_MS);
-        optional("tries for a call", Command.MAX_ERRORS.bytes(TRIES), ANSWER_MS);
+        for (Setting setting : List.of(Setting.FILTER, Setting.MAX_ERRORS)) {
+            if (!wanted.containsKey(setting.key)) {
+                optional(setting.key, setting.command(setting.standard), ANSWER_MS);
+            }
+        }
+        callsLast(Setting.MAX_ERRORS.standard);
+        for (Setting setting : Setting.values()) {
+            String value = wanted.get(setting.key);
+            if (value != null && setting != Setting.TONES && !use(setting, value)) {
+                problems.add(setting.key + " = " + value + ": the DXP38 didn't take it.");
+            }
+        }
         if (optional("PTT works", Command.PTT_ON.bytes(), ANSWER_MS) == null) {
             missing = with(Feature.XMIT_INHIBIT);
         }
@@ -298,12 +316,38 @@ final class Dxp38ModemDriver implements ModemDriver {
      * commands, and {@code $8008} alone is a software reset. So unless it is confirmed, P-MODE is selected again, and
      * what is set after that counts in any case.
      */
-    private void setTones() throws IOException, InterruptedException {
-        if (optional("tones for P-MODE", Command.TONES.bytes(MARK, SPACE), ANSWER_MS) == null) {
+    private boolean setTones(String tones) throws IOException, InterruptedException {
+        boolean taken = use(Setting.TONES, tones);
+        if (!taken) {
             debugLog.info("The modem may have taken the tones for commands, so P-MODE is selected again");
             optional("FSK modes", Command.FSK_MODES.bytes(), MODE_MS);
             needed("P-MODE", Command.STANDBY.bytes(), MODE_MS);
         }
+        return taken;
+    }
+
+    /** @return false when the modem didn't confirm it */
+    private boolean use(Setting setting, String value) throws IOException, InterruptedException {
+        if (optional(setting.key + " " + value, setting.command(value), ANSWER_MS) == null) {
+            return false;
+        }
+        if (value.equals(setting.standard)) {
+            chosen.remove(setting);
+        } else {
+            chosen.put(setting, value);
+        }
+        if (setting == Setting.MAX_ERRORS) {
+            callsLast(value);
+        } else if (setting == Setting.TONES) {
+            onAir = onAir(value);
+        }
+        return true;
+    }
+
+    /** How often it tries also decides how long a call, or a link that has failed, can take to end. */
+    private void callsLast(String tries) {
+        type.tries(Integer.parseInt(tries));
+        tracker.longestCall(type.noAnswerSeconds() * 1_000L + 10_000);
     }
 
     private Set<Feature> with(Feature more) {
@@ -410,6 +454,8 @@ final class Dxp38ModemDriver implements ModemDriver {
         last.put("AMTOR calls", Command.CROSS_CODE.bytes(ALL_CODES));
         last.put("FEC at 100 baud", Command.FEC_SPEED.bytes(0));
         last.put("FEC sent twice", Command.FEC_REPEATS.bytes(2));
+        chosen.keySet().forEach(setting ->
+                last.put("standard " + setting.key, setting.command(setting.standard)));
         try {
             if (tracker.busy() || line.mayHoldText()) {
                 endForGood();
@@ -489,7 +535,7 @@ final class Dxp38ModemDriver implements ModemDriver {
                     line.send(question.bytes());
                 }
                 // Not by CTS: that is off too when the modem has no power.
-                if (line.silentMs() > (tracker.busy() && line.hasTextLeft() ? SILENT_WITH_TEXT_MS : SILENT_MS)) {
+                if (line.silentMs() > (tracker.busy() && line.hasTextLeft() ? type.noAnswerSeconds() * 1_000L + 10_000 : SILENT_MS)) {
                     throw new IOException("The DXP38 stopped answering.");
                 }
             }
@@ -579,6 +625,10 @@ final class Dxp38ModemDriver implements ModemDriver {
         begin();
         try {
             LinkTracker current = connected();
+            if (current.isCalling()) {
+                // That call goes on, and it must still be possible to cancel it.
+                throw new StillSending("The DXP38 is still busy.");
+            }
             if (mycall.isEmpty()) {
                 throw new IOException("The DXP38 needs your callsign to call. Set it under Settings → Program, then "
                         + "connect again.");
@@ -586,41 +636,58 @@ final class Dxp38ModemDriver implements ModemDriver {
             awaitIdle(current);
             // Before the command, so an answer can't come first.
             current.calling(to, longPath);
-            start((longPath ? Command.CALL_LONG_PATH : Command.CALL).bytes(to), current);
+            try {
+                confirmed((longPath ? Command.CALL_LONG_PATH : Command.CALL).bytes(to));
+            } catch (IOException | InterruptedException e) {
+                if (current.linked()) {
+                    // It did call, and the other station was quick.
+                    return;
+                }
+                current.didNotStart();
+                if (!stopNow()) {
+                    current.callGoesOn(to, longPath);
+                    if (e instanceof IOException failure) {
+                        throw new StillSending(aborting ? reason(failure)
+                                : "The DXP38 may still be calling. " + reason(failure));
+                    }
+                }
+                throw e;
+            }
         } finally {
             action.unlock();
         }
     }
 
-    /** Whatever goes wrong, the modem must not be left transmitting. */
-    private void start(byte[] command, LinkTracker current) throws IOException, InterruptedException {
-        boolean taken = false;
-        try {
-            if (ask(command, ANSWER_MS) == null) {
-                throw new IOException("The DXP38 didn't answer " + Command.shown(command[1] & 0xFF) + ".");
-            }
-            taken = true;
-        } finally {
-            if (!taken) {
-                current.didNotStart();
-                stopQuietly();
-            }
-        }
-    }
-
-    private void stopQuietly() {
+    /**
+     * Takes the modem off the air after something that went wrong. An abort or the end of the connection that is
+     * waiting goes first, and does it then. An interrupt is set aside until this is over. Caller holds the action lock.
+     *
+     * @return false when it may still be transmitting
+     */
+    private boolean stopNow() {
         boolean interrupted = Thread.interrupted();
         try {
-            if (isOpen()) {
-                line.send(Command.ABORT.bytes()).isOver(ANSWER_MS);
+            for (int tries = 1; tries <= STOP_TRIES && isOpen() && !aborting; tries++) {
+                try {
+                    if (tries > 1 || line.mayHoldText()) {
+                        line.clearInput("stopping what failed");
+                    }
+                    if (ask(Command.ABORT.bytes(), ANSWER_MS) != null && isDown()) {
+                        return true;
+                    }
+                    debugLog.info("Stop: no answer, or still transmitting (try " + tries + ")");
+                } catch (IOException e) {
+                    debugLog.info("Stop failed: " + reason(e) + " (try " + tries + ")");
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
             }
-        } catch (IOException e) {
-            debugLog.info("Not stopped: " + reason(e));
-        } catch (InterruptedException e) {
-            interrupted = true;
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
+            // Without a connection nobody can stop it, and the program knows about that already.
+            return !isOpen();
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -776,6 +843,16 @@ final class Dxp38ModemDriver implements ModemDriver {
     }
 
     @Override
+    public OnAirSignal onAir() {
+        return onAir;
+    }
+
+    /** @param tones a value of {@link Setting#TONES} */
+    private static OnAirSignal onAir(String tones) {
+        return new OnAirSignal((int) Arrays.stream(tones.split(" ")).mapToInt(Integer::parseInt).average().orElseThrow(), 1);
+    }
+
+    @Override
     public String sendFec(String text, Fec how) throws IOException, InterruptedException {
         if (!fec().allows(how)) {
             throw new IOException("The DXP38 can't send FEC as " + how.label() + ".");
@@ -788,17 +865,20 @@ final class Dxp38ModemDriver implements ModemDriver {
             confirmed(Command.FEC_SPEED.bytes(how.speed() == 200 ? 1 : 0));
             confirmed(Command.FEC_REPEATS.bytes(how.times()));
             current.sendingFec(how);
-            start(Command.FEC.bytes(), current);
-            boolean sending = false;
             try {
+                confirmed(Command.FEC.bytes());
                 awaitFec(current);
                 feeder.add(data, Command.DISCONNECT);
-                sending = true;
-            } finally {
-                if (!sending) {
-                    current.didNotStart();
-                    stopQuietly();
+            } catch (IOException | InterruptedException | RuntimeException e) {
+                current.didNotStart();
+                if (!stopNow()) {
+                    current.fecGoesOn(how);
+                    if (e instanceof IOException failure) {
+                        throw new StillSending(aborting ? reason(failure)
+                                : "The DXP38 may still be sending. Press Abort. " + reason(failure));
+                    }
                 }
+                throw e;
             }
         } finally {
             action.unlock();
@@ -950,6 +1030,29 @@ final class Dxp38ModemDriver implements ModemDriver {
             } finally {
                 action.unlock();
             }
+        }
+    }
+
+    // ---- its settings
+
+    /** The modem confirms each, so it counts at once. */
+    @Override
+    public boolean setParameter(String key, String value) throws IOException, InterruptedException {
+        Setting setting = Setting.named(key);
+        if (setting == null) {
+            return false;
+        }
+        begin();
+        try {
+            if (connected().busy()) {
+                return false;
+            }
+            if (!use(setting, value == null ? setting.standard : Setting.tidy(value))) {
+                throw new IOException("the DXP38 didn't confirm it.");
+            }
+            return true;
+        } finally {
+            action.unlock();
         }
     }
 

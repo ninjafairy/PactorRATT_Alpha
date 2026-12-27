@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.modem;
 
 import com.pactorratt.alpha.serial.SerialByteListener;
+import com.pactorratt.alpha.util.DebugLog;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +14,9 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,6 +71,21 @@ class ModemLogTest {
                 "--   end of the log"), lines.subList(lines.size() - 4, lines.size()));
         assertEquals(500 + 1, alsoTold.size());
         assertEquals("true 3", alsoTold.getFirst());
+    }
+
+    /** Or the windows of an untested modem could do nothing. */
+    @Test
+    void aModemsOwnWindowsGetTheDriverItself() throws Exception {
+        ModemDriver driver = FakeModem.bare("fake")
+                .driver(new DriverContext(new DebugLog(folder), folder, () -> null, null, note -> {
+                }));
+        ModemLog log = ModemLog.start(folder, List.of());
+        ModemDriver watched = log.watch(driver);
+        assertNotSame(driver, watched);
+        assertSame(driver, ModemLog.itself(watched));
+        assertSame(driver, ModemLog.itself(driver));
+        assertNull(ModemLog.itself(null));
+        log.close();
     }
 
     /** A crash must not take the last lines with it. */

@@ -1,0 +1,227 @@
+// Quoted from the command summary of the "PK-232MBX Operating Manual" by AEA and Timewave, and PTROUND from their "PK-900 Gateway Option
+// Supplement". Only line breaks and page headings were left out. What PactorRATT adds is marked as a note.
+
+== ADELAY = 4
+Mode: AMTOR
+
+- "n" - 1 to 9 specifies transmitter key-up delay in 10-millisecond intervals.
+
+ADELAY is the length of time in tens of milliseconds between the time when the PK-232 activates the transmitter's PTT line and the ARQ data begins to flow.
+The ADELAY command allows you to adjust a variable delay, from 10 to 90 milliseconds to handle the PTT (Push-to-Talk) delay of different transmitters.
+In most cases, the default value of 4 (40 milliseconds) is adequate for the majority of the popular HF transmitters.
+If the AMTOR signal strength is good and you observe periodic errors caused by loss of phasing (shown by rephase cycles in the middle of an ARQ contact) during contacts,
+it may be necessary to adjust the ADELAY value.
+
+Be sure that errors and rephasing effects are not caused by the distant station before changing your ADELAY.
+If changing your ADELAY values does not improve link performance, reinstall your original value and ask the other station to try changing his ADELAY.
+
+Because the ARQ mode allows 170 milliseconds for the signal to travel to the distant station and return, increasing ADELAY will reduce the maximum working distance.
+The maximum theoretical range of an ARQ contact is limited to about 25,500 kilometers. Using some of that time as transmit delay leaves less time for signal propagation.
+Thus the maximum distance available is reduced. Regardless of the setting of ADELAY, ARQ (Mode A) AMTOR may not work very well over very short distances, e.g., one or two miles.
+However, in very short distance work, ARQ should not be necessary to achieve error-free copy.
+
+Note by PactorRATT: the manual names only AMTOR here, but the firmware uses it in Pactor too.
+
+== AUDELAY = 2
+Mode: Baudot, ASCII, FEC, FAX and Packet
+
+- "n" - 0 - 120 specifies in units of 10 msec. intervals, the delay between PTT going active and the start of the transmit AFSK audio tones.
+
+In some applications it may be desirable to create a delay from the time that the radio PTT line is keyed and the time that audio is produced from the PK-232.
+Most notably, on HF when an amplifier is used, arcing of the amplifier relay contacts may occur if drive to the amplifier is applied before the contacts have closed.
+If arcing occurs, increase AUDELAY slowly until the arcing stops.
+In VHF or UHF FM operation, some synthesized transceivers may produce undesirable spurious emissions, if audio and PTT are applied at the same time.
+These emissions may be reduced by setting AUDELAY to roughly 1/2 of TXDELAY. Please note that AUDELAY must always be less than TXDELAY.
+It is advisable that AUDELAY be set lower than TXDELAY by a setting of 10. For example, you have determined that a TXDELAY of 20 works well for your transceiver.
+Subtracting 10 from 20 yields 10, which is the recommended setting for AUDELAY. If a setting of AUDELAY of 10 is too short, then set both TXDELAY and AUDELAY higher.
+
+Note by PactorRATT: this manual doesn't name Pactor. The PK-900's manual does.
+
+== ARQTMO = 60
+Mode: AMTOR, Pactor
+
+- “n” - 0 to 250 specifies the number of seconds to send an ARQ SELCALL before automatic transmitter shutdown.
+
+ARQTMO sets the length of time during which your ARQ call will be sent, shutting down automatically. As a general rule, if you can't activate another AMTOR or Pactor station in the default time of 60 seconds, you can probably assume that the other station can't hear your transmission.
+
+== PT200 = ON
+Mode: Pactor
+
+Pactor uses an adaptive data rate selection scheme. The normal data rate is 100 baud. If conditions permit, the data rate will be shifted to 200 baud automatically.
+If the error rate becomes too high at 200 baud the data rate will automatically be reduced to 100 baud.
+There can be conditions where the data rate is frequently shifting, causing a loss in the actual information data rate.
+The command PT200 when off, will prevent the data rate from automatically changing to 200 baud.
+When PT200 is ON (default), the PK-232 will allow automatic data rate selection.
+
+== UCMD 0 = 3
+Mode: All
+
+- “n” - 0 to 4 specifying a User command that may be set.
+
+The UCMD command is similar to the UBIT command. UCMD allows seldom used commands that take numeric arguments (rather than ON/OFF) to be set.
+Presently the functions controlled by UCMD are Pactor settings that most users will never have to change.
+Still they are important enough to some users or application programs that we have included them under the umbrella command UCMD.
+
+UCMD 0: [x] x = 0-30, default 3. Sets the number of correct Pactor packets in a row that must be received before generating an automatic request to change from 100 to 200 baud.
+
+== UCMD 1 = 6
+Mode: All
+
+- “n” - 0 to 4 specifying a User command that may be set.
+
+The UCMD command is similar to the UBIT command. UCMD allows seldom used commands that take numeric arguments (rather than ON/OFF) to be set.
+Presently the functions controlled by UCMD are Pactor settings that most users will never have to change.
+Still they are important enough to some users or application programs that we have included them under the umbrella command UCMD.
+
+UCMD 1: [x] x = 0-30, default 6. Sets the number of incorrect Pactor packets in a row that must be received before generating an automatic request to change from 200 to 100 baud.
+
+== UCMD 2 = 2
+Mode: All
+
+- “n” - 0 to 4 specifying a User command that may be set.
+
+The UCMD command is similar to the UBIT command. UCMD allows seldom used commands that take numeric arguments (rather than ON/OFF) to be set.
+Presently the functions controlled by UCMD are Pactor settings that most users will never have to change.
+Still they are important enough to some users or application programs that we have included them under the umbrella command UCMD.
+
+UCMD 2: [x] x 0-9, default 2. Sets the number of Pactor packets sent in a speed-up attempt.
+
+== UCMD 3 = 5
+Mode: All
+
+- “n” - 0 to 4 specifying a User command that may be set.
+
+The UCMD command is similar to the UBIT command. UCMD allows seldom used commands that take numeric arguments (rather than ON/OFF) to be set.
+Presently the functions controlled by UCMD are Pactor settings that most users will never have to change.
+Still they are important enough to some users or application programs that we have included them under the umbrella command UCMD.
+
+UCMD 3: [x] x = 0-60, default 5. Sets the maximum number of Memory ARQ Pactor packets that are combined to form one good packet. When this number is exceeded, all stored packets are cleared and Memory ARQ is re-initialized. “UCMD 3 0” disables Memory ARQ.
+
+== PTHUFF = 0
+Mode: Pactor
+
+"n" — 0 to 3, specifying a type of compression that may be used in Pactor.
+To enhance the effective data rate in Pactor, a data compression scheme called may be automatically enabled.
+0 - is no compression (default).
+1 - is Huffman encoding.
+2,3 - presently not implemented but reserved for future use.
+
+Instead of using the normal 8 bit ASCII representation of a character, Huffman encoding assigns each character a code that may be as few as 2 bits for the most used characters to as long as 15 bits for the least used characters.
+For English (and most other) languages, the use of Huffman compression results in a smaller number of bits necessary for a given message.
+For messages consisting of non- text information such as computer programs, Huffman compression would need more bits than ASCII and would be less efficient.
+If PTH is set off, Pactor will never use Huffman compression. When PTH is set on, Huffman compression will be used if it is more effective.
+Do not use Huffman compression with binary file transfers as it only works with 7 bit data.
+
+== RXREV = OFF
+Mode: Baudot and ASCII RTTY/AMTOR
+
+- ON — Received data polarity is reversed (mark-space reversal).
+- OFF — Received data polarity is normal.
+
+Use the RXREV Command to invert the polarity of the data demodulated from the received mark and space tones.
+In some cases, you may be trying to copy a station that's transmitting "upside down" although it is receiving your signals correctly. This is especially true when listening to signals in the Short Wave bands. Set RXREV ON to reverse the data sense of received signals.
+RXREV operates only at RBAUD and ABAUD speeds up to 150 baud.
+
+Note by PactorRATT: the firmware uses it in Pactor too. A Pactor signal reads the same either way round, so this is rarely needed.
+
+== TXREV = OFF
+Mode: Baudot/ASCII/AMTOR
+
+- ON - Transmit data polarity is reversed (mark-space reversal).
+- OFF - Transmit data polarity is normal.
+
+Use the TXREV Command to reverse the mark and space in the transmitted AFSK and FSK signals. In some cases, the station you're working may be receiving inverted data although it is transmitting in correct polarity. Set TXREV ON to reverse the sense of your transmitted signals. TXREV only works on ABAUD and RBAUD at speeds up to 150 baud.
+
+Note by PactorRATT: it turns every signal the PK-232 sends around. A Pactor signal reads the same either way round, so this is rarely needed.
+
+== UBIT 17 = OFF
+Mode: All
+
+- "n" - 0 to 255 specifying a User BIT that may be set ON or OFF.
+
+The UBIT is an extension of the CUSTOM command which allows up to 255 ON/OFF functions to be added to the PK-232 without burdening users with a large number of commands.
+The functions controlled by UBIT are not things that most users will ever have to change.
+Still they are important enough to some users or application programs that we have included them under the umbrella command UBIT.
+
+UBIT 17: OFF: Morse, Baudot, ASCII and AMTOR transmissions start when commanded by the user or an application program.
+ON: Morse, Baudot, ASCII and AMTOR transmissions will not begin until the channel is clear of signals. The channel is considered clear when both the DCD and the Squelch input are inactive. The PERSIST and SLOTTIME delay functions are used if PPERSIST is ON, otherwise he DWAIT time is used.
+
+Note by PactorRATT: the firmware looks at it in Pactor too.
+
+== SQUELCH = OFF
+Mode: Packet
+
+- ON - Your PK-232 responds to positive-going squelch voltage.
+- OFF - Your PK-232 responds to negative-going squelch voltage.
+
+Normally, your PK-232 uses its CSMA (Carrier Sense Multiple Access) circuit to decide whether or not it is clear to transmit on a packet channel. If there are non-packet signals on the channel you're using (such as voice), you will want to use true RF-carrier CSMA by monitoring the squelch line voltage from your radio. If SQUELCH is OFF (default) the PK-232 inhibits transmissions when there is a POSITIVE voltage on the Radio connectors squelch input line. When there is no voltage or NO CONNECTION to this pin, the PK-232 allows packets to be sent. When SQUELCH is ON, the PK-232 will inhibit packet transmissions when there is 0 volts applied to the squelch input pin on the Radio connector.
+
+Note by PactorRATT: in Pactor it only matters when UBIT 17 is on.
+
+== ACRRTTY = 71
+Mode: Baudot/ASCII RTTY
+
+- "n" - 0 - 255 specifies the number of characters on a line before a carriage return <CR> is automatically inserted in your transmitted text. Zero (0) disables the function.
+
+When sending Baudot or ASCII RTTY, the ACRRTTY feature automatically sends a carriage return at the first space following the "nth" character or column. Use this option when you are sending and don't want to be bothered by watching the screen or worrying about line length. You should NOT use this option when retransmitting text received from another station; for example, ARRL Bulletins. ACRRTTY is used in AMTOR, except that AMTOR is limited by international telex practices to a maximum of 69 characters per line. If ACRRTTY is set to 71, in AMTOR the automatic carriage return function operates after 69 characters.
+
+Note by PactorRATT: the firmware uses it in Pactor too.
+
+== ALFDISP = ON
+Mode: All
+
+- ON - A line feed character <LF> IS sent to the terminal after each <CR>.
+- OFF - A <LF> is NOT sent to the terminal after each <CR>.
+
+ALFDISP controls the display of carriage return characters received, as well as the echoing of those that are typed in.
+When ALFDISP is ON (default), your PK-232 adds a line feed <LF> to each carriage return <CR> received, if needed.
+If a line feed was received either immediately before or after a carriage return, ALFDISP will not add another line feed.
+Use the PK-232's sign-on message to determine how carriage returns are being displayed. ALFDISP affects your display; it does not affect transmitted data.
+Set ALFDISP ON if the PK-232's sign-on message lines are typed over each other. Set ALFDISP OFF if the PK-232's sign-on message is double spaced.
+ALFDISP is set correctly if the PK-232's sign-on message is single spaced.
+
+== ERRCHAR = $5F
+Mode: AMTOR, Morse, NAVTEX and TDM
+
+"n" - A hexadecimal value from $00-$7F used to denote the error character
+used by the PK-232 for Morse, ARQ, FEC, NAVTEX and TDM.
+
+n is a hex value $00-7F, default $5F (underscore). This is the character that the PK-232 displays when it receives a mutilated character in Morse, ARQ, FEC, NAVTEX or TDM.
+The user may wish to set this character to $2A (asterisk), $07 (bell), $20 (space) or $00 (null). ERRCHAR ON or ER Y restores the default.
+
+Note by PactorRATT: the firmware uses it in Pactor too, for what it hears while listening.
+
+== UBIT 9 = ON
+Mode: All
+
+- "n" - 0 to 255 specifying a User BIT that may be set ON or OFF.
+
+The UBIT is an extension of the CUSTOM command which allows up to 255 ON/OFF functions to be added to the PK-232 without burdening users with a large number of commands.
+The functions controlled by UBIT are not things that most users will ever have to change.
+Still they are important enough to some users or application programs that we have included them under the umbrella command UBIT.
+
+UBIT 9: ON: In AMTOR a received WRU character (FIGS-D) or in Pactor a <CTRL-E> will cause the Auto-Answerback text to be sent regardless of the setting of WRU. In AMTOR this is subject to the setting of the CODE command.
+OFF: In AMTOR and Pactor a received WRU character will have no effect.
+
+== AAB = 
+Mode: Baudot, ASCII, AMTOR
+
+- text - Any combination of characters up to a maximum of 24 characters.
+
+Use the AAB command to enter an acknowledgment text for Baudot, ASCII and AMTOR. AAB sends automatic confirmation in Baudot, ASCII and AMTOR in response to a distant station's WRU? request. Set WRU ON or CUSTOM bit-9 to activate your Auto-AnswerBack. Type "AAB (24-character text)" to store your AnswerBack in memory.
+
+Note by PactorRATT: the PK-900's manual names Pactor too. In Pactor, UBIT 9 switches it on and off.
+
+== PTROUND = OFF
+Mode: PACTOR
+
+OFF Returns the TNC to the PACTOR-Standby mode after a PTSEND transmission.
+ON Returns the TNC to the PACTOR-Listen mode after a PTSEND transmission.
+PTROUND facilitates PACTOR "roundtable" conversations with multiple stations
+using the PTSEND (FEC) mode as opposed to the Connected mode.
+As the unit finishes sending a PTSEND transmission, it normally returns to
+PACTOR Standby mode. If PTROUND is ON, the unit returns to PTLIST instead in
+order to copy another station's PACTOR transmission. PTROUND has no effect
+when PACTOR connection ends-the unit will always return to PACTOR Standby.
+
+Note by PactorRATT: PactorRATT itself makes sure that listening goes on after FEC, whatever this says.

@@ -63,6 +63,12 @@ class OtherModemTest {
     }
 
     @Test
+    void theListGoesByMaker() {
+        assertEquals(List.of("pk232", "pk900", "ptc2", "ptc2e", "ptc2ex", "ptc2pro", "ptc2usb", "ptc3usb", "dragon", "dxp38"),
+                ModemDrivers.builtIn(() -> null).types().stream().map(ModemType::id).toList());
+    }
+
+    @Test
     void connectsWithoutAComPortAndStartsCleanEachTime() throws Exception {
         answers.countDown();
         AppController app = controller();
@@ -141,7 +147,8 @@ class OtherModemTest {
                 () -> app.arqSeize(arq),
                 () -> app.arqHoAfterTxClear(arq),
                 () -> app.confirmLinkAbort(arq, null),
-                () -> app.sendFec(fec, "to all", "FEC", app.cqFec()));
+                () -> app.sendFec(fec, "to all", "FEC", app.cqFec(), () -> {
+                }));
         List<String> asks = List.of("text hello", "text , disconnect", "text BYE, disconnect", "disconnect now ",
                 "disconnect now ", "disconnect now de N0AAA SK", "disconnect now ", "seize", "text , changeover",
                 "abort LINK", "fec P1 100 x2 to all");
@@ -406,7 +413,156 @@ class OtherModemTest {
         answers.countDown();
         Thread.sleep(200);
         assertFalse(app.isTncConnected());
-        assertEquals(List.of("made", "open"), calls);
+        // The answer can come in the same moment. Then the connection is closed again.
+        assertTrue(calls.equals(List.of("made", "open")) || calls.equals(List.of("made", "open", "close")),
+                () -> "" + calls);
+    }
+
+    // ---- the next connect waits until the last connection is cleaned up
+
+    /** Without what is asked of a connected one. */
+    private List<String> connections() {
+        return calls.stream().filter(List.of("made", "open", "cleaning", "clean", "close", "close for exit")::contains)
+                .toList();
+    }
+
+    @Test
+    void aConnectWaitsForACancelledOne() throws Exception {
+        fake.cleaning = new CountDownLatch(1);
+        AppController app = controller();
+        app.connectTnc();
+        await(() -> calls.contains("open"));
+        app.disconnectTnc();
+        await(() -> calls.contains("cleaning"));
+        app.connectTnc();
+        assertTrue(app.isTncBusy());
+        Thread.sleep(200);
+        assertEquals(List.of("made", "open", "cleaning"), connections());
+        answers.countDown();
+        fake.cleaning.countDown();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        assertEquals(List.of("made", "open", "cleaning", "clean", "made", "open"), connections());
+    }
+
+    @Test
+    void aConnectWaitsForADisconnect() throws Exception {
+        answers.countDown();
+        AppController app = controller();
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        fake.cleaning = new CountDownLatch(1);
+        app.disconnectTnc();
+        await(() -> calls.contains("cleaning"));
+        app.connectTnc();
+        Thread.sleep(200);
+        assertEquals(List.of("made", "open", "cleaning"), connections());
+        fake.cleaning.countDown();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        assertEquals(List.of("made", "open", "cleaning", "clean", "close", "made", "open"), connections());
+    }
+
+    /** The waiting one can be cancelled too, and the one after it still waits. */
+    @Test
+    void aWaitingConnectCanBeCancelled() throws Exception {
+        fake.cleaning = new CountDownLatch(1);
+        AppController app = controller();
+        app.connectTnc();
+        await(() -> calls.contains("open"));
+        app.disconnectTnc();
+        await(() -> calls.contains("cleaning"));
+        app.connectTnc();
+        app.disconnectTnc();
+        assertFalse(app.isTncBusy());
+        app.connectTnc();
+        Thread.sleep(200);
+        assertTrue(app.isTncBusy());
+        assertEquals(List.of("made", "open", "cleaning"), connections());
+        answers.countDown();
+        fake.cleaning.countDown();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        assertEquals(List.of("made", "open", "cleaning", "clean", "made", "open"), connections());
+    }
+
+    /** The first one's answer comes after it was cancelled, while the second one is waiting. */
+    @Test
+    void aCancelledConnectDoesNotTakeOver() throws Exception {
+        fake.connectsAnyway = true;
+        AppController app = controller();
+        app.connectTnc();
+        await(() -> calls.contains("open"));
+        app.disconnectTnc();
+        app.connectTnc();
+        Thread.sleep(200);
+        assertEquals(List.of("made", "open"), connections());
+        answers.countDown();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        assertEquals(List.of("made", "open", "close", "made", "open"), connections());
+    }
+
+    @Test
+    void closingTheProgramWaitsForACancelledConnect() throws Exception {
+        fake.cleaning = new CountDownLatch(1);
+        AppController app = controller();
+        app.connectTnc();
+        await(() -> calls.contains("open"));
+        Thread exit = new Thread(app::shutdown);
+        exit.start();
+        await(() -> calls.contains("cleaning"));
+        exit.join(300);
+        assertTrue(exit.isAlive());
+        fake.cleaning.countDown();
+        exit.join(5_000);
+        assertFalse(exit.isAlive());
+        assertEquals(List.of("made", "open", "cleaning", "clean"), connections());
+    }
+
+    /** Disconnecting and then closing the program at once must not cut the first short. */
+    @Test
+    void closingTheProgramWaitsForADisconnect() throws Exception {
+        answers.countDown();
+        AppController app = controller();
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        fake.cleaning = new CountDownLatch(1);
+        app.disconnectTnc();
+        await(() -> calls.contains("cleaning"));
+        Thread exit = new Thread(app::shutdown);
+        exit.start();
+        exit.join(300);
+        assertTrue(exit.isAlive());
+        fake.cleaning.countDown();
+        exit.join(5_000);
+        assertFalse(exit.isAlive());
+        assertEquals(List.of("made", "open", "cleaning", "clean", "close"), connections());
+    }
+
+    /** It may only let go of a modem that didn't connect. */
+    @Test
+    void closingTheDebugMonitorWhileConnectingChangesNothing() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        AppController app = controller();
+        List<Window> monitor = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            // Other tests run at the same time and have windows too.
+            monitor.addAll(List.of(Window.getWindows()));
+            app.openDebugMonitor();
+            List<Window> now = new ArrayList<>(List.of(Window.getWindows()));
+            now.removeAll(monitor);
+            monitor.clear();
+            monitor.addAll(now);
+        });
+        assertEquals(1, monitor.size());
+        app.connectTnc();
+        await(() -> calls.contains("open"));
+        SwingUtilities.invokeAndWait(monitor.getFirst()::dispose);
+        // It hears of that a moment later.
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        answers.countDown();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        fake.listener.linkUp("N0BBB", false);
+        await(app::hasActiveArq);
+        SwingUtilities.invokeAndWait(app::shutdown);
     }
 
     private static void await(BooleanSupplier done) throws InterruptedException {

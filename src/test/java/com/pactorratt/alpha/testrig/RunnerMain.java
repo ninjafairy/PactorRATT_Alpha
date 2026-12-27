@@ -5,6 +5,7 @@ import com.pactorratt.alpha.testrig.Rig.Kind;
 import com.pactorratt.alpha.testrig.Scenarios.Scenario;
 
 import java.io.IOException;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,6 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,10 +25,11 @@ import java.util.stream.Stream;
 /** Runs the scenarios on two stations and writes the captures and a report. See {@code docs/Test_Rig.md}. */
 public final class RunnerMain {
 
-    private static final Set<String> SWITCHES = Set.of("sim", "sim-new-firmware", "sim-patched", "cable", "list");
+    private static final Set<String> SWITCHES = Set.of("sim", "sim-new-firmware", "sim-patched", "cable", "list",
+            "with-reports");
     private static final Set<String> VALUES =
             Set.of("port1", "port2", "call1", "call2", "baud", "only", "compare", "save-baseline", "out", "show",
-                    "modem", "modem2");
+                    "modem", "modem2", "reports");
 
     /** Which firmware each station had, kept with a baseline so its recordings all come from one arrangement. */
     private static final String STATIONS = "stations.txt";
@@ -72,6 +75,9 @@ public final class RunnerMain {
             throw new IllegalArgumentException("Real TNCs need --cable, which says that the two are joined by an "
                     + "audio cable and no radio is connected to either one.");
         }
+        if (out.containsKey("reports") && !out.get("reports").matches("https?://[^/\\s]+/\\S*")) {
+            throw new IllegalArgumentException("--reports needs the whole address, such as https://example.com/checkin/pactorratt.");
+        }
         if (sim && out.containsKey("save-baseline")) {
             throw new IllegalArgumentException("A baseline must come from real TNCs, not simulated ones.");
         }
@@ -87,7 +93,7 @@ public final class RunnerMain {
                 System.out.printf("%-26s %s%n", s.name(), s.about());
             }
             System.out.println("Only when named:");
-            for (Scenario s : Scenarios.extra(modemA)) {
+            for (Scenario s : Scenarios.extra(modemA, modemB)) {
                 System.out.printf("%-26s %s%n", s.name(), s.about());
             }
             return 0;
@@ -108,19 +114,26 @@ public final class RunnerMain {
                 + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")))).toAbsolutePath();
         Files.createDirectories(out.resolve("captures"));
 
-        try (SimAir.Hub hub = real ? null : new SimAir.Hub()) {
-            Station a = station("A", options.getOrDefault("call1", "N0AAA"), out, hub);
-            Station b = station("B", options.getOrDefault("call2", "N0BBB"), out, hub);
+        boolean reporting = options.containsKey("reports") || options.containsKey("with-reports")
+                || chosen.stream().anyMatch(OnAirScenarios::isOne);
+        URI passOnTo = options.containsKey("reports") ? URI.create(options.get("reports")) : null;
+        try (SimAir.Hub hub = real ? null : new SimAir.Hub();
+             ReportCatcher reports = reporting ? new ReportCatcher(passOnTo) : null) {
+            Station a = station("A", options.getOrDefault("call1", "N0AAA"), out, hub, reports);
+            Station b = station("B", options.getOrDefault("call2", "N0BBB"), out, hub, reports);
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 a.stopByForce();
                 b.stopByForce();
             }));
             Rig rig = new Rig(a, b, port1, port2, modemA, modemB,
-                    Integer.parseInt(options.getOrDefault("baud", "0")), real);
+                    Integer.parseInt(options.getOrDefault("baud", "0")), real, reports);
             String modems = modemA == modemB && modemA == Kind.PK232 ? "TNCs" : modemA.id + " and " + modemB.id;
             say((real ? "Real " + modems + " on " + port1 + " and " + port2
                     : "SIMULATED " + modems + ", which prove nothing about real ones")
                     + ", " + chosen.size() + " scenarios, results in " + out);
+            if (reporting) {
+                say("On-air reports are on, marked as simulated, and go to this PC" + (passOnTo == null ? " only" : " and " + passOnTo));
+            }
             int failed = 0;
             for (Scenario scenario : chosen) {
                 if (!runOne(rig, scenario, out)) {
@@ -133,6 +146,12 @@ public final class RunnerMain {
                 say("FAIL  a station had to be stopped by force at the end");
             }
             say(failed == 0 ? "All " + chosen.size() + " passed." : failed + " failed.");
+            if (reporting) {
+                Files.writeString(out.resolve("on-air-reports.txt"), reports.log(), StandardCharsets.UTF_8);
+                long wrong = reports.log().lines().filter(line -> line.contains("  WRONG: ")).count();
+                say(reports.log().lines().count() + " on-air reports in on-air-reports.txt, " + wrong + " against the format");
+                failed += (int) wrong;
+            }
             Files.writeString(out.resolve("report.txt"), report, StandardCharsets.UTF_8);
             boolean saved = !options.containsKey("save-baseline") || saveBaseline(failed, chosen, out, rig);
             return failed == 0 && saved ? 0 : 1;
@@ -189,7 +208,16 @@ public final class RunnerMain {
         if (!Files.exists(baseline)) {
             return "has no baseline: " + baseline;
         }
-        return CaptureScript.difference(script(baseline), CaptureScript.of(capture, rig.a.call, rig.b.call));
+        List<String> recorded = script(baseline);
+        List<String> now = CaptureScript.of(capture, rig.a.call, rig.b.call);
+        return isOld(baseline.getParent()) ? CaptureScript.difference(CaptureScript.withoutSetUp(recorded), CaptureScript.withoutSetUp(now))
+                : CaptureScript.difference(recorded, now);
+    }
+
+    /** Whether it is a PK-232's from before the program read its settings, when it set the same ones each time. */
+    private static boolean isOld(Path baseline) throws IOException {
+        Path connect = baseline.resolve("connect-A.txt");
+        return Files.exists(connect) && Collections.indexOfSubList(script(connect), List.of("cmd HPN", "cmd EAN")) >= 0;
     }
 
     /** The script of a saved capture, whose first line names the two callsigns. */
@@ -262,7 +290,13 @@ public final class RunnerMain {
         }
         List<Scenario> out = new ArrayList<>();
         for (String name : only.split(",")) {
-            out.add(Stream.concat(Scenarios.all(modemA, modemB).stream(), Scenarios.extra(modemA).stream()).filter(s -> s.name().equals(name.trim())).findFirst()
+            if (name.trim().endsWith("*")) {
+                String start = name.trim().replace("*", "");
+                Stream.concat(Scenarios.all(modemA, modemB).stream(), Scenarios.extra(modemA, modemB).stream())
+                        .filter(s -> s.name().startsWith(start)).forEach(out::add);
+                continue;
+            }
+            out.add(Stream.concat(Scenarios.all(modemA, modemB).stream(), Scenarios.extra(modemA, modemB).stream()).filter(s -> s.name().equals(name.trim())).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("No scenario named " + name)));
         }
         return out;
@@ -277,7 +311,7 @@ public final class RunnerMain {
     }
 
     /** A folder with its own copy of the test jar, marked as a cable test station. */
-    private static Station station(String name, String call, Path out, SimAir.Hub hub)
+    private static Station station(String name, String call, Path out, SimAir.Hub hub, ReportCatcher reports)
             throws IOException, URISyntaxException {
         Path jar = Path.of(RunnerMain.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         if (!Files.isRegularFile(jar)) {
@@ -295,6 +329,9 @@ public final class RunnerMain {
         command.add("--enable-native-access=ALL-UNNAMED");
         if (hub != null) {
             command.add("-D" + StationMain.AIR_PORT + "=" + hub.port());
+        }
+        if (reports != null) {
+            command.add("-D" + StationMain.REPORTS + "=" + reports.address());
         }
         command.add("-jar");
         command.add(copy.toString());

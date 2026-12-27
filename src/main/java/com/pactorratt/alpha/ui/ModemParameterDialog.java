@@ -62,8 +62,12 @@ final class ModemParameterDialog extends JDialog {
         JPanel form = new JPanel(new GridBagLayout());
         form.setBorder(new EmptyBorder(10, 0, 0, 0));
         int row = 0;
-        addRow(form, row++, "On the modem", new JLabel(ModemParametersDialog.shown(parameter, modems, "not known yet")));
-        addRow(form, row++, "Factory", new JLabel(ModemParametersDialog.shown(parameter, parameter.factory(), "")));
+        if (parameters.modemShowsThem()) {
+            addRow(form, row++, "On the modem",
+                    new JLabel(ModemParametersDialog.shown(parameter, modems, "not known yet")));
+        }
+        addRow(form, row++, parameters.modemShowsThem() ? "Factory" : "Standard",
+                new JLabel(ModemParametersDialog.shown(parameter, parameter.factory(), "")));
         addRow(form, row++, "Allowed", new JLabel(parameter.allowed()));
 
         String first = chosen != null ? chosen : modems != null ? modems : parameter.factory();
@@ -95,8 +99,8 @@ final class ModemParameterDialog extends JDialog {
         wide.anchor = GridBagConstraints.LINE_START;
         form.add(problem, wide);
 
-        JButton leave = new JButton("Use the modem's own");
-        leave.setToolTipText("PactorRATT then leaves this setting as it is on the modem.");
+        JButton leave = new JButton(parameters.modemShowsThem() ? "Use the modem's own" : "Use the standard");
+        leave.setToolTipText(parameters.modemShowsThem() ? "PactorRATT then leaves this setting as it is on the modem." : null);
         leave.setEnabled(chosen != null);
         leave.addActionListener(e -> {
             dispose();

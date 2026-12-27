@@ -3,6 +3,7 @@ package com.pactorratt.alpha.app;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.onair.ReportServer;
 import com.pactorratt.alpha.serial.SerialPortService;
 import com.pactorratt.alpha.ui.MainWindow;
 import com.pactorratt.alpha.ui.MissingSettingsDialog;
@@ -53,18 +54,19 @@ public final class PactorRattAlphaApp {
     }
 
     public static void main(String[] args) {
-        run(ModemDrivers.builtIn(SerialPortService::new), controller -> {
+        run(ModemDrivers.builtIn(SerialPortService::new), ReportServer.PUBLIC, controller -> {
         });
     }
 
     /**
      * Starts the program.
      *
-     * @param modems    the modems to choose from
-     * @param onStarted told the controller on the event thread, once the main window is up and before
-     *                  auto-connect. Not called when the user cancels or startup fails.
+     * @param modems       the modems to choose from
+     * @param reportServer where on-air reports go, when the user has them on
+     * @param onStarted    told the controller on the event thread, once the main window is up and before
+     *                     auto-connect. Not called when the user cancels or startup fails.
      */
-    public static void run(ModemDrivers modems, Consumer<AppController> onStarted) {
+    public static void run(ModemDrivers modems, ReportServer reportServer, Consumer<AppController> onStarted) {
         Path portableRoot = resolvePortableRoot();
         StatusFile status = new StatusFile(portableRoot, BuildInfo.shownBuild().orElse(null));
         // First thing, on this thread: once main returns, a second copy could pass the check before
@@ -84,7 +86,7 @@ public final class PactorRattAlphaApp {
         SwingUtilities.invokeLater(() -> {
             Started started;
             try {
-                started = startUpToMainWindow(portableRoot, status, modems);
+                started = startUpToMainWindow(portableRoot, status, modems, reportServer);
             } catch (Throwable t) {
                 StartupFailure.fail(t, portableRoot, status);
                 return;
@@ -111,7 +113,7 @@ public final class PactorRattAlphaApp {
 
     /** Runs on the event thread, inside the startup-failure catch. */
     private static Started startUpToMainWindow(Path portableRoot, StatusFile status,
-                                               ModemDrivers modems) {
+                                               ModemDrivers modems, ReportServer reportServer) {
         setLookAndFeel();
         Path configDir = ConfigStore.configDir(portableRoot);
         DebugLog.sweepOldLogs(configDir);
@@ -153,7 +155,7 @@ public final class PactorRattAlphaApp {
             }
         }
 
-        AppController controller = new AppController(portableRoot, configStore, config, modems);
+        AppController controller = new AppController(portableRoot, configStore, config, modems, reportServer);
         MainWindow main = new MainWindow(controller);
         controller.setMainWindow(main);
         DebugLog debugLog = controller.debugLog();

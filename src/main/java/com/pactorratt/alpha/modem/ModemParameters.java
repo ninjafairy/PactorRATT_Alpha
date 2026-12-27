@@ -12,6 +12,14 @@ public interface ModemParameters {
     /** In the order to show, with those of a group together. */
     List<ModemParameter> all();
 
+    /**
+     * False for a modem that can't show its settings. Then {@link #modems} is always null, there are no backups, and the
+     * factory value is what the modem has when the user wants nothing else.
+     */
+    default boolean modemShowsThem() {
+        return true;
+    }
+
     /** What the modem itself had at the last connect, or null when that isn't known. */
     String modems(ModemParameter parameter);
 

@@ -8,9 +8,12 @@ import com.pactorratt.alpha.modem.Feature;
 import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemOption;
+import com.pactorratt.alpha.modem.ModemParameters;
+import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.ModemTool;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.StartupWarning;
 import com.pactorratt.alpha.modem.TrafficReader;
 
@@ -43,6 +46,8 @@ public final class Pk232Modem implements ModemType {
                     .formerly("displayStartup")
                     .withTip("Show the PK-232's startup text and its firmware and hardware ($0009) on connect.");
 
+    private volatile int callSeconds = 60;
+
     /** One for as long as the program runs, because a check outlives its window. */
     private final PdBugCheck pdBugCheck = new PdBugCheck();
 
@@ -64,6 +69,11 @@ public final class Pk232Modem implements ModemType {
     @Override
     public String name() {
         return "PK-232";
+    }
+
+    @Override
+    public String folder() {
+        return ModemFolder.NAME;
     }
 
     @Override
@@ -89,10 +99,17 @@ public final class Pk232Modem implements ModemType {
         return Pk232ModemDriver.FEC_WITH_PD_BUG;
     }
 
-    /** ARQTMO's default. */
+    /** ARQTMO, as it was on the last TNC, or its factory value. */
     @Override
     public int noAnswerSeconds() {
-        return 60;
+        return callSeconds;
+    }
+
+    /** @param seconds what ARQTMO is now, or null when the TNC doesn't say */
+    void calls(String seconds) {
+        if (seconds != null) {
+            callSeconds = Math.max(1, Integer.parseInt(seconds));
+        }
     }
 
     @Override
@@ -112,14 +129,15 @@ public final class Pk232Modem implements ModemType {
 
     @Override
     public StartupWarning startupWarning() {
-        return new StartupWarning("Wipe all your settings on your PK-232",
-                "The program should properly exit host mode when closed normally.");
+        return new StartupWarning("Change some settings on your PK-232 while it is connected",
+                "The program should put them back and exit host mode when closed normally.\n"
+                        + "After a crash, it does that at the next connect.");
     }
 
     @Override
     public String macroHelp() {
         return "For the PK-232: \\XX payload sends a Host command. The first space after the mnemonic is\n"
-                + "removed, same as in config.ini. OP, MM, and AE are refused.";
+                + "removed, same as in init.ini. OP, MM, and AE are refused.";
     }
 
     @Override
@@ -139,11 +157,22 @@ public final class Pk232Modem implements ModemType {
 
     @Override
     public void prepareFiles(Path configDir) throws IOException {
-        new HostCommandIni(configDir).ensureFile();
+        new InitFile(configDir).ensure();
+    }
+
+    @Override
+    public ModemParameters parameters(Path configDir, OptionValues options) {
+        return new Parameters(configDir);
+    }
+
+    @Override
+    public SettingsVisit visitSettings(DriverContext context, OptionValues options, ModemPrompts prompts)
+            throws IOException, InterruptedException {
+        return new Pk232ModemDriver(context, this).visit(options, prompts);
     }
 
     @Override
     public ModemDriver driver(DriverContext context) {
-        return new Pk232ModemDriver(context);
+        return new Pk232ModemDriver(context, this);
     }
 }

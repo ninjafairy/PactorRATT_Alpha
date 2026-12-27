@@ -1,6 +1,6 @@
 # PTC settings: init file, backups and editor
 
-For the SCS PTC-II and PTC-IIe. The PK-232 and its `config.ini` stay as they are.
+For the SCS PTC-II and PTC-IIe. The PK-232, the PK-900 and the HAL DXP38 have the same idea since 2026-12-24, with their own files and rules: [PK232_Pactor_Settings.md](PK232_Pactor_Settings.md), [PK-900](Drivers/PK-900.md), [DXP38](Drivers/DXP38.md).
 
 **Status:** built, and tested on a real PTC-II and PTC-IIe on 2026-12-23. The manuals are still to do.
 

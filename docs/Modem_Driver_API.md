@@ -42,6 +42,7 @@ The API grows as code moves, so it never has an action that no driver performs y
 | `OpenResult` | Connected (model, callsign read back), refused, failed or cancelled |
 | `Feature` | What only some modems can do |
 | `Fec`, `FecMode`, `FecAbility` | One way to send FEC (Pactor level, speed, cycle, repeats), one with a name of its own, and all that a modem can do |
+| `OnAirSignal` | What a connected modem puts on the air: the middle of its tones, and the highest Pactor level it is set up to reach |
 | `ModemOption`, `OptionValues` | Something the user can set for one modem, and the values. `ComPortOptions` has the usual ones for a modem on a COM port |
 | `ModemAction`, `StartupWarning` | What a driver can explain in a button's tip, and its part of the warning at every start |
 | `ModemTool`, `ToolHost` | An entry in Dev Tools that belongs to the modem, and what it gets from the program |
@@ -65,11 +66,13 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 `ModemOption.leftToModem` is for a number that the modem keeps itself until the user sets one, such as the PTC-II's audio levels. The settings window shows what the modem has (`ModemType.modemsOwn`), and that isn't saved as the user's choice.
 
-**The modem's own settings.** A modem that has `ModemType.parameters` gets a settings editor: `ModemParameter` is one setting, with the manual's text and what it may be, `ModemParameters` keeps what the user wants instead of the modem's own, and `ModemDriver.setParameter` changes one on a connected modem. `ModemType.visitSettings` goes to the modem without connecting, to restore a `SettingsBackup`.
+**The modem's own settings.** A modem that has `ModemType.parameters` gets a settings editor: `ModemParameter` is one setting, with the manual's text and what it may be, `ModemParameters` keeps what the user wants instead of the modem's own, and `ModemDriver.setParameter` changes one on a connected modem. `ModemType.visitSettings` goes to the modem without connecting, to restore a `SettingsBackup`. A modem that can't show its settings, such as the DXP38, says so with `ModemParameters.modemShowsThem`: the editor then has no column for what the modem has, and nothing to restore.
 
 **Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
 
 **FEC.** `ModemType.fec` says what is sure before connecting, and `ModemDriver.fec` what the connected modem can do, which may be more: a PK-232 without the PD bug, or a license. A driver lists named ways, and every custom way it can do. The program builds the FEC window, the **Custom FEC** popup and the CQ editor from that list, so the popup never offers what doesn't go together. It keeps the user's choices for each modem (`FecSettings`), and sends the standard way when the modem can't do what was chosen.
+
+**On-air reports.** `ModemDriver.onAir` gives the middle of the modem's two tones in Hz and the highest Pactor level a link can reach with its settings as they are now. The program adds the tones to the dial frequency and reports that ([On_Air_Reports_Plan.md](On_Air_Reports_Plan.md) has the values for each modem). It is asked on the event thread, so a driver works it out when it connects and after each `setParameter`, and only returns it.
 
 **A feature that turns out to be missing.** `ModemType.features` says what this kind of modem can do as far as anyone knows. If a connected one can't do something after all, such as a DXP38 whose firmware has no Listen any more, `ModemDriver.missing` says so and the program hides it.
 
@@ -77,7 +80,7 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 - The driver needs to do nothing for this. A `debugLog.info` where it decides something makes the log easier to follow.
 - `python src/test/tools/read_modem_log.py LOG` makes such a log readable.
-- What the program holds is then a wrapper around the driver, so a tool window of the driver's own must not cast `ToolHost.modem`.
+- What the program holds is then a wrapper around the driver. `ToolHost.modem` gives the driver itself, because a modem's own windows need more of it than `ModemDriver` has.
 
 **Picking another modem** works only while disconnected. Its tool windows close, the Debug Monitor switches over, and every open window shows what the new modem can do.
 
@@ -94,12 +97,12 @@ The API grows as code moves, so it never has an action that no driver performs y
 | Action | What it does |
 |---|---|
 | `setListen` | Keeps the modem listening or not. During a call, link or FEC send the driver only takes note, and sees to it afterwards |
-| `call`, `cancelCall` | Start and stop calling a station |
+| `call`, `cancelCall` | Start and stop calling a station. `call` throws `StillSending` when it failed and the modem may be calling all the same, so that Cancel stays |
 | `sendText` | Send committed text |
 | `sendThenDisconnect`, `sendThenChangeover` | Send text, then disconnect or hand over once it has all been sent |
 | `disconnectNow` | Drop unsent text and disconnect, whichever end is sending. May sign off first |
 | `changeoverNow`, `seize` | Hand the link over now, or take it |
-| `sendFec` | Send FEC, in one of the ways the driver lists. An event says when it is over |
+| `sendFec` | Send FEC, in one of the ways the driver lists. An event says when it is over. If it fails, the driver stops the modem, or throws `StillSending` when it couldn't, so that Abort stays on |
 | `abort` | Force a link or an FEC send down, trying for a while |
 | `transmitInhibited`, `setTransmitInhibit` | Only with that feature |
 | `mailboxOn`, `turnMailboxOff` | Only with that feature |
@@ -113,10 +116,12 @@ An action returns what it did in the modem's own words. The program writes the r
 ## Threading
 
 - Calls block. Never make them on the event thread, except `isOpen`.
-- Interrupting the thread cancels an open.
+- Interrupting the thread cancels an open. The driver then gives the modem its own settings back and closes the port before it throws.
+- One connection at a time: the program opens the next one only when `close`, or a cancelled `open`, of the last one has returned. Closing the program waits up to 6 s for them.
 - One action at a time. The driver's own polls may run between the steps of one. An abort stops an action that is partway, and any that are waiting.
 - A send returns when the modem has accepted the text, not when it is on the air.
 - Events arrive one at a time, in order, on a driver thread. The program moves them to the event thread.
+- `close` ends a call, a link or an FEC send before it lets the modem go.
 - After `close`, no more events come.
 
 ## What comes next
@@ -132,6 +137,8 @@ An action returns what it did in the modem's own words. The program writes the r
 | 6 | A second modem, the SCS PTC-II ([PTC-II_Plan.md](PTC-II_Plan.md)). The FEC rework comes first, for both modems | Done, except for the manuals |
 | 7 | The settings editor, and the SCS PTC-IIe ([PTC_Settings_Plan.md](PTC_Settings_Plan.md)) | Done, except for the manuals |
 | 8 | Six more modems, written from their manuals ([Drivers](Drivers)) | Written. Waits for volunteers |
+| 9 | The settings editor for the PK-232 and the DXP38, and the [PK-900](Drivers/PK-900.md) as its own modem ([PK232_Pactor_Settings.md](PK232_Pactor_Settings.md)) | Written, and tried on simulated modems. The PK-232 is next ([plan](Test_Plan_PK232_Settings.md)) |
+| 10 | The DSP-2232 | Later |
 
 Every step matched the baseline on two real TNCs, all 43 scenarios, before the next began. So did the FEC rework after them, which added a 44th, `connect-first-time`.
 
@@ -156,6 +163,23 @@ What has changed for the user so far:
 - FEC rework: a CQ goes out the way the CQ editor says, not the way the FEC window has selected.
 
 - The PTC-II can be picked under **Settings → Modem**. Nothing changes for a PK-232.
+- Step 9: the PK-232 gets its own settings back at disconnect. Before, it kept PactorRATT's. Connecting takes some seconds longer, because its settings are read first.
+- Step 9: compression (`PTHUFF`) is on by default. Before, PactorRATT always turned it off. The TNC only uses it where it makes the text shorter.
+- Step 9: the start-up warning says that settings are changed while connected and put back. It used to say that they are wiped.
+- Step 9: connecting again right after a disconnect or a cancelled connect waits until the modem has its settings back. Before, the second try could find the port busy.
+- Step 9: closing the Debug Monitor while connecting no longer leaves the program deaf to what the modem reports.
+- Step 9: `config.ini` is replaced by `init.ini` in the modem's own folder. The old lines are taken over once.
+- Step 9: who used a PK-900 as "PK-232" has to pick "PK-900" once.
+
+After the [red team report](Red_Team_Report.md), 2026-12-25:
+
+- A PK-232 or PK-900 is taken off the air when a call or an FEC send fails, and before it is let go. If a failed call can't be stopped, the Calling window and Cancel stay. A lost answer no longer turns Abort off during FEC.
+- The SCS and DXP38 drivers do the same after a call or an FEC send that failed. The SCS ones also check that a cancelled call has stopped, and none of them lets a second **Begin ARQ** take Cancel away from a call that goes on.
+- The Calling window stays until the modem has stopped calling. If it doesn't, a message says so and Cancel works again.
+- An ARQ window closed with Abort stays open if the abort fails.
+- Disconnecting the TNC ends the ARQ window, and asks first during a link. So does a change to the modem's connection settings.
+- Exit asks during a call or an FEC send too.
+- Send FEC and CQ are off during a send. FEC text goes on the transcript once the modem has taken it, and back into App TX if it doesn't.
 
 ## PTC-II control map
 
@@ -167,7 +191,7 @@ What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All o
 | Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed, `JHOST0`, then those are read at the prompt, and set there if one isn't right. After a macro or Debug Monitor command that may have changed a setting, all 63 are read and compared |
 | Listen on / off | `%L 1` / `%L 0`. The modem goes back to listening by itself after a link or FEC |
 | Call | `C CALL`, with `!` in front for long path |
-| Cancel a call, Abort | `#DD` |
+| Cancel a call, Abort, a call or FEC that failed | `#DD`, again every 2.5 s until the status shows that it is over: up to 4 times, or 8 for Abort |
 | Send text | Text packets of up to 256 characters, CR line ends |
 | CHO after traffic, Canned CHO | The text if any, `%Q` |
 | Dump traffic & CHO NOW! | `%C`, `%Q` |
@@ -178,16 +202,16 @@ What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All o
 
 ## PK-232 control map
 
-What the program sends, taken from the recordings in `src/test/resources/pk232-baseline`. `OP` polls are left out.
+What the program sends, taken from the recordings in `src/test/resources/pk232-baseline`, except for connecting and disconnecting, which are newer than those. `OP` polls are left out.
 
 | Action | Sent |
 |---|---|
-| Connect | Autobaud `*`, Host Mode entry if needed, `AE6` and four `MM`, then `HPN` `EAN` `PBY` `PH0` `WON` `ML` `Mf` `AA` `Pt` `UB10 ON`, `XOY` if XMIT enable on launch is set, the `[INIT]` lines, then `ML` and `XO` to read back |
-| Disconnect from the TNC menu | `HON` |
-| Program exit | `UB10 N`, `HON` |
+| Connect | Autobaud `*`, Host Mode entry if needed, `AE6` and four `MM`, all settings read, those set that aren't right already and each read back, `Pt`, `XOY` if XMIT enable on launch is set, the `[COMMANDS]` lines, then `ML` and `XO` to read back. More in [Alpha_Init_Sequence.md](Alpha_Init_Sequence.md) |
+| Disconnect from the TNC menu, program exit | `TC`, `RC` if `OP` shows a call, link or FEC, up to 4 rounds. Then the TNC's own value for each setting that was changed, `HON` |
 | Listen on / off | `PN` / `Pt` |
 | Call | `PG` + callsign, with `!` in front for long path |
-| Cancel a call | `TC`, `RC`, then `PN` if Listen is on |
+| Cancel a call | `TC`, `RC`, up to 4 rounds until `OP` shows that it is over, then `PN` if Listen is on |
+| A call or FEC that failed, if `OP` shows that the TNC is in it | `TC`, `RC`, the same way |
 | No answer, Listen on | `PN`, once the TNC gives up |
 | Send text | Channel 0 data, CR line ends, 330 characters a block |
 | CHO after traffic | Compose text if any, then `$1A` in a block of its own |
@@ -201,7 +225,7 @@ What the program sends, taken from the recordings in `src/test/resources/pk232-b
 | Exit during a link, Disconnect | `AG` if IRS, `TC`, `$04` |
 | Seize | `AG` |
 | Abort | `TC`, `RC`, up to 10 rounds until `OP` shows the link or FEC is down |
-| First connect to new firmware | After the setup: `XO`, `XON` if transmitting was allowed, `PD1,3`, 32 random characters + `$04`, then `XOY` once the TNC has left FEC |
+| First connect to new firmware | After the setup: `XO`, `XON` if transmitting was allowed, `PH0` if compression is on, `PD1,3`, 32 random characters + `$04`, `PH1` again, then `XOY` once the TNC has left FEC |
 | FEC and CQ | `PD`, `PD1,1` (Fast) or `PD2,2` (200 baud), then text + `$04` in one block. Without the PD bug, `PD` or any `PDn,x` |
 | After a link or FEC, Listen on | `PN` if the TNC is in standby. A station that was called while listening goes back by itself |
 | XMIT Inhibit on / off | `XON` / `XOY` |

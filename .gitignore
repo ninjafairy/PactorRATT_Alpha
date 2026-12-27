@@ -25,3 +25,6 @@ config/modems/
 
 # SCS's own manual, copyrighted. Get it from SCS and keep it here.
 docs/SCS PTC-II/
+
+# Firmware images, AEA's and Timewave's copyright. Only on the owner's computer.
+/firmware/

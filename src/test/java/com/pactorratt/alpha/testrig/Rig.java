@@ -5,7 +5,6 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.config.MacroFile;
-import com.pactorratt.alpha.modem.pk232.HostCommandIni;
 import com.pactorratt.alpha.modem.pk232.PdBugResults;
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.Fec;
@@ -14,8 +13,11 @@ import com.pactorratt.alpha.modem.ModemOption;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
+import com.pactorratt.alpha.modem.pk900.Pk900Modem;
+import com.pactorratt.alpha.radio.Frequency;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +38,7 @@ final class Rig {
     static final class Kind {
 
         static final Kind PK232 = new Kind(new Pk232Modem(), "<C>", "XO Y");
+        private static final Kind PK900 = new Kind(new Pk900Modem(), "<C>", "XO Y");
 
         final ModemType type;
         final String id;
@@ -55,6 +58,9 @@ final class Rig {
             if (id.equals(PK232.id)) {
                 return PK232;
             }
+            if (id.equals(PK900.id)) {
+                return PK900;
+            }
             List<ModemType> all = ModemDrivers.builtIn(() -> null).types();
             ModemType type = all.stream().filter(t -> t.id().equals(id)).findFirst().orElseThrow(() ->
                     new IllegalArgumentException("No modem named " + id + ". There are "
@@ -63,15 +69,21 @@ final class Rig {
             return new Kind(type, null, type.macroHelp().isEmpty() ? null : "%V");
         }
 
+        /** The same Host Mode and nearly the same windows. */
+        boolean isAea() {
+            return this == PK232 || this == PK900;
+        }
+
         boolean canSend(Fec how) {
             return type.fec().allows(how);
         }
     }
 
+
     /**
      * How station A is set up for a scenario. B always has the plain setup.
      *
-     * @param initLines  extra {@code [INIT]} lines in {@code config.ini}
+     * @param initLines  Host commands in a PK-232's {@code init.ini}
      * @param xmitEnable the XMIT enable on launch setting
      * @param badPort    A's COM port doesn't exist, so it stays disconnected
      */
@@ -88,11 +100,16 @@ final class Rig {
     /** For both, or 0 for the usual speed of each. */
     private final int baud;
     private final boolean real;
+    /** Gets the stations' on-air reports, or null when they have them off. */
+    final ReportCatcher reports;
+    private int dials;
     private Setup current;
     /** Those that have been asked about their untested modem since they were started. */
     private final Set<Station> agreed = new HashSet<>();
 
-    Rig(Station a, Station b, String portA, String portB, Kind modemA, Kind modemB, int baud, boolean real) {
+    Rig(Station a, Station b, String portA, String portB, Kind modemA, Kind modemB, int baud, boolean real,
+        ReportCatcher reports) {
+        this.reports = reports;
         this.modemA = modemA;
         this.modemB = modemB;
         this.a = a;
@@ -101,6 +118,11 @@ final class Rig {
         this.portB = portB;
         this.baud = baud;
         this.real = real;
+    }
+
+    /** Another one each time, so that tuning to it is always a change. */
+    String nextDial() {
+        return "14" + String.format("%03d", 200 + ++dials % 100);
     }
 
     /** A time limit: short for the simulated TNCs, long enough for Pactor at 100 baud for real ones. */
@@ -158,8 +180,8 @@ final class Rig {
         if (baud != 0) {
             set(kind.type, modem, "baudRate", baud);
         }
-        if (kind == Kind.PK232) {
-            modem.set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, setup.xmitEnable());
+        if (kind.isAea()) {
+            set(kind.type, modem, Pk232Modem.XMIT_ENABLE_ON_LAUNCH.key(), setup.xmitEnable());
         }
         config.setCommitMode(CommitMode.LINE);
         config.setListenOnStart(false);
@@ -174,17 +196,24 @@ final class Rig {
         config.setCqRepeat(2);
         // Never a real logging program: a test contact must not reach a real log.
         config.setLoggingProgram(LoggingProgram.NONE);
+        config.setFrequency(new Frequency(new BigDecimal("14088")));
+        config.setOnAirReports(reports != null);
+        // Nobody's: the south pole.
+        config.setGridSquare("AA00aa");
         int x = s == a ? 20 : 720;
         config.setWindowMain(x + ",20,460,560");
         config.setWindowArq((x + 60) + ",200,640,520");
         config.setWindowFec((x + 60) + ",120,715,520");
         store.save(config);
 
-        HostCommandIni ini = new HostCommandIni(store.configDir());
-        Files.deleteIfExists(ini.file());
-        ini.ensureFile();
-        Files.writeString(ini.file(), setup.initLines().replace("\n", "\r\n"),
-                StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        if (kind.isAea()) {
+            Path init = store.configDir().resolve("modems").resolve(kind.type.folder()).resolve("init.ini");
+            Files.deleteIfExists(init);
+            kind.type.prepareFiles(store.configDir());
+            // Its last part is for these.
+            Files.writeString(init, setup.initLines().replace("\n", "\r\n"),
+                    StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        }
         knownFirmware(store.configDir());
         MacroFile macros = new MacroFile(store.configDir(), "");
         Files.deleteIfExists(macros.file());
@@ -209,6 +238,8 @@ final class Rig {
         for (String firmware : List.of("93 03 05 C2", "93 12 01 C2", "95 09 13 C2", "98 08 10 C2")) {
             results.save(firmware, PdBugResults.Result.BUG);
         }
+        new com.pactorratt.alpha.modem.pk900.PdBugResults(configDir).save("95 09 15 E3",
+                com.pactorratt.alpha.modem.pk900.PdBugResults.Result.BUG);
     }
 
     // ---- moves

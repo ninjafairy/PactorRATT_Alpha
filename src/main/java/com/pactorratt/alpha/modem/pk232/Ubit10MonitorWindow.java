@@ -159,7 +159,7 @@ final class Ubit10MonitorWindow extends JFrame implements ToolHost.Watcher {
         work("ubit10-query", () -> {
             Boolean enabled = null;
             try {
-                enabled = TncInitializer.parseUbitEnabled(
+                enabled = isOn(
                         session.sendCommand("UB10", Pk232ModemDriver.COMMAND_TIMEOUT_MS).text());
                 host.debugLog().info("UBIT 10 query: " + (enabled == null ? "(unknown)" : enabled));
             } catch (InterruptedException e) {
@@ -183,9 +183,10 @@ final class Ubit10MonitorWindow extends JFrame implements ToolHost.Watcher {
         work("ubit10-set", () -> {
             String error = null;
             try {
+                Pk232ModemDriver.changing(host, command);
                 HostSession.CommandResponse response =
                         session.sendCommand(command, Pk232ModemDriver.COMMAND_TIMEOUT_MS);
-                Boolean now = TncInitializer.parseUbitEnabled(response.text());
+                Boolean now = isOn(response.text());
                 if (!response.ok() && now == null) {
                     error = command + " failed, status=0x" + Integer.toHexString(response.statusCode);
                 } else if (now != null && now != enable) {
@@ -202,6 +203,11 @@ final class Ubit10MonitorWindow extends JFrame implements ToolHost.Watcher {
             String result = error;
             SwingUtilities.invokeLater(() -> done.accept(result));
         });
+    }
+
+    private static Boolean isOn(String reply) {
+        String value = Setting.named("UBIT 10").read(reply);
+        return value == null ? null : value.equals(Setting.ON);
     }
 
     private static void work(String name, Runnable work) {

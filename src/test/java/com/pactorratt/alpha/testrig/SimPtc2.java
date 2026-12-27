@@ -103,6 +103,14 @@ final class SimPtc2 extends TestLink {
     private final Deque<Fault> faults = new ArrayDeque<>();
     /** Settings it won't take a value for at its prompt. */
     final Set<String> refused = new HashSet<>();
+    /** {@code #DD} does nothing. */
+    volatile boolean deafToStop;
+    /** It calls, but says that it doesn't. */
+    volatile boolean deniesCalls;
+    volatile boolean takesNoText;
+    /** No answer to this command arrives, however often it is sent again. */
+    volatile String silentAbout;
+    volatile int callTimeoutMs = CALL_TIMEOUT_MS;
 
     // ---- the modem
 
@@ -124,6 +132,7 @@ final class SimPtc2 extends TestLink {
     private int headers;
     private boolean escaped;
     private int lastCounter = -1;
+    private boolean silent;
     private byte[] lastReply = {};
     private final Deque<byte[]> news = new ArrayDeque<>();
 
@@ -247,6 +256,11 @@ final class SimPtc2 extends TestLink {
 
     synchronized boolean onTheAir() {
         return mode == ARQ || mode == FEC || now() < linkEnds;
+    }
+
+    /** It gives up by itself what it is doing. */
+    synchronized void giveUp() {
+        stop();
     }
 
     synchronized void startFec() {
@@ -528,10 +542,11 @@ final class SimPtc2 extends TestLink {
             lastCounter = counter;
             byte[] data = Arrays.copyOfRange(got, 3, end);
             int channel = got[0] & 0xFF;
+            silent = new String(data, StandardCharsets.US_ASCII).equals(silentAbout);
             lastReply = (got[1] & 1) == 0 ? text(channel, data)
                     : command(channel, new String(data, StandardCharsets.US_ASCII));
         }
-        if (fault == Fault.ANSWER_LOST) {
+        if (fault == Fault.ANSWER_LOST || silent) {
             return;
         }
         byte[] reply = lastReply.clone();
@@ -608,6 +623,8 @@ final class SimPtc2 extends TestLink {
         commands.add("text " + data.length);
         if (channel != PACTOR) {
             wrong.add("text to channel " + channel + ", which would go out as Packet");
+        } else if (takesNoText) {
+            return says(channel, 2, "TNC BUSY - LINE IGNORED");
         } else if (peer != null || mode == FEC) {
             tx.add(new String(data, StandardCharsets.ISO_8859_1));
         }
@@ -662,10 +679,13 @@ final class SimPtc2 extends TestLink {
                 }
                 longPath = part[1].startsWith("!");
                 calling = part[1].replace("!", "").toUpperCase(Locale.ROOT);
-                callEnds = now() + CALL_TIMEOUT_MS;
+                callEnds = now() + callTimeoutMs;
                 callEnding = false;
                 lastPeer = calling;
                 begin(ARQ);
+                if (deniesCalls) {
+                    return says(channel, 2, "INVALID COMMAND");
+                }
             }
             case "D" -> {
                 if (peer == null) {
@@ -705,7 +725,9 @@ final class SimPtc2 extends TestLink {
         String[] part = command.split(" ", 2);
         String value = part.length > 1 ? part[1] : "";
         if (part[0].equals("DD")) {
-            dirtyDisconnect();
+            if (!deafToStop) {
+                dirtyDisconnect();
+            }
         } else if (part[0].equals("D")) {
             if (mode == FEC || peer != null) {
                 tx.add(DISCONNECT);

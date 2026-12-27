@@ -1,0 +1,57 @@
+// Quoted from HAL Communications' Engineering Document E2005 Rev. D, "DSP Modem Serial Interface", 3.3 and 3.4. Only page headings and line breaks
+// were left out. What PactorRATT adds is marked as a note.
+
+== SPEED
+CMD $80F0: Set P-MODE Speed. This command sets the P-MODE ARQ speed to 100, 200 or AUTO. The default setting is 2 (AUTO).
+
+== MAX UP
+CMD $80F2: Set P-MODE Max Up. Max Up is the number of correct 100 baud data blocks that must be received without error before the IRS station signals the ISS to change to 200 baud. The default setting is 3.
+
+== MAX DOWN
+CMD $80F4: Set P-MODE Max Down. Max Down is the number of corrupted 200 baud data blocks received in a row before the IRS signals a change to 100 baud. The default setting is 6.
+
+== MAX TRY
+CMD $80F3: Set P-MODE Max Try. Max Try is the maximum number of blocks transmitted after a change 200 without receiving an ACK. If Max Try is exceeded, the ISS station falls back to 100 baud. The default setting is 2.
+
+== MAX ERRORS
+CMD $80F5: Set P-MODE Max Errors. This parameter is the maximum number of corrupted blocks received before dropping the link. This parameter also sets the number of transmissions when calling a remote station before abandoning the attempt. The default setting is 80.
+
+== MEMORY ARQ
+CMD $80F8: Set P-MODE Memory ARQ. This command sets the number of data blocks accumulated for Memory ARQ reconstruction. The default setting is 30.
+
+== HUFFMAN
+CMD $80C9/$80D9: Enable P-MODE Huffman compression. When ON, P-MODE may use Huffman data compression on transmit data. When OFF, Huffman compression is disabled. Note that this only controls the transmit data direction. The P-MODE receive routine always accepts and decodes Huffman compressed data packets even if this option is OFF.
+
+== CS DELAY
+CMD $80F1: Set P-MODE CS Delay. This command sets the CS signal delay in ms for the IRS station. The default setting is 30 ms.
+
+== CONTROL DELAY
+CMD $80E0: Set Control Delay. In CCIR 476 and 625, this delay is the number of ms delay added by the IRS before transmitting the CS characters. The default setting is 50 ms.
+
+Note by PactorRATT: HAL's document names only AMTOR here (CCIR 476 and 625). Whether it also counts in P-MODE isn't known. Your log can show it.
+
+== TRANSMIT DELAY
+CMD $80E1: Set Transmit Delay. In CCIR 476 and 626, this is the delay in ms between PTT closing and the start of the audio tones. The default setting is 10 ms.
+
+Note by PactorRATT: HAL's document names only AMTOR here (CCIR 476 and 625). Whether it also counts in P-MODE isn't known. Your log can show it.
+
+== AUDIO DELAY
+CMD $80E2: Set Audio Delay. In CCIR 476 and 625, this is the delay in ms between the start of audio tones and the start of the first data bit. The default setting is 2 ms.
+
+Note by PactorRATT: HAL's document names only AMTOR here (CCIR 476 and 625). Whether it also counts in P-MODE isn't known. Your log can show it.
+
+== TONES
+CMD $80EC: Set MARK/SPACE Frequency. This command sets the MARK and SPACE frequencies for transmit and receive. The frequency may be set to any value between 300 and 3000 Hz. The defaults are 2125/2295 for the ham version and 1785/1615 for the commercial versions.
+
+Note by PactorRATT: Pactor needs the two 200 Hz apart, so PactorRATT sets 2100 and 2300 Hz. HAL's own program has these for P-MODE too.
+
+== FILTER
+CMD $80EB: Set filter BW. This command sets the receive MARK and SPACE filter bandwidths and the low pass filter output bandwidth. For CCIR 476, 75 Hz (option 1) is recommended. For P-MODE, 100 Hz (option 2) is suggested. For Baudot, 55 Hz (option 0) is recommended.
+
+Note by PactorRATT: PactorRATT sets 2, as HAL suggests for P-MODE.
+
+== NORMAL TONES
+CMD $804B/$805B: When ON, the NORMAL Clover tones are used and FSK is transmitted with MARK sent as the MARK frequency. When OFF, the Clover tones and FSK tones are REVERSED. Note that a station using NORMAL tones and LSB can link with a second station running REVERSE tones and USB. However, if both stations are running LSB or USB, then they must also be using the same tones to link properly.
+
+== FSK OUTPUT
+CMD $80CB/$80DB: When ON, the FSK output is NORMAL where the MARK is a short to ground (LOW) and the SPACE is TTL HIGH or OPEN CIRCUIT (DSP4100 board jumper option). If OFF, the MARK and SPACE states are reversed. Except for the direct FSK keyed output, no other DSP4100 operation is effected by this command.

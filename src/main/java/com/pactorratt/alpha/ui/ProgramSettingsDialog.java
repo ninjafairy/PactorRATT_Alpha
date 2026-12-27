@@ -5,7 +5,9 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.Feature;
+import com.pactorratt.alpha.onair.OnAirReport;
 import com.pactorratt.alpha.radio.FrequencyUnit;
+import com.pactorratt.alpha.radio.GridSquare;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -17,6 +19,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
@@ -38,8 +41,11 @@ import java.awt.GridLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Window;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.Locale;
 
 public final class ProgramSettingsDialog extends JDialog {
 
@@ -91,6 +97,29 @@ public final class ProgramSettingsDialog extends JDialog {
         ButtonGroup unitGroup = new ButtonGroup();
         unitGroup.add(unitKhz);
         unitGroup.add(unitMhz);
+        JCheckBox onAirReports = new JCheckBox("Enable on-air reports", config.isOnAirReports());
+        onAirReports.setToolTipText("<html>Every 5 minutes and after a change, sends your callsign, grid square, "
+                + "frequency, modem type and what you are doing,<br>with the callsign of the station you call or are linked with, "
+                + "to a public list.<br>Adds a box to the main window for a status text of your own. Assumes that the radio is on USB.</html>");
+        JTextField gridSquare = new JTextField(config.getGridSquare(), 7);
+        gridSquare.setToolTipText("Such as DN22rn. With only DN22, mm is added for the middle of the square.");
+        gridSquare.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                String tidy = GridSquare.tidy(gridSquare.getText());
+                if (tidy != null) {
+                    gridSquare.setText(tidy);
+                }
+            }
+        });
+        JPanel gridSquareRow = compactLabeled("Grid square", gridSquare);
+        gridSquareRow.setVisible(onAirReports.isSelected());
+        onAirReports.addActionListener(e -> {
+            gridSquareRow.setVisible(onAirReports.isSelected());
+            if (onAirReports.isSelected()) {
+                gridSquare.requestFocusInWindow();
+            }
+        });
         JComboBox<LoggingProgram> loggingProgram = new JComboBox<>(LoggingProgram.values());
         loggingProgram.setSelectedItem(config.getLoggingProgram());
         loggingProgram.setPreferredSize(new Dimension(130, loggingProgram.getPreferredSize().height));
@@ -154,6 +183,7 @@ public final class ProgramSettingsDialog extends JDialog {
                 onlyOneArqWindow, closeFecOnArqLink));
         addRow(form, sideBySide(new JLabel("Transcript timestamps"), stampOff, stampHm, stampDate));
         addRow(form, sideBySide(new JLabel("Frequency in"), unitKhz, unitMhz));
+        addRow(form, sideBySide(onAirReports, gridSquareRow));
         addRow(form, compactLabeled("Logging program", loggingProgram));
         addRow(form, compactLabeled("Text size", textSize));
 
@@ -172,6 +202,19 @@ public final class ProgramSettingsDialog extends JDialog {
         boolean[] committed = {false};
         JButton save = new JButton("Save");
         save.addActionListener(e -> {
+            String locator = GridSquare.tidy(gridSquare.getText());
+            if (onAirReports.isSelected()) {
+                if (!OnAirReport.isCallsign(callsign.getText().trim().toUpperCase(Locale.ROOT))) {
+                    refuse(callsign, "On-air reports need your callsign.");
+                    return;
+                }
+                if (locator == null) {
+                    refuse(gridSquare, GridSquare.problem(gridSquare.getText()));
+                    return;
+                }
+            }
+            config.setOnAirReports(onAirReports.isSelected());
+            config.setGridSquare(locator == null ? gridSquare.getText() : locator);
             config.setCallsign(callsign.getText());
             config.setCommitMode(line.isSelected() ? CommitMode.LINE : CommitMode.MESSAGE);
             config.setListenOnStart(listenOnStart.isSelected());
@@ -194,7 +237,9 @@ public final class ProgramSettingsDialog extends JDialog {
             config.setOutgoingText(outgoingSwatch.color());
             config.setIncomingText(incomingSwatch.color());
             config.setTextSize((Integer) textSize.getValue());
+            app.prepareStationId();
             app.saveConfig();
+            app.onAirSettingsSaved();
             app.applyChatColors(originalOutgoing, originalIncoming);
             app.applyChatFont();
             app.refreshFrequencyUnit();
@@ -233,6 +278,13 @@ public final class ProgramSettingsDialog extends JDialog {
         add(buttons, BorderLayout.SOUTH);
         pack();
         setLocationRelativeTo(owner);
+    }
+
+    /** Nothing is saved, and the window stays open to put it right. */
+    private void refuse(JTextField field, String why) {
+        JOptionPane.showMessageDialog(this, why, "On-air reports", JOptionPane.WARNING_MESSAGE);
+        field.requestFocusInWindow();
+        field.selectAll();
     }
 
     /** Push a CQ-editor save into the open settings fields so a later Save keeps it. */

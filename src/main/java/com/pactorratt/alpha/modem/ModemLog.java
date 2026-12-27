@@ -4,6 +4,7 @@ import com.pactorratt.alpha.serial.SerialByteListener;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -173,24 +174,44 @@ public final class ModemLog implements AutoCloseable {
     /** The same driver, with everything it is asked and everything it reports in the log. */
     public ModemDriver watch(ModemDriver driver) {
         return (ModemDriver) Proxy.newProxyInstance(ModemLog.class.getClassLoader(), new Class<?>[] {ModemDriver.class},
-                (self, method, args) -> switch (method.getName()) {
-                    case "equals" -> self == args[0];
-                    case "open" -> {
-                        Object result = ask(driver, method, new Object[] {args[0], args[1],
-                                watched(ModemPrompts.class, (ModemPrompts) args[2], "USER"),
-                                watched(ModemListener.class, (ModemListener) args[3], "NEWS")});
-                        if (!driver.isOpen()) {
-                            close();
-                        }
-                        yield result;
-                    }
-                    case "close" -> {
-                        Object result = ask(driver, method, args);
+                new WatchedDriver(driver));
+    }
+
+    /** The driver itself, watched or not. A modem's own windows need it, because they do more than any driver can. */
+    public static ModemDriver itself(ModemDriver driver) {
+        return driver != null && Proxy.isProxyClass(driver.getClass())
+                && Proxy.getInvocationHandler(driver) instanceof WatchedDriver watched ? watched.driver : driver;
+    }
+
+    private final class WatchedDriver implements InvocationHandler {
+
+        private final ModemDriver driver;
+
+        private WatchedDriver(ModemDriver driver) {
+            this.driver = driver;
+        }
+
+        @Override
+        public Object invoke(Object self, Method method, Object[] args) throws Throwable {
+            return switch (method.getName()) {
+                case "equals" -> self == args[0];
+                case "open" -> {
+                    Object result = ask(driver, method, new Object[] {args[0], args[1],
+                            watched(ModemPrompts.class, (ModemPrompts) args[2], "USER"),
+                            watched(ModemListener.class, (ModemListener) args[3], "NEWS")});
+                    if (!driver.isOpen()) {
                         close();
-                        yield result;
                     }
-                    default -> ask(driver, method, args);
-                });
+                    yield result;
+                }
+                case "close" -> {
+                    Object result = ask(driver, method, args);
+                    close();
+                    yield result;
+                }
+                default -> ask(driver, method, args);
+            };
+        }
     }
 
     /** The same for a visit to the modem's settings. */

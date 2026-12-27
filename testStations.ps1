@@ -7,6 +7,8 @@
 #   .\testStations.ps1 -Sim -Modem ptc2                  the same with PTC-IIs. -Modem2 is for station B
 #
 #   .\testStations.ps1 -CheckPtc2 COM13 -NoRadio         one real PTC-II by itself, or -Modem ptc2e for a PTC-IIe. Without -NoRadio nothing is transmitted
+#   .\testStations.ps1 -CheckPk232 COM13                 the settings of one real PK-232 by itself, or -Modem pk900 for a PK-900. Nothing is transmitted
+#   .\testStations.ps1 -Sim -Only on-air*               on-air reports, to a server on this PC. -Reports <address> passes them on to another
 #
 # -Cable says that no radio is connected to either TNC. The test jar stays in target\teststation. It never
 # goes in Builds, because Run.txt starts the newest jar there.
@@ -20,6 +22,7 @@ param(
     [string]$Port2,
     [switch]$Cable,
     [string]$CheckPtc2,
+    [string]$CheckPk232,
     [switch]$NoRadio,
     [string]$Call1,
     [string]$Call2,
@@ -29,7 +32,9 @@ param(
     [string[]]$Only,
     [string]$Compare,
     [string]$SaveBaseline,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [switch]$WithReports,
+    [string]$Reports
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -88,6 +93,14 @@ if ($CheckPtc2) {
     exit $LASTEXITCODE
 }
 
+if ($CheckPk232) {
+    $out = Join-Path $station ("pk232-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-$PID")
+    $check = @($CheckPk232.ToUpper(), $out)
+    if ($Modem -eq "pk900") { $check += "--pk900" }
+    & java --enable-native-access=ALL-UNNAMED -cp $testJar com.pactorratt.alpha.testrig.Pk232Check @check
+    exit $LASTEXITCODE
+}
+
 $options = @()
 if ($List) { $options += "--list" }
 if ($Show) { $options += "--show", $Show }
@@ -105,6 +118,8 @@ if ($Call2) { $options += "--call2", $Call2.ToUpper() }
 if ($Only) { $options += "--only", ($Only -join ",") }
 if ($Compare) { $options += "--compare", $Compare }
 if ($SaveBaseline) { $options += "--save-baseline", $SaveBaseline }
+if ($WithReports) { $options += "--with-reports" }
+if ($Reports) { $options += "--reports", $Reports }
 if (-not $List -and -not $Show) {
     $options += "--out", (Join-Path $station ("run-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-$PID"))
 }

@@ -53,9 +53,10 @@ class UntestedModemTest {
     void closeAll() throws Exception {
         if (app != null) {
             app.shutdown();
+            // Only this test's. Others run at the same time and have windows too.
             SwingUtilities.invokeAndWait(() -> {
-                for (Window window : Window.getWindows()) {
-                    window.dispose();
+                if (question() != null) {
+                    question().dispose();
                 }
             });
         }

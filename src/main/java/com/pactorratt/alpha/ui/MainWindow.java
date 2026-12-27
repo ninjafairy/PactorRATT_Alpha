@@ -22,6 +22,7 @@ import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
@@ -75,6 +76,7 @@ public final class MainWindow extends JFrame {
     /** Hover text for transmit buttons disabled by TNC → XMIT Inhibit (here and the FEC window). */
     static final String XMIT_INHIBIT_TIP = "XMIT Inhibit is on (TNC menu)";
     private static final int EXIT_DISC_TIMEOUT_SEC = 30;
+    private static final String STOPPING = "Stopping…";
 
     private final AppController app;
 
@@ -87,6 +89,7 @@ public final class MainWindow extends JFrame {
     private final JButton cancelCallingButton = new JButton("Cancel");
     private JDialog callingDialog;
     private JLabel callingDialogCall;
+    private JButton callingDialogAbort;
     private JLabel callingDialogLongpath;
     private final JTextField callsignField = new JTextField(12);
     private final JButton connectButton = new PassThroughWhenDisabledButton(CONNECT_LABEL);
@@ -104,6 +107,7 @@ public final class MainWindow extends JFrame {
     private final JMenu devTools = new JMenu("Dev Tools");
     private final JLabel mycallLabel = new JLabel();
     private final FrequencyRow frequencyRow;
+    private final OnAirStatusRow onAirStatusRow;
     private JMenuItem tncConnectItem;
     private JMenuItem tncDisconnectItem;
     /** Session-only; mirrors {@link AppController#isXmitInhibited()}. */
@@ -145,6 +149,7 @@ public final class MainWindow extends JFrame {
         longpathToggle.setName("longpath");
         callingLabel.setName("calling");
         frequencyRow = new FrequencyRow(app);
+        onAirStatusRow = new OnAirStatusRow(app);
         root.add(buddiesNode);
         root.add(heardNode);
         root.add(mentionedNode);
@@ -315,6 +320,19 @@ public final class MainWindow extends JFrame {
         } else {
             hideCallingDialog();
         }
+        setCallStopping(false);
+    }
+
+    /** From Cancel until the modem has stopped calling, or can't be made to. */
+    public void setCallStopping(boolean stopping) {
+        cancelCallingButton.setText(stopping ? STOPPING : "Cancel");
+        cancelCallingButton.setEnabled(!stopping);
+        if (callingDialogAbort != null) {
+            callingDialogAbort.setText(stopping ? STOPPING : "Abort");
+            callingDialogAbort.setEnabled(!stopping);
+            callingDialog.pack();
+        }
+        statusRowRevalidate();
     }
 
     /**
@@ -354,6 +372,7 @@ public final class MainWindow extends JFrame {
         callingDialog = null;
         callingDialogCall = null;
         callingDialogLongpath = null;
+        callingDialogAbort = null;
         if (dialog != null) {
             dialog.setVisible(false);
             dialog.dispose();
@@ -381,6 +400,7 @@ public final class MainWindow extends JFrame {
         JButton abort = new JButton("Abort");
         abort.setToolTipText(app.tip("Stop calling", ModemAction.CANCEL_CALL, ""));
         abort.addActionListener(e -> app.cancelOutboundCall());
+        callingDialogAbort = abort;
 
         JPanel text = new JPanel(new GridLayout(0, 1, 0, 6));
         text.setOpaque(false);
@@ -436,7 +456,11 @@ public final class MainWindow extends JFrame {
         tncConnectItem = new JMenuItem("Connect");
         tncConnectItem.addActionListener(e -> app.connectTnc());
         tncDisconnectItem = new JMenuItem("Disconnect");
-        tncDisconnectItem.addActionListener(e -> app.disconnectTnc());
+        tncDisconnectItem.addActionListener(e -> {
+            if (app.mayEndLink(this, "Disconnecting the TNC")) {
+                app.disconnectTnc();
+            }
+        });
         tncXmitInhibitItem = new JCheckBoxMenuItem("XMIT Inhibit");
         tncXmitInhibitItem.addActionListener(e -> app.setXmitInhibit(tncXmitInhibitItem.isSelected()));
         tncMenu.add(tncConnectItem);
@@ -658,6 +682,7 @@ public final class MainWindow extends JFrame {
         rows.add(callRow);
         rows.add(actionRow);
         rows.add(frequencyRow);
+        rows.add(onAirStatusRow);
 
         connectButton.addActionListener(e -> app.requestConnect(callsignField.getText()));
         listenToggle.addActionListener(e -> {
@@ -709,6 +734,12 @@ public final class MainWindow extends JFrame {
         fillCallBranch(mentionedNode, app.mentionedCalls());
         fillCallBranch(connectNode, app.connectCalls());
         SwingUtilities.invokeLater(this::applyExpandState);
+    }
+
+    /** Shows the status box while on-air reports are on. */
+    public void refreshOnAirStatus() {
+        onAirStatusRow.refresh();
+        onAirStatusRow.revalidate();
     }
 
     public void refreshFrequency() {
@@ -983,6 +1014,9 @@ public final class MainWindow extends JFrame {
     }
 
     private void attemptExit() {
+        if (!confirmExitWhileSending()) {
+            return;
+        }
         if (app.hasActiveArq()) {
             if (!confirmExitWhileArq()) {
                 return;
@@ -995,6 +1029,51 @@ public final class MainWindow extends JFrame {
         app.shutdown();
         dispose();
         System.exit(0);
+    }
+
+    /**
+     * For a call or FEC that is going out. Stops it first, and says so if that didn't work.
+     *
+     * @return true to go on with the exit
+     */
+    private boolean confirmExitWhileSending() {
+        String sending = app.sendingWithoutLink();
+        if (sending == null) {
+            return true;
+        }
+        if (!agrees(sending + " Stop it and exit?", "Stop and exit")) {
+            return false;
+        }
+        if (app.sendingWithoutLink() == null) {
+            // It ended while the question was open, perhaps in a link.
+            return true;
+        }
+        String[] failure = {"The modem hasn't confirmed that it stopped."};
+        JDialog waiting = new JDialog(this, "Exit PactorRATT_Alpha", Dialog.ModalityType.APPLICATION_MODAL);
+        waiting.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        JLabel message = new JLabel("Stopping the transmission…");
+        message.setBorder(BorderFactory.createEmptyBorder(16, 24, 8, 24));
+        JButton noWait = new JButton("Don't wait");
+        noWait.addActionListener(e -> waiting.dispose());
+        JPanel buttons = new JPanel();
+        buttons.add(noWait);
+        waiting.add(message, BorderLayout.CENTER);
+        waiting.add(buttons, BorderLayout.SOUTH);
+        waiting.pack();
+        waiting.setLocationRelativeTo(this);
+        app.stopSending(why -> {
+            failure[0] = why;
+            waiting.dispose();
+        });
+        waiting.setVisible(true);
+        return failure[0] == null || agrees("The radio may still be transmitting.\n" + failure[0]
+                + "\nIf you exit now, watch the radio, and switch the modem off if it doesn't stop.", "Exit anyway");
+    }
+
+    private boolean agrees(String question, String yes) {
+        Object[] options = {yes, "Cancel"};
+        return JOptionPane.showOptionDialog(this, question, "Exit PactorRATT_Alpha", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, options, options[1]) == 0;
     }
 
     /**

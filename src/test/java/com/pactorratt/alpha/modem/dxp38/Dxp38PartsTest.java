@@ -358,8 +358,7 @@ class Dxp38PartsTest {
         for (ModemAction action : ModemAction.values()) {
             assertFalse(type.how(action).isEmpty(), action.name());
         }
-        // No settings editor, no commands in macros, no tools.
-        assertNull(type.parameters(null, null));
+        // No commands in macros, no tools.
         assertEquals("", type.macroHelp());
         assertEquals(List.of(), type.tools());
         assertEquals(1, type.commandBoxes().size());

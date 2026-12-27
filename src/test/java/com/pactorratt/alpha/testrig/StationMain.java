@@ -4,10 +4,12 @@ import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.app.BuildInfo;
 import com.pactorratt.alpha.app.PactorRattAlphaApp;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.onair.ReportServer;
 import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.SerialPortService;
 
 import java.io.IOException;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +31,9 @@ public final class StationMain {
     static final String CAPTURE = "capture.log";
     static final String CONTROL_PORT = "ptr.testrig.control";
     static final String AIR_PORT = "ptr.testrig.air";
+    /** Where its on-air reports go, when they are on. Nobody is there without it. */
+    static final String REPORTS = "ptr.testrig.reports";
+    private static final String NOWHERE = "http://127.0.0.1:9/";
     static final String SIM_PREFIX = "SIM";
     /** A simulated TNC that acts like newer firmware, back in Listen after FEC. */
     static final String SIM_NEW_FIRMWARE = "SIM-NEW";
@@ -51,6 +56,7 @@ public final class StationMain {
             "ptc2usb", air -> new SimPtc2(air).atRealSpeed().model("E"),
             "ptc3usb", air -> new SimPtc2(air).atRealSpeed().model("L").licensed(),
             "dragon", SimDragon::new,
+            "pk900", air -> new SimTnc(air, false, SimTnc.PK900_V7_1),
             "dxp38", SimDxp38::new);
 
     /** The port name of a simulated modem. @param type its ID */
@@ -84,7 +90,16 @@ public final class StationMain {
                         // Kept between connects, as a real TNC keeps its settings.
                         ? simulated.computeIfAbsent(port, StationMain::simulate)
                         : new SerialPortService(), capture)),
-                controller::set);
+                reports(System.getProperty(REPORTS)), controller::set);
+    }
+
+    /**
+     * Always marked as simulated, also with real modems: they are joined by a cable, so nothing is on the air.
+     *
+     * @param address null for nowhere
+     */
+    static ReportServer reports(String address) {
+        return new ReportServer(URI.create(address == null ? NOWHERE : address), true);
     }
 
     /** Why this can't run as a station, or null when it can. */

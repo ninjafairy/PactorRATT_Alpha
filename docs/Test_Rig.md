@@ -81,7 +81,7 @@ What is sent at connect and disconnect depends on the modem's own settings, beca
 
 ## The modems nobody has tried yet
 
-`-Modem` takes the ID of any modem in the list: `ptc2ex`, `ptc2pro`, `ptc2usb`, `ptc3usb`, `dragon` or `dxp38`. There are no recordings of real ones, so there is nothing to compare with. A run shows that the driver, the windows and the other station fit together, and only that. What the simulated modem does is what the manual says, or a guess.
+`-Modem` takes the ID of any modem in the list: `pk900`, `ptc2ex`, `ptc2pro`, `ptc2usb`, `ptc3usb`, `dragon` or `dxp38`. There are no recordings of real ones, so there is nothing to compare with. A run shows that the driver, the windows and the other station fit together, and only that. What the simulated modem does is what the manual says, or a guess.
 
 ```powershell
 .\testStations.ps1 -Sim -Modem dxp38 -Modem2 pk232
@@ -95,6 +95,27 @@ python src\test\tools\read_modem_log.py log-20261223-201500.txt
 
 `--settings` lists the modem's own settings from it, and `--from` and `--to` pick a time. It also reads this rig's captures.
 
+## On-air reports
+
+The `on-air-…` scenarios switch both stations' reports on and send them to a server inside the rig, on this PC. It checks every report against [On_Air_Report_Format.md](On_Air_Report_Format.md), and the scenarios check what each says and when it comes. They only run when they are named. A `*` stands for all that start like that:
+
+```powershell
+.\testStations.ps1 -Sim -Only on-air*
+```
+
+Two more take over 5 minutes each, because that is what they are about:
+
+```powershell
+.\testStations.ps1 -Sim -NoBuild -Only five-minutes*
+```
+
+`on-air-tones` is only for the SCS modems, so add `-Modem ptc2 -Modem2 ptc2e`. With real modems, use the ports and `-Cable` as usual.
+
+- `on-air-reports.txt` in the run's folder has every report, with the time.
+- `-WithReports` switches reports on for any other scenarios, to see that the modems still get the same commands.
+- `-Reports <address>` also passes each good report on to another server, and `on-air-reports.txt` shows what that answered. **Only use the address of a server that keeps simulated reports apart.** Others would put N0AAA on the public list.
+- A test station's reports always say `"simulated": true`, also with real modems. The rig's server passes on nothing without it.
+
 ## One real PTC-II or PTC-IIe
 
 One real PTC-II or PTC-IIe can be tried by itself, with no cable. FEC and calls transmit, so they are only tried with `-NoRadio`, which is your word that no radio is connected. Without it, only connecting and settings are tried: two crashes, connects that are cut off halfway, a locked modem, and a restored backup. Afterwards the modem has all its own settings again.
@@ -102,6 +123,16 @@ One real PTC-II or PTC-IIe can be tried by itself, with no cable. FEC and calls 
 ```powershell
 .\testStations.ps1 -CheckPtc2 COM13 -Modem ptc2e -NoRadio
 ```
+
+## The settings of one real PK-232 or PK-900
+
+By itself, with no cable, and nothing is transmitted. Every setting that a user can change gets two other values and its own back. Then come a crash, two connects that are cut off halfway, commands typed by hand, and a restored backup. After each part, all settings are read and compared with those at the start.
+
+```powershell
+.\testStations.ps1 -CheckPk232 COM13
+```
+
+For a PK-900, add `-Modem pk900`. To try it without a modem, use `SIM1` as the port. The plan for the first run is in [Test_Plan_PK232_Settings.md](Test_Plan_PK232_Settings.md).
 
 ## What you get
 
@@ -121,11 +152,13 @@ Print a capture as readable steps:
 
 Two correct runs never match byte for byte, so the comparison uses the commands and text each action sent, in order. Three things are left out: polls (`OP`, and a PTC-II's `G`), which depend on timing; repeated `TC`, `RC` rounds in one abort; and the random text of the PD bug check. Callsigns don't have to match.
 
+**Recordings from before 2026-12-24.** The program then sent a PK-232 the same fixed list at each connect. Now it reads the settings first and changes only what it has to, which depends on the TNC. So when a PK-232's recording is that old, the setup and what puts the settings back are left out of the comparison. Everything after the setup still has to match.
+
 A renamed button counts as a difference, because the button press is part of the script. Record the scenario again when a change is on purpose, in both baselines: `-Only <scenario> -SaveBaseline <folder>`.
 
 ## In the unit tests
 
-`BaselineTest` uses the recordings in every build, with no hardware. It replays the connect sequence and checks that the program still sends exactly the same bytes, and it checks that every frame the two TNCs sent is understood. As each flow moves into the driver, its recording gets replayed the same way.
+`BaselineTest` uses the recordings in every build, with no hardware. It replays the connect sequence and checks that the TNC ends up with the same settings as then, and it checks that every frame the two TNCs sent is understood. As each flow moves into the driver, its recording gets replayed the same way.
 
 ## Measuring instead of comparing
 

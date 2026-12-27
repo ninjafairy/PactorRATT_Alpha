@@ -8,6 +8,9 @@ import com.pactorratt.alpha.modem.LinkState.Mode;
 import com.pactorratt.alpha.modem.LinkState.Role;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDriver.AbortWhat;
+import com.pactorratt.alpha.modem.ModemDriver.StillSending;
+import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.RecordingListener;
@@ -40,6 +43,8 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -200,6 +205,107 @@ class Dxp38DriverTest {
         connect();
     }
 
+    // ---- the user's settings
+
+    private void init(String lines) throws Exception {
+        Files.createDirectories(folder.resolve("modems/DXP38"));
+        Files.writeString(folder.resolve("modems/DXP38/init.ini"), "[INIT]\n" + lines + "\n");
+    }
+
+    private ModemParameters parameters() {
+        return type.parameters(folder, options);
+    }
+
+    private ModemParameter parameter(String key) {
+        return parameters().all().stream().filter(p -> p.key().equals(key)).findFirst().orElseThrow();
+    }
+
+    /** The modem gets the standard back at disconnect. */
+    @Test
+    void theUsersSettings() throws Exception {
+        init("MAX UP = 5\nSPEED = 0\nHUFFMAN = off\nTONES = 1500, 1700\nFILTER = 1\nMAX ERRORS = 40\n"
+                + "TRANSMIT DELAY = 20");
+        assertTrue(open(modem).connected());
+        List<String> sent = modem.sent();
+        assertEquals("80EC 1500 1700", sent.get(9));
+        assertFalse(sent.contains("80EB 2"), "the standard filter");
+        assertEquals(List.of(), prompts.warnings);
+        assertEquals(5, modem.value(0xF2));
+        assertEquals(0, modem.value(0xF0));
+        assertEquals(1, modem.value(0xEB));
+        assertEquals(40, modem.value(0xF5));
+        assertEquals(20, modem.value(0xE1));
+        assertFalse(modem.isOn(0xD9), "Huffman");
+        assertEquals(64, type.noAnswerSeconds());
+        // Only what the user wants, not all there is.
+        assertEquals(-1, modem.value(0xF4));
+
+        driver.close(false);
+        assertEquals(3, modem.value(0xF2));
+        assertEquals(2, modem.value(0xF0));
+        assertEquals(2, modem.value(0xEB));
+        assertEquals(80, modem.value(0xF5));
+        assertEquals(10, modem.value(0xE1));
+        assertTrue(modem.isOn(0xD9), "Huffman");
+        assertTrue(modem.sent().contains("80EC 2100 2300"));
+    }
+
+    @Test
+    void withoutAnyItIsAsBefore() throws Exception {
+        type.prepareFiles(folder);
+        assertTrue(open(modem).connected());
+        assertEquals(SETUP, modem.sent());
+        assertEquals(120, type.noAnswerSeconds());
+    }
+
+    @Test
+    void whatTheModemDoesNotTakeIsNamed() throws Exception {
+        modem.lacks(0xF2);
+        init("MAX UP = 5\nTONES = 2125 2295\nMAX DOWN = 300\nWRU = ON\nSPEEED = 1\nMAX TRY = 3");
+        assertTrue(open(modem).connected());
+        String said = String.join("\n", prompts.warnings);
+        assertTrue(said.contains("MAX UP = 5: the DXP38 didn't take it."), said);
+        assertTrue(said.contains("TONES = 2125 2295: must be two tones of 300 to 3000 Hz, 200 Hz apart"), said);
+        assertTrue(said.contains("MAX DOWN = 300: must be 1 to 255."), said);
+        assertTrue(said.contains("WRU = ON: PactorRATT handles this itself"), said);
+        assertTrue(said.contains("SPEEED = 1: PactorRATT has no setting with that name."), said);
+        assertEquals(3, modem.value(0xF3));
+        assertTrue(modem.sent().contains("80EC 2100 2300"));
+    }
+
+    @Test
+    void aChangeInTheEditorCountsAtOnce() throws Exception {
+        connect();
+        assertFalse(parameters().modemShowsThem());
+        assertEquals(List.of(), parameters().backups());
+        parameters().choose(parameter("MAX UP"), "4");
+        assertTrue(driver.setParameter("MAX UP", "4"));
+        assertEquals(4, modem.value(0xF2));
+        assertEquals("4", parameters().chosen(parameter("MAX UP")));
+        assertTrue(driver.setParameter("MAX UP", null));
+        assertEquals(3, modem.value(0xF2));
+        assertTrue(driver.setParameter("TONES", "1900 2100"));
+        assertTrue(modem.sent().contains("80EC 1900 2100"));
+        assertFalse(driver.setParameter("WRU", "ON"));
+        driver.call("N0ZZZ", false);
+        assertFalse(driver.setParameter("MAX UP", "9"));
+        assertEquals(3, modem.value(0xF2));
+    }
+
+    @Test
+    void theEditorsList() {
+        for (ModemParameter shown : parameters().all()) {
+            if (shown.fixed() == null) {
+                assertNull(parameters().problem(shown, shown.factory()), shown.key());
+                assertTrue(shown.manual().contains("$80"), shown.key());
+            } else {
+                assertEquals(shown.fixed(), parameters().problem(shown, "1"));
+            }
+        }
+    }
+
+    // ---- when connecting fails
+
     @Test
     void nothingSwitchedOn() throws Exception {
         modem.switchOff();
@@ -346,7 +452,7 @@ class Dxp38DriverTest {
         driver.close(false);
         modem.lose(0x7F);
         assertTrue(open(modem).connected());
-        assertTrue(isLogged("No answer to $80EC (tones for P-MODE). Going on without it"));
+        assertTrue(isLogged("No answer to $80EC (TONES 2100 2300). Going on without it"));
         sent = modem.sent();
         assertEquals(SETTINGS, sent.subList(sent.size() - SETTINGS.size(), sent.size()));
         driver.sendFec("CQ", NORMAL);
@@ -726,6 +832,62 @@ class Dxp38DriverTest {
         // And again at once.
         driver.call("N0XXX", false);
         assertTrue(modem.onTheAir());
+    }
+
+    @Test
+    void aCallWhoseAnswerIsLostIsStopped() throws Exception {
+        connect();
+        modem.lose(0x19);
+        IOException e = assertThrows(IOException.class, () -> driver.call("N0XXX", false));
+        assertFalse(e instanceof StillSending, e.toString());
+        assertEquals(List.of("8019 N0XXX", "8006"), modem.sent());
+        assertFalse(modem.onTheAir());
+        Thread.sleep(500);
+        assertEquals(List.of(), heard.only("call", "up", "down"));
+    }
+
+    @Test
+    void aFailedCallThatGoesOnCanBeCancelled() throws Exception {
+        modem.callTimeoutMs = 120_000;
+        connect();
+        modem.ignores(0x06).lose(0x19);
+        IOException e = assertThrows(IOException.class, () -> driver.call("N0XXX", false));
+        assertInstanceOf(StillSending.class, e);
+        assertTrue(e.getMessage().startsWith("The DXP38 may still be calling."), e.getMessage());
+        assertTrue(modem.onTheAir());
+        // A second one doesn't take the way to cancel it away.
+        assertEquals("The DXP38 is still busy.",
+                assertThrows(StillSending.class, () -> driver.call("N0YYY", false)).getMessage());
+        modem.heeds(0x06);
+        driver.cancelCall();
+        assertFalse(modem.onTheAir());
+        assertEquals(List.of(), heard.only("call", "up", "down"));
+    }
+
+    @Test
+    void fecWhoseAnswerIsLostIsStopped() throws Exception {
+        connect();
+        modem.lose(0x1C);
+        IOException e = assertThrows(IOException.class, () -> driver.sendFec("CQ", NORMAL));
+        assertFalse(e instanceof StillSending, e.toString());
+        assertFalse(modem.onTheAir());
+        Thread.sleep(500);
+        assertEquals(List.of(), heard.only("fec"));
+    }
+
+    @Test
+    void failedFecThatGoesOnIsToldAndCanBeAborted() throws Exception {
+        connect();
+        modem.ignores(0x06).lose(0x1C);
+        IOException e = assertThrows(IOException.class, () -> driver.sendFec("CQ", NORMAL));
+        assertInstanceOf(StillSending.class, e);
+        assertTrue(e.getMessage().startsWith("The DXP38 may still be sending. Press Abort."), e.getMessage());
+        assertTrue(modem.onTheAir());
+        assertEquals(List.of(), heard.only("fec"));
+        modem.heeds(0x06);
+        assertTrue(abort(driver, AbortWhat.FEC));
+        assertFalse(modem.onTheAir());
+        await("the end", () -> count(heard, "fec") == 1);
     }
 
     /** Neither end may take a character for something else (2.3), and by default {@code +?} hands the link over. */

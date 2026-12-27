@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.modem;
 
 import javax.swing.JFrame;
+import java.io.IOException;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -29,17 +30,29 @@ public final class FakeModem implements ModemType {
     final List<String> calls = new CopyOnWriteArrayList<>();
     /** What the connected one can do. */
     volatile FecAbility connectedFec;
+    /** What the connected one puts on the air. */
+    volatile OnAirSignal onAir = new OnAirSignal(1500, 3);
     /** What the connected one turns out not to have. */
     volatile Set<Feature> missing = Set.of();
     volatile boolean tested = true;
     /** Open waits for this, so a test can cancel it. */
     final CountDownLatch answers = new CountDownLatch(1);
+    /** Until this is over, it puts its settings back, when it is closed and when a connect is cancelled. Null for at once. */
+    volatile CountDownLatch cleaning;
+    /** It connects although the connect was cancelled, as when the answer had come already. */
+    volatile boolean connectsAnyway;
     /** What the connected one is told through. */
     volatile ModemListener listener;
     volatile LinkState state = LinkState.UNKNOWN;
     volatile OptionValues openedWith;
     /** What it has for {@link #VOLUME}, as if it had been connected. */
     volatile Integer ownVolume;
+    /** False for one that stays on the air whatever it is told. */
+    volatile boolean abortWorks = true;
+    /** Why these fail, or null when they don't. */
+    volatile IOException callFails;
+    volatile IOException cancelFails;
+    volatile IOException fecFails;
 
     private FakeModem(String id, Set<Feature> features, FecAbility fec, List<ModemTool> tools) {
         this.id = id;
@@ -169,7 +182,15 @@ public final class FakeModem implements ModemType {
             calls.add("open");
             openedWith = options;
             FakeModem.this.listener = listener;
-            answers.await();
+            try {
+                answers.await();
+            } catch (InterruptedException e) {
+                if (!connectsAnyway) {
+                    cleanUp();
+                    throw e;
+                }
+                uninterrupted(answers);
+            }
             open = true;
             return OpenResult.connected("Fake 1.0", callsign);
         }
@@ -179,9 +200,34 @@ public final class FakeModem implements ModemType {
             return open;
         }
 
+        private void cleanUp() {
+            CountDownLatch until = cleaning;
+            if (until != null) {
+                calls.add("cleaning");
+                uninterrupted(until);
+                calls.add("clean");
+            }
+        }
+
+        private static void uninterrupted(CountDownLatch until) {
+            boolean interrupted = false;
+            while (true) {
+                try {
+                    until.await();
+                    break;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
         @Override
         public void close(boolean programExit) {
             if (open) {
+                cleanUp();
                 open = false;
                 calls.add(programExit ? "close for exit" : "close");
             }
@@ -201,16 +247,23 @@ public final class FakeModem implements ModemType {
         }
 
         @Override
-        public void call(String callsign, boolean longPath) {
+        public void call(String callsign, boolean longPath) throws IOException {
             if (longPath) {
                 needs(Feature.LONG_PATH);
             }
             calls.add("call " + callsign + (longPath ? " long path" : ""));
+            if (callFails != null) {
+                throw callFails;
+            }
         }
 
         @Override
-        public String cancelCall() {
-            return did("cancel call");
+        public String cancelCall() throws IOException {
+            calls.add("cancel call");
+            if (cancelFails != null) {
+                throw cancelFails;
+            }
+            return "FAKE:cancel call";
         }
 
         @Override
@@ -250,22 +303,31 @@ public final class FakeModem implements ModemType {
         }
 
         @Override
+        public OnAirSignal onAir() {
+            return onAir;
+        }
+
+        @Override
         public Set<Feature> missing() {
             return missing;
         }
 
         @Override
-        public String sendFec(String text, Fec how) {
+        public String sendFec(String text, Fec how) throws IOException {
             if (!connectedFec.allows(how)) {
                 throw new AssertionError("can't send " + how);
             }
-            return did("fec " + how.saved() + " " + text);
+            calls.add("fec " + how.saved() + " " + text);
+            if (fecFails != null) {
+                throw fecFails;
+            }
+            return "FAKE:fec";
         }
 
         @Override
         public boolean abort(AbortWhat what, AbortProgress progress) {
             calls.add("abort " + what);
-            return true;
+            return abortWorks;
         }
 
         @Override

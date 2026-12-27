@@ -9,7 +9,6 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.logging.LoggingProgram;
-import com.pactorratt.alpha.modem.Fec;
 import com.pactorratt.alpha.modem.LinkState;
 
 import javax.swing.BorderFactory;
@@ -105,6 +104,7 @@ public final class ConnectionWindow extends JFrame {
     private static final char BACKSPACE = 0x08;
     private static final String CQ_TIP =
             "Canned CQ block × CQ repeat, then CQ Footer. Right-click to edit.";
+    private static final String FEC_SENDING_TIP = "FEC is being sent. Wait until it is over, or press Abort.";
     private static final Color MAILBOX_RED = Color.RED;
     private static final Color MAILBOX_RED_DIM = new Color(0x8B0000);
     private static final Color ABORT_FAINT_RED = new Color(255, 220, 220);
@@ -383,12 +383,13 @@ public final class ConnectionWindow extends JFrame {
     /**
      * ARQ: while IRS or a handover hold, only Abort and Seize stay enabled.
      * A dead ARQ link disables Abort. FEC Abort is enabled only while this app is
-     * sending FEC and no ARQ link is active. Send FEC and CQ are also disabled while
+     * sending FEC and no ARQ link is active. Send FEC and CQ are disabled then, and while
      * XMIT Inhibit is on. Save transcript is not in {@link #controlButtons}.
      */
     private void applyControlLocks() {
         boolean holdControls = kind == Kind.ARQ && sessionActive && (!isIss() || handoverLocked);
-        boolean fecAbort = kind == Kind.LISTEN && app.isFecSendInProgress() && !app.hasActiveArq();
+        boolean fecSending = app.isFecSendInProgress();
+        boolean fecAbort = kind == Kind.LISTEN && fecSending && !app.hasActiveArq();
         boolean xmitInhibited = app.isXmitInhibited();
         for (JButton b : controlButtons) {
             if (b == abortButton && statusPreview) {
@@ -401,8 +402,9 @@ public final class ConnectionWindow extends JFrame {
             } else if (b == abortButton || b == seizeButton) {
                 b.setEnabled(sessionActive);
             } else if (b == sendFecButton || b == cqButton) {
-                b.setEnabled(sessionActive && !xmitInhibited);
-                b.setToolTipText(xmitInhibited ? MainWindow.XMIT_INHIBIT_TIP : b == cqButton ? cqTip()
+                b.setEnabled(sessionActive && !xmitInhibited && !fecSending);
+                b.setToolTipText(xmitInhibited ? MainWindow.XMIT_INHIBIT_TIP : fecSending ? FEC_SENDING_TIP
+                        : b == cqButton ? cqTip()
                         : app.tip("Send what is in App TX to anyone listening", ModemAction.SEND_FEC, ""));
             } else {
                 b.setEnabled(sessionActive && !holdControls);
@@ -1549,7 +1551,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Paint canned HO / Disc text on the transcript once, as grey local outbound.
+     * Paint canned HO / Disc text, or FEC the modem has taken, on the transcript once, as grey local outbound.
      * Does not touch Compose, the App TX buffer, or what is sent. EDT.
      */
     public void paintCannedLocalOutbound(String text) {
@@ -1579,7 +1581,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Listen: one-shot unproto — grey transcript, then one FEC send.
+     * Listen: one-shot unproto — one FEC send, then grey transcript. If the modem doesn't take it, the text goes back.
      * Does not flip IRS/ISS; further commits stay in App TX buffer until the next press.
      */
     private void fecEndTx() {
@@ -1591,9 +1593,17 @@ public final class ConnectionWindow extends JFrame {
             showNotice("FEC / End TX — App TX buffer empty; commit text first.");
             return;
         }
-        appTxBuffer.setText("");
+        if (app.sendFec(this, pending, "FEC / End TX", fecPicker.fec(), () -> putBackAppTx(pending))) {
+            appTxBuffer.setText("");
+            refreshStatus();
+        }
+    }
+
+    /** Ahead of what was added in the meantime. */
+    private void putBackAppTx(String text) {
+        String added = appTxBuffer.getText();
+        appTxBuffer.setText(added.isEmpty() ? text : text + "\n" + added);
         refreshStatus();
-        paintAndSendListenFec(pending, "FEC / End TX", fecPicker.fec());
     }
 
     /**
@@ -1610,19 +1620,12 @@ public final class ConnectionWindow extends JFrame {
             showNotice("CQ — set canned CQ text and CQ repeat in Program settings.");
             return;
         }
-        paintAndSendListenFec(pending, "CQ", app.cqFec());
+        app.sendFec(this, pending, AppController.CQ_ACTION, app.cqFec(), () -> {
+        });
     }
 
     private String cqTip() {
         return app.hasFec() ? CQ_TIP + " Goes out as " + app.cqFec().label() + "." : CQ_TIP;
-    }
-
-    private void paintAndSendListenFec(String pending, String actionName, Fec how) {
-        String forTranscript = pending.endsWith("\n") ? pending : pending + "\n";
-        ensureTranscriptNewline();
-        appendTranscript(forTranscript, outgoingColor());
-        refreshStatus();
-        app.sendFec(this, pending, actionName, how);
     }
 
     private void editAppTxBuffer() {
@@ -1728,14 +1731,28 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Close-dialog Abort stays one press and uses {@link AppController#arqAbort}.
+     * Close-dialog Abort stays one press and uses {@link AppController#arqAbort}. The window closes once the link is
+     * down, and otherwise stays with the failure on its transcript.
      * The control-button path is {@link #onAbortPressed}.
      */
-    private void abortSession() {
-        if (!sessionActive || kind != Kind.ARQ) {
+    private void abortThenClose() {
+        if (abortArm == AbortArm.SENDING) {
+            showNotice("Abort — already trying. Close the window once the link is down.");
             return;
         }
-        app.arqAbort(this);
+        stopAbortTimers();
+        abortArm = AbortArm.SENDING;
+        showAbortPhase("Abort", ABORT_BRIGHT_RED);
+        showNotice("Abort — this window closes once the link is down.");
+        app.arqAbort(this, () -> {
+            // The user may have closed it once the link was down.
+            if (isDisplayable()) {
+                closeNow();
+            }
+        }, () -> {
+            restoreAbortIdle();
+            showNotice("Abort — failed, so the link may still be up.");
+        });
     }
 
     private void onAbortPressed() {
@@ -2589,12 +2606,16 @@ public final class ConnectionWindow extends JFrame {
                 return;
             }
             if (choice == 0) {
-                abortSession();
+                abortThenClose();
             } else {
                 app.arqCloseDisconnect(this);
-                return;
             }
+            return;
         }
+        closeNow();
+    }
+
+    private void closeNow() {
         rememberBounds();
         app.saveConfig();
         app.onConnectionWindowClosed(this);

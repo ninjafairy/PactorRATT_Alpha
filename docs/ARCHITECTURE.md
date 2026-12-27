@@ -53,14 +53,16 @@ One JVM process. Layered packages (no Spring):
 | `app` | Lifecycle, mode coordinator, window orchestration |
 | `ui` | Main / Listen / ARQ windows, dialogs, status bar (EDT only) |
 | `modem` | What the program asks of any modem, and the list of modems. See [`Modem_Driver_API.md`](Modem_Driver_API.md) |
-| `modem.pk232` | Everything PK-232: Host Mode framing and sessions, connect, check and setup, every command, decoding and polling, `config.ini`, its options and wording, and its tool windows (Status Monitor, UBIT 10, PD bug check, Display) |
+| `modem.pk232` | Everything PK-232: Host Mode framing and sessions, connect, check and setup, every command, decoding and polling, reading its settings, changing and restoring them, its options and wording, and its tool windows (Status Monitor, UBIT 10, PD bug check, Display) |
+| `modem.pk900` | The same for the AEA PK-900, except for the Display window. A full copy of `modem.pk232` on purpose: they share nothing, so a fix for one can't break the other. **Untested** as its own driver |
 | `modem.ptc2` | Everything SCS PTC-II: CRC-Hostmode, reading its settings at the prompt, changing and restoring them, every command, polling, its options and wording |
 | `modem.ptc2e` | The same for the SCS PTC-IIe. A full copy of `modem.ptc2` on purpose: they share nothing, so a fix for one can't break the other |
 | `modem.ptc2ex`, `modem.ptc2pro`, `modem.ptc2usb`, `modem.ptc3usb`, `modem.dragon` | The same for the SCS PTC-IIex, PTC-IIpro, PTC-IIusb, PTC-IIIusb and the P4dragons. **Untested:** written from the manuals. What is uncertain about each is in `docs/Drivers/` |
-| `modem.dxp38` | Everything HAL DXP38: its command and status words, feeding text as the modem makes room, its options and wording. **Untested** too |
+| `modem.dxp38` | Everything HAL DXP38: its command and status words, feeding text as the modem makes room, the settings it gets at each connect, its options and wording. **Untested** too |
 | `serial` | jSerialComm port open/read/write (used only by drivers) |
 | `config` | `{jarDir}/config/` — settings, buddies, favorite frequencies, heard/mentioned, macros. Each modem's options come from its `ModemType` |
-| `radio` | Dial frequency parsing, display, and ham bands. No I/O and no link to the TNC |
+| `radio` | Dial frequency parsing, display, ham bands, and grid squares. No I/O and no link to the TNC |
+| `onair` | On-air reports, off by default: what is in one, when it goes out, and sending it to `updates.pactorratt.com`. The only code that uses the internet. See [`On_Air_Reports_Plan.md`](On_Air_Reports_Plan.md) |
 | `logging` | Logging program choice, one contact, and the DXKeeper message and sender. No link to the TNC |
 | `util` | Per-launch debug log under `{jarDir}/config/` (when enabled) |
 
@@ -91,9 +93,10 @@ Copying the jar (typical testbed: Downloads, or `Builds/`) creates `config/` **b
     frequencies.txt                    favorite frequencies, kHz|Name lines; created when one is added
     heard.json                         Listen inbound; cap 12; most recent first
     mentioned.json                     Listen inbound; cap 12; most recent first
-    config.ini                         Host-command groups; [INIT] after coded init (hand-edit)
+    config.ini                         only from older builds: the PK-232's Host commands, copied once to its init.ini
     pk232-pd-check.txt                 which PK-232 firmware has the PD bug; written by the driver
-    modems/PTC-II/, modems/PTC-IIe/ …  one for each modem but the PK-232. SCS: init.ini, settings-backup.1 to .5, and settings-backup-restore while something is changed
+    modems/PK-232/, modems/PTC-II/ …   one for each modem: init.ini, settings-backup.1 to .5, and settings-backup-restore while something is changed. The DXP38 has only init.ini
+      pd-check.txt                     the PK-900's: which firmware has the PD bug
       log-YYYYMMDD-HHMMSS.txt          of a modem nobody has tried yet: one for each connection, newest 10 kept
     debug-YYYYMMDD-HHMMSS.log          optional; one file per launch when Program debug log is on; newest 10 kept
   docs/                                optional in a release zip; not written by the app
@@ -204,7 +207,7 @@ Reference: [`docs/PK232_HostMode_Reference.md`](docs/PK232_HostMode_Reference.md
 
 What each control sends to the PK-232 is in [`Modem_Driver_API.md`](Modem_Driver_API.md#pk-232-control-map), taken from recordings of two real TNCs. This section used to have its own table, which no longer matched the code.
 
-**Alpha init defaults after Host open + compat:** `EAS OFF`, `PT200 ON`, `PTHUFF OFF`, `WORDOUT OFF`, `HPOLL OFF`, enter `Pt`, set calls, mirror wrap (`AA` / `ACRDisp`) as configured.
+**Alpha init defaults after Host open + compat:** `EAS OFF`, `PT200 ON`, `PTHUFF 1` (compression, off before 2026-12-24), `WORDOUT OFF`, `HPOLL OFF`, enter `Pt`, set calls, mirror wrap (`AA` / `ACRDisp`) as configured.
 
 ---
 
@@ -246,10 +249,12 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 | `buddies.json` | Buddy list (CRLF). Created with defaults if missing; never overwritten if present |
 | `frequencies.txt` | Favorite frequencies (CRLF), always in kHz. Created when one is added |
 | `heard.json` / `mentioned.json` | Listen inbound lists, cap 12 |
-| `config.ini` | The PK-232's only. Created on app start if missing. **Re-read every TNC Connect.** `[INIT]` runs after coded init. Unknown sections ignored. Settings UI later |
+| `config.ini` | From builds before 2026-12-24. No longer made or used, except that its lines are copied once to `modems/PK-232/init.ini` |
+| `modems/PK-232/init.ini`, `modems/PK-900/init.ini` | `[INIT]`: settings PactorRATT uses instead of the TNC's own, written by the settings editor or by hand. `[COMMANDS]`: Host commands of the user's own, sent after the setup. Read at each connect ([Alpha_Init_Sequence.md](Alpha_Init_Sequence.md)) |
+| `modems/DXP38/init.ini` | `[INIT]`: settings to use instead of the standard ones. This modem can't show its settings and forgets them when it is off, so there are no backups |
 | `modems/<modem>/log-YYYYMMDD-HHMMSS.txt` | Only for modems that are marked "(untested)": everything one connection sent, received and did, for a volunteer to send in ([`Testing_A_New_Modem.md`](Testing_A_New_Modem.md)). Newest 10 kept |
 | `modems/PTC-II/init.ini` | Settings PactorRATT uses instead of the modem's own, one a line. Written by the settings editor, or by hand. Set at each connect |
-| `modems/PTC-II/settings-backup.1` to `.5` | The modem's own settings at the last five connects, newest first. For after a reset |
+| `modems/PTC-II/settings-backup.1` to `.5` | The modem's own settings at the last five connects, newest first. For after a reset. The PK-232, the PK-900 and the other SCS modems have the same |
 | `modems/PTC-II/settings-backup-restore` | The modem's own settings, and what was changed. Written before the first change and deleted once they are back, so there is none while the modem has only its own. After a crash the next connect uses it. Build `ptc2-test1` had `ptc2-restore.txt` for this, which is still read once |
 | `pk232-pd-check.txt` | The PK-232's only. What the PD bug check found for each firmware fingerprint. Written at the first connect to each |
 | `debug-YYYYMMDD-HHMMSS.log` | Toggleable; new file each launch; no size limit/rotate; written only when enabled |
@@ -267,7 +272,6 @@ Defer implementation details until docs/hardware trials exist:
 - `Rcve` (`RC`) = disconnect-now?
 - Heard / Mentioned: Listen inbound only; persist `{jarDir}/config/heard.json` + `mentioned.json` (cap 12)
 - Connect frames: Listen inbound `?>… <C>`; session-only; never Mentioned
-- Full Settings→TNC parameter push UI
 
 Skeleton may show placeholder status values. Local outbound stays grey (no confirm recolor).
 

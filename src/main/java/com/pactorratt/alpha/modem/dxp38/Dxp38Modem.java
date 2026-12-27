@@ -10,6 +10,7 @@ import com.pactorratt.alpha.modem.Feature;
 import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemOption;
+import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.ModemTool;
 import com.pactorratt.alpha.modem.ModemType;
@@ -17,6 +18,8 @@ import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.StartupWarning;
 import com.pactorratt.alpha.modem.TrafficReader;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -42,6 +45,8 @@ public final class Dxp38Modem implements ModemType {
             List.of(new FecMode("Normal", "FEC rate 100, repeat 2", true, Fec.pactor1(100, 2))),
             Stream.of(100, 200).flatMap(baud -> IntStream.rangeClosed(FEWEST_REPEATS, MOST_REPEATS)
                     .mapToObj(times -> Fec.pactor1(baud, times))).toList());
+
+    private volatile int tries = Integer.parseInt(Setting.MAX_ERRORS.standard);
 
     /** One notice in a run of the program is enough. */
     private final AtomicBoolean toldNoListen = new AtomicBoolean();
@@ -98,12 +103,16 @@ public final class Dxp38Modem implements ModemType {
     }
 
     /**
-     * The driver sets 80 tries. That is 100 s, or 112 s over the long path, where a cycle takes 1.4 s. A little more,
-     * because after this the program shows no Cancel button any more, and the modem must have stopped by then.
+     * With the standard 80 tries it calls for 100 s, or 112 s over the long path, where a cycle takes 1.4 s. A little
+     * more, because after this the program shows no Cancel button any more, and the modem must have stopped by then.
      */
     @Override
     public int noAnswerSeconds() {
-        return 120;
+        return (int) Math.ceil(tries * 1.4) + 8;
+    }
+
+    void tries(int tries) {
+        this.tries = tries;
     }
 
     @Override
@@ -146,6 +155,16 @@ public final class Dxp38Modem implements ModemType {
     @Override
     public List<CommandBox> commandBoxes() {
         return List.of(new CommandBox("Command in hex, such as 80A0", 24));
+    }
+
+    @Override
+    public void prepareFiles(Path configDir) throws IOException {
+        new InitFile(configDir).ensure();
+    }
+
+    @Override
+    public ModemParameters parameters(Path configDir, OptionValues options) {
+        return new Parameters(configDir);
     }
 
     @Override

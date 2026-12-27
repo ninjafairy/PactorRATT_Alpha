@@ -25,14 +25,13 @@ final class CompatChecker {
             "93 03 05 C2", "supported v7.0",
             "93 12 01 C2", "supported v7.0a",
             "95 09 13 C2", "supported v7.1",
-            "98 08 10 C2", "supported v7.2",
-            "93 03 05 E3", "supported PK-900 v7.0" //thanks Alan AA6DW
+            "98 08 10 C2", "supported v7.2"
     );
 
-    /** Starred label from Compat_Memory_Map (*in testing …*). */
-    private static final Map<String, String> IN_TESTING = linkedMap(
-            "96 03 07 E3", "in testing PK-900" //thanks Bob KI7QI
-    );
+    /** Starred label from Compat_Memory_Map (*in testing …*). None at the moment. */
+    private static final Map<String, String> IN_TESTING = Map.of();
+    /** The fourth byte of a PK-900, which has a driver of its own. */
+    private static final int PK900 = 0xE3;
 
     private static final Map<String, String> WARN_HK = linkedMap(
             "87 06 25 69", "unsupported HK-232",
@@ -59,6 +58,11 @@ final class CompatChecker {
                         "This TNC firmware is not supported (fingerprint " + hex + "). "
                                 + "Pactor mode not available on this firmware or TNC type.");
             }
+        }
+
+        if ((fp[3] & 0xFF) == PK900) {
+            return new CompatResult(CompatResult.Disposition.HARD_REFUSE, "PK-900", fp,
+                    "This is a PK-900 (fingerprint " + hex + "). Pick PK-900 under Settings → Modem, then connect.");
         }
 
         String supportedLabel = SUPPORTED.get(hex);

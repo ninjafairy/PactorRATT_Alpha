@@ -70,6 +70,7 @@ class Pk232ActionsTest {
     /** Reports idle this long after an FEC command, or never when negative. */
     private volatile int fecReadyMs = 60;
     private int memory;
+    private final SimSettings settings = new SimSettings();
 
     @BeforeEach
     void connect() throws Exception {
@@ -99,15 +100,16 @@ class Pk232ActionsTest {
         if (command.equals(refused)) {
             return frame(0x4F, command.substring(0, 2) + "\u0001");
         }
+        byte[] setting = command.length() < 2 ? null : settings.answer(command);
+        if (setting != null) {
+            return HostFrameCodec.encodeBlock(0x4F, setting);
+        }
         switch (command) {
             case "OP" -> {
                 return frame(0x4F, "OP" + state);
             }
             case "MM" -> {
                 return frame(0x4F, "MM$" + List.of("95", "09", "13", "C2").get(memory++ % 4));
-            }
-            case "ML" -> {
-                return frame(0x4F, "MLN0AAA");
             }
             case "PN" -> state = "PN1R1000";
             case "Pt", "RC" -> state = "Pt0R1000";
@@ -351,8 +353,8 @@ class Pk232ActionsTest {
                 .orElseThrow();
         JFrame first = opened(tool);
         startBugCheck(first);
-        await(() -> sent().size() == 2);
-        assertEquals("cmd PD1,3", sent().getFirst());
+        await(() -> CaptureScript.withoutSetUp(sent()).size() == 2);
+        assertEquals("cmd PD1,3", CaptureScript.withoutSetUp(sent()).getFirst());
         await(() -> texts(first).contains("Waiting for Traffic"));
         onEdt(() -> {
             first.dispose();

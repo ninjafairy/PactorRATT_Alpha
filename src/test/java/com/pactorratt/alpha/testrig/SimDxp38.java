@@ -163,6 +163,9 @@ final class SimDxp38 extends TestLink {
 
     private Mode mode = Mode.OTHER;
     private int session;
+    /** When the last link or FEC ended, and how many characters may still come after that: one piece. */
+    private long ended;
+    private int onItsWay;
     private int status = -1;
     private boolean sending;
     private String called;
@@ -217,6 +220,13 @@ final class SimDxp38 extends TestLink {
         ignored.add(code);
         return this;
     }
+
+    /** It does again what it ignored. */
+    synchronized void heeds(int code) {
+        ignored.remove(code);
+    }
+
+    volatile int callTimeoutMs = CALL_TIMEOUT_MS;
 
     /** As when the other station can't be heard any more: no block goes out, so nothing leaves the input either. */
     synchronized void jam(boolean now) {
@@ -606,9 +616,14 @@ final class SimDxp38 extends TestLink {
         }
     }
 
+    /** The link can end while the computer writes its next piece of text, before it can know. */
+    private boolean onItsWayAsTheLinkEnded() {
+        return onItsWay-- > 0 && System.nanoTime() - ended < 500_000_000L;
+    }
+
     private void put(Word word) {
         if (!word.command()) {
-            if (mode != Mode.LINKED && mode != Mode.FEC) {
+            if (mode != Mode.LINKED && mode != Mode.FEC && !onItsWayAsTheLinkEnded()) {
                 wrong.add("text without a link or FEC: " + (char) word.value());
             } else if (textWaiting() >= TOO_MUCH_TEXT) {
                 wrong.add("text while CTS was off");
@@ -961,12 +976,16 @@ final class SimDxp38 extends TestLink {
         begin(Mode.CALLING);
         called = to;
         longPath = lp;
-        callEnds = now() + CALL_TIMEOUT_MS;
+        callEnds = now() + callTimeoutMs;
         status(PHS);
     }
 
     /** Back to standby. @param failed it also says {@code $8024} */
     private void rest(boolean failed) {
+        if (mode == Mode.LINKED || mode == Mode.FEC) {
+            ended = System.nanoTime();
+            onItsWay = 3;
+        }
         mode = Mode.STANDBY;
         session++;
         peer = null;

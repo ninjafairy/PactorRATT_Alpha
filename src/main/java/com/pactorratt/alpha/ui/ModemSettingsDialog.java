@@ -146,20 +146,22 @@ public final class ModemSettingsDialog extends JDialog {
         String before = config.getModem();
         ModemType type = picked();
         OptionValues values = config.modemOptions(type.id());
-        boolean reconnects = !type.id().equals(before);
-        for (OptionEditor<?> editor : editors) {
-            reconnects |= store(editor, values) && editor.option.connection();
+        boolean reconnects = !type.id().equals(before)
+                || editors.stream().anyMatch(editor -> editor.option.connection() && isChanged(editor, values));
+        if (reconnects && !app.mayEndLink(this, "This change disconnects the TNC, which")) {
+            return;
         }
+        editors.forEach(editor -> store(editor, values));
         config.setModem(type.id());
         dispose();
         app.modemSettingsChanged(before, reconnects);
     }
 
-    /** @return true when it changed */
-    private static <T> boolean store(OptionEditor<T> editor, OptionValues values) {
-        T value = editor.value();
-        boolean changed = !Objects.equals(value, values.get(editor.option));
-        values.set(editor.option, value);
-        return changed;
+    private static <T> boolean isChanged(OptionEditor<T> editor, OptionValues values) {
+        return !Objects.equals(editor.value(), values.get(editor.option));
+    }
+
+    private static <T> void store(OptionEditor<T> editor, OptionValues values) {
+        values.set(editor.option, editor.value());
     }
 }

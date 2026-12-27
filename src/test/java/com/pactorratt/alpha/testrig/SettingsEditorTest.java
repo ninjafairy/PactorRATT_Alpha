@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.FutureTask;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
@@ -45,6 +46,8 @@ class SettingsEditorTest {
     Path folder;
     private final SimPtc2 modem = new SimPtc2(SimAir.pair()[0]);
     private AppController app;
+    /** Other tests run at the same time and have windows too. */
+    private final List<Window> made = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void connectOnce() throws Exception {
@@ -62,11 +65,7 @@ class SettingsEditorTest {
     @AfterEach
     void closeAll() throws Exception {
         if (app != null) {
-            SwingUtilities.invokeAndWait(() -> {
-                for (Window window : Window.getWindows()) {
-                    window.dispose();
-                }
-            });
+            SwingUtilities.invokeAndWait(() -> made.forEach(Window::dispose));
             app.shutdown();
         }
         assertEquals(List.of(), modem.wrong);
@@ -97,6 +96,7 @@ class SettingsEditorTest {
             }
             return found[0] != null;
         });
+        made.add(found[0]);
         return found[0];
     }
 

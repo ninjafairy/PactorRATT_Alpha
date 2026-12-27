@@ -41,7 +41,8 @@ public interface ModemDriver {
     boolean isOpen();
 
     /**
-     * Lets the modem go and closes the connection. Does nothing when it isn't open.
+     * Lets the modem go and closes the connection. Ends a call, a link or an FEC send first. Does nothing when it isn't
+     * open.
      *
      * @param programExit true when PactorRATT is closing, false when it may connect again
      */
@@ -70,6 +71,7 @@ public interface ModemDriver {
      * Starts calling. {@link ModemListener#linkUp} or {@link ModemListener#callFailed} follows.
      *
      * @param longPath only with {@link Feature#LONG_PATH}
+     * @throws StillSending when it failed and the modem may be calling all the same, so that the user can still cancel
      */
     void call(String callsign, boolean longPath) throws IOException, InterruptedException;
 
@@ -111,10 +113,22 @@ public interface ModemDriver {
     /** How this modem can send FEC, once connected. {@link ModemListener#fecChanged} says when that changes. Never blocks. */
     FecAbility fec();
 
+    /** What this modem puts on the air as it is set now, for on-air reports. Only asked once connected. Never blocks. */
+    OnAirSignal onAir();
+
+    /** A call or an FEC send failed, and the modem couldn't be stopped. The event for its end follows once it has. */
+    final class StillSending extends IOException {
+        public StillSending(String message) {
+            super(message);
+        }
+    }
+
     /**
-     * Sends text to anyone listening. {@link ModemListener#fecEnded} follows when it is over.
+     * Sends text to anyone listening. {@link ModemListener#fecEnded} follows when it is over. When it fails, the driver
+     * stops the modem first.
      *
      * @param how one that {@link #fec} offers
+     * @throws StillSending when it failed and the modem may still be sending, so that the user can still abort
      */
     String sendFec(String text, Fec how) throws IOException, InterruptedException;
 

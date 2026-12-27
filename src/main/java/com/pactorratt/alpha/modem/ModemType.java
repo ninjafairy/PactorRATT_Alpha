@@ -31,7 +31,10 @@ public interface ModemType {
         return tested() ? name() : name() + " (untested)";
     }
 
-    /** Its folder under {@code config/modems}, for files of its own and the log. Never change one: users have it. */
+    /**
+     * Its folder under {@code config/modems}, for files of its own and the log. On-air reports name the modem by it too.
+     * Never change one: users have it, and the server knows it.
+     */
     default String folder() {
         return id();
     }

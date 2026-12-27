@@ -9,6 +9,7 @@ import com.pactorratt.alpha.modem.LinkState.Role;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
+import com.pactorratt.alpha.modem.OnAirSignal;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.SettingsBackup;
@@ -69,6 +70,8 @@ final class Ptc3usbModemDriver implements ModemDriver {
     private static final long FINISH_MS = 8_000;
 
     private static final int ABORT_TRIES = 8;
+    /** Of a stop that isn't the user's Abort. */
+    private static final int STOP_TRIES = 4;
     /** The modem took 1 s to stop. */
     private static final long ABORT_WAIT_MS = 2_500;
     private static final long ABORT_CHECK_MS = 200;
@@ -104,6 +107,8 @@ final class Ptc3usbModemDriver implements ModemDriver {
     /** The one Pactor is on, or 0 while that isn't known. */
     private volatile int channel;
     private volatile FecAbility fec = Ptc3usbModem.FEC;
+    /** As the modem is set. Known once connected. */
+    private volatile OnAirSignal onAir;
     /** Set once connected. */
     private volatile LinkTracker tracker;
     private volatile ModemListener listener;
@@ -184,6 +189,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
         fec = pactor3 ? Ptc3usbModem.FEC : Ptc3usbModem.FEC_WITHOUT_PACTOR_3;
         String mycall = command("I");
 
+        learnOnAir();
         tracker = new LinkTracker(listener, debugLog);
         Thread thread = new Thread(this::poll, "ptc3usb-poll");
         thread.setDaemon(true);
@@ -588,6 +594,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
             settings.save();
             command("#" + key + " " + wanted);
             now.put(key, wanted);
+            learnOnAir();
             if (key.equals(ModemSettings.TIMEOUT)) {
                 type.calls(wanted);
             }
@@ -785,12 +792,27 @@ final class Ptc3usbModemDriver implements ModemDriver {
         try {
             // Before the command, so an answer can't come first.
             LinkTracker current = connected();
+            if (current.isCalling()) {
+                // That call goes on, and it must still be possible to cancel it.
+                throw new StillSending("The PTC-IIIusb is still busy.");
+            }
             awaitIdle();
             current.calling(to, longPath);
             try {
                 command("C " + (longPath ? "!" : "") + to);
             } catch (IOException | InterruptedException e) {
+                if (current.linked()) {
+                    // It did call, and the other station was quick.
+                    return;
+                }
                 current.abandoned();
+                if (!stopNow()) {
+                    current.callGoesOn();
+                    if (e instanceof IOException failure) {
+                        throw new StillSending(aborting ? reason(failure)
+                                : "The PTC-IIIusb may still be calling. " + reason(failure));
+                    }
+                }
                 throw e;
             }
         } finally {
@@ -802,8 +824,13 @@ final class Ptc3usbModemDriver implements ModemDriver {
     public String cancelCall() throws IOException, InterruptedException {
         begin();
         try {
-            command("#DD");
-            connected().abandoned();
+            LinkTracker current = connected();
+            // First, because the modem's own news of its end is none for the program.
+            current.abandoned();
+            if (!stopNow()) {
+                current.callGoesOn();
+                throw new IOException(aborting ? "stopped by Abort." : "The PTC-IIIusb may still be calling.");
+            }
         } finally {
             action.unlock();
         }
@@ -895,6 +922,32 @@ final class Ptc3usbModemDriver implements ModemDriver {
         return fec;
     }
 
+    @Override
+    public OnAirSignal onAir() {
+        return onAir;
+    }
+
+    /** After every change of a setting that counts here. Guarded like {@link #now}. */
+    private void learnOnAir() {
+        int tones = number(ModemSettings.TONES, 0);
+        int center = switch (tones) {
+            case 1 -> 2200;
+            case 2 -> (number("MARK", 1400) + number("SPACE", 1200)) / 2;
+            case 4 -> 1500;
+            case 5 -> 1700;
+            default -> 1300;
+        };
+        int level = number(Setting.HIGHEST_LEVEL.command, 2);
+        // With the other tones, no link goes higher than Pactor-II.
+        onAir = new OnAirSignal(center, tones < 3 ? Math.min(level, 2) : level);
+    }
+
+    /** @param standard the factory's, when the modem didn't show it */
+    private int number(String setting, int standard) {
+        String has = now.get(setting);
+        return has != null && has.matches("\\d{1,4}") ? Integer.parseInt(has) : standard;
+    }
+
     /** The repeat count needs a command of its own: with both in one, the modem ignores it. */
     @Override
     public String sendFec(String text, Fec how) throws IOException, InterruptedException {
@@ -916,7 +969,13 @@ final class Ptc3usbModemDriver implements ModemDriver {
                 command("#D");
             } catch (IOException | InterruptedException | RuntimeException e) {
                 current.fecFailed();
-                stopFec();
+                if (!stopNow()) {
+                    current.fecGoesOn(how);
+                    if (e instanceof IOException failure) {
+                        throw new StillSending(aborting ? reason(failure)
+                                : "The PTC-IIIusb may still be sending. Press Abort. " + reason(failure));
+                    }
+                }
                 throw e;
             }
         } finally {
@@ -945,18 +1004,38 @@ final class Ptc3usbModemDriver implements ModemDriver {
         }
     }
 
-    /** After a start that went wrong. The modem must not be left transmitting. */
-    private void stopFec() {
+    /**
+     * Takes the modem off the air after something that went wrong, and for a cancel. An abort or the end of the
+     * connection that is waiting goes first, and does it then. An interrupt is set aside until this is over. Caller
+     * holds the action lock.
+     *
+     * @return false when it may still be transmitting
+     */
+    private boolean stopNow() {
         boolean interrupted = Thread.interrupted();
         try {
-            host.command(channel, "#DD");
-        } catch (IOException e) {
-            debugLog.info("FEC not stopped: " + reason(e));
-        } catch (InterruptedException e) {
-            interrupted = true;
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
+            for (int tries = 1; tries <= STOP_TRIES && isOpen() && !aborting; tries++) {
+                try {
+                    host.command(channel, "#DD");
+                    for (long waited = 0; waited < ABORT_WAIT_MS && !aborting; waited += ABORT_CHECK_MS) {
+                        if (!host.status().busy()) {
+                            return true;
+                        }
+                        Thread.sleep(ABORT_CHECK_MS);
+                    }
+                    debugLog.info("Stop: still on the air (try " + tries + ")");
+                } catch (IOException e) {
+                    debugLog.info("Stop failed: " + reason(e) + " (try " + tries + ")");
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            // Without a connection nobody can stop it, and the program knows about that already.
+            return !isOpen();
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

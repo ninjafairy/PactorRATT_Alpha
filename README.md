@@ -39,7 +39,7 @@ Uberjar: `target/PactorRATT_Alpha.jar`
 
 ## Run (portable)
 
-Portable root is the folder **containing the running jar**. All program files live under `{jarDir}/config/` (`settings.json`, `buddies.json`, `heard.json`, `mentioned.json`, `config.ini`, optional `debug-YYYYMMDD-HHMMSS.log`). There is no `logs/` folder and no top-level `buddies.json`. Copying the jar (Downloads, `Builds/`, etc.) creates `config/` beside that copy, not beside the GitHub tree.
+Portable root is the folder **containing the running jar**. All program files live under `{jarDir}/config/` (`settings.json`, `buddies.json`, `heard.json`, `mentioned.json`, `modems/<modem>/init.ini`, optional `debug-YYYYMMDD-HHMMSS.log`). There is no `logs/` folder and no top-level `buddies.json`. Copying the jar (Downloads, `Builds/`, etc.) creates `config/` beside that copy, not beside the GitHub tree.
 
 Typical launch. `Run.txt` is a PowerShell command that starts the newest jar in `Builds`. To start one yourself:
 

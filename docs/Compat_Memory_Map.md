@@ -49,7 +49,9 @@ The last one is the Product Type Code
 
 *supported v7.2* 98 08 10 C2
 
-*in testing PK-900* 93 03 05 E3
+*PK-900* 93 03 01 E3, 93 03 05 E3, 95 09 15 E3, 96 03 07 E3
+
+*DSP-2232* 93 12 01 A3
 
 *unsupported HK-232* 87 06 25 69
 
@@ -58,6 +60,10 @@ The last one is the Product Type Code
 *unsupported HK-232* 89 10 31 69
 
 
-*in testing …* fingerprints: non-blocking notify (starred text + "  Bugs may be present"), then Connect continues.
+Since 2026-12-24 each of AEA's modems has its own driver. Byte $0009 tells them apart: C2 is a PK-232, E3 a PK-900, A3 a DSP-2232. A PK-900 with "PK-232" picked, or the other way round, stops with a message that says which to pick. There is no driver for the DSP-2232 yet.
+
+Two builds have the date 93 03 05: one with Pactor, and "05.MAR.93 N" without. The date can't tell them apart, so the driver also asks for PT200. See PK232_Pactor_Settings.md.
+
+*in testing …* fingerprints: non-blocking notify (starred text + "  Bugs may be present"), then Connect continues. None is listed as that at the moment.
 
 all other unknown fingerprints should cause a popup error with unknown and the 4 byte fingerprint and instructions to email it to KJ7RBS@gmail.com

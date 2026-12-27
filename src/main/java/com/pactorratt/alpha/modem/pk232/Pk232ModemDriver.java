@@ -10,21 +10,31 @@ import com.pactorratt.alpha.modem.LinkState.Mode;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemListener;
 import com.pactorratt.alpha.modem.ModemPrompts;
+import com.pactorratt.alpha.modem.OnAirSignal;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.SettingsBackup;
+import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.ToolHost;
 import com.pactorratt.alpha.util.DebugLog;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -85,7 +95,14 @@ final class Pk232ModemDriver implements ModemDriver {
 
     private static final int ABORT_TRIES = 10;
     private static final long ABORT_PAUSE_MS = 500;
+    /** Of a stop that isn't the user's Abort. A real TNC once needed two to leave FEC. */
+    private static final int STOP_TRIES = 4;
+    /** How long closing waits for an action to stop at its next step. */
+    private static final long CLOSE_WAIT_MS = 3000;
+    private static final int LONG_FEC_NOTICE_SECONDS = 60;
 
+    private final Pk232Modem type;
+    private final Path configDir;
     private final DebugLog debugLog;
     private final TncInitializer initializer;
     private final PdBugResults pdBugResults;
@@ -100,6 +117,8 @@ final class Pk232ModemDriver implements ModemDriver {
     private final ReentrantLock action = new ReentrantLock(true);
     /** An abort is waiting or running. An action that is partway stops at its next step. */
     private volatile boolean aborting;
+    /** The TNC is being let go, so nothing new starts. */
+    private volatile boolean closing;
 
     private volatile HostSession session;
     private volatile ModemListener listener;
@@ -114,7 +133,9 @@ final class Pk232ModemDriver implements ModemDriver {
     private volatile boolean displayStartup;
     private volatile ModemPrompts prompts;
 
-    Pk232ModemDriver(DriverContext context) {
+    Pk232ModemDriver(DriverContext context, Pk232Modem type) {
+        this.type = type;
+        configDir = context.configDir();
         debugLog = context.debugLog();
         monitorNote = context.monitorNote();
         pdBugResults = new PdBugResults(context.configDir());
@@ -144,6 +165,20 @@ final class Pk232ModemDriver implements ModemDriver {
         return host.modem() instanceof Pk232ModemDriver driver && driver.isOpen() ? driver.session : null;
     }
 
+    /** A tool is about to send this. What it changes is put back at disconnect. */
+    static void changing(ToolHost host, String command) {
+        if (host.modem() instanceof Pk232ModemDriver driver) {
+            driver.changing(command);
+        }
+    }
+
+    private void changing(String command) {
+        TncSettings settings = initializer.settings();
+        if (settings != null) {
+            settings.suspect(command);
+        }
+    }
+
     static String reason(IOException e) {
         return e.getMessage() == null ? "Host I/O failed." : e.getMessage();
     }
@@ -153,19 +188,11 @@ final class Pk232ModemDriver implements ModemDriver {
     @Override
     public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
-        displayStartup = options.get(Pk232Modem.DISPLAY_STARTUP);
-        TncInitializer.Setup setup = new TncInitializer.Setup(Pk232Modem.PORT.settings(options), callsign,
-                options.get(Pk232Modem.WRAP_COLUMNS), options.get(Pk232Modem.XMIT_ENABLE_ON_LAUNCH));
-        this.prompts = prompts;
         this.listener = listener;
         try {
-            TncInitializer.InitResult result = initializer.connect(setup);
-            session = result.session;
-            if (result.outcome == TncInitializer.Outcome.WARN_NEEDS_CONFIRM) {
-                if (!confirmUnknownTnc(result.compat)) {
-                    return OpenResult.cancelled();
-                }
-                result = initializer.continueAfterWarn(session, setup, result.compat);
+            TncInitializer.InitResult result = reach(callsign, options, prompts, false);
+            if (result == null) {
+                return OpenResult.cancelled();
             }
             return switch (result.outcome) {
                 case SUCCESS -> connected(result);
@@ -178,7 +205,28 @@ final class Pk232ModemDriver implements ModemDriver {
         }
     }
 
+    /**
+     * Opens the port and sets the TNC up.
+     *
+     * @param onlySettings only read its settings, and change nothing
+     * @return null when the user said no to a question
+     */
+    private TncInitializer.InitResult reach(String callsign, OptionValues options, ModemPrompts prompts,
+                                            boolean onlySettings) throws InterruptedException {
+        displayStartup = options.get(Pk232Modem.DISPLAY_STARTUP);
+        TncInitializer.Setup setup = new TncInitializer.Setup(Pk232Modem.PORT.settings(options), callsign,
+                options.get(Pk232Modem.WRAP_COLUMNS), options.get(Pk232Modem.XMIT_ENABLE_ON_LAUNCH), onlySettings);
+        this.prompts = prompts;
+        TncInitializer.InitResult result = initializer.connect(setup);
+        session = result.session;
+        if (result.outcome != TncInitializer.Outcome.WARN_NEEDS_CONFIRM) {
+            return result;
+        }
+        return confirmUnknownTnc(result.compat) ? initializer.continueAfterWarn(session, setup, result.compat) : null;
+    }
+
     private OpenResult connected(TncInitializer.InitResult result) throws InterruptedException {
+        type.calls(initializer.settings().now().get(Setting.CALL_SECONDS));
         HostSession connected = session;
         link = new Pk232Link(listener, this::linkState, this::restoreListenSoon, debugLog, monitorNote);
         connected.addListener(link::hostEvent);
@@ -225,15 +273,69 @@ final class Pk232ModemDriver implements ModemDriver {
 
     @Override
     public void close(boolean programExit) {
+        boolean sending = busy();
         Pk232Link stopping = link;
         link = null;
         if (stopping != null) {
+            closing = true;
             stopping.stop();
+            leaveAir(sending, programExit);
         }
         listenWorker.shutdown();
-        HostSession closing = session;
+        HostSession leaving = session;
         session = null;
-        initializer.abort(closing, programExit);
+        initializer.abort(leaving);
+    }
+
+    /**
+     * Ends a call, a link or FEC before the TNC is let go, because leaving Host Mode isn't known to.
+     *
+     * @param sending something is known to be on the air
+     */
+    private void leaveAir(boolean sending, boolean programExit) {
+        if (!isOpen()) {
+            return;
+        }
+        // Set aside, so that this isn't cut short.
+        boolean interrupted = Thread.interrupted();
+        boolean locked = false;
+        try {
+            locked = action.tryLock(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            interrupted = true;
+        }
+        try {
+            Stopped stopped = stop(ON_AIR, !sending, () -> false);
+            // One that is switched off doesn't answer either, which is no news when nothing was going on.
+            if (stopped == Stopped.NO || stopped == Stopped.NO_ANSWER && sending) {
+                debugLog.info("The TNC may still be transmitting");
+                if (!programExit) {
+                    warnLater("The TNC may still be transmitting", "The TNC didn't confirm that it has stopped.\n"
+                            + "Look at the radio. If it is still transmitting, switch the TNC off.");
+                }
+            }
+        } finally {
+            if (locked) {
+                action.unlock();
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** Doesn't wait until it is read. */
+    private void warnLater(String title, String message) {
+        ModemPrompts asked = prompts;
+        Thread warning = new Thread(() -> {
+            try {
+                asked.warn(title, message);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "pk232-warning");
+        warning.setDaemon(true);
+        warning.start();
     }
 
     /** {@code OP} query. Its reply is the state itself, not an OK. */
@@ -330,7 +432,21 @@ final class Pk232ModemDriver implements ModemDriver {
             try {
                 command("PG" + (longPath ? "!" : "") + callsign);
             } catch (IOException | InterruptedException e) {
+                if (current.linked()) {
+                    // Only the answer was lost, and the other station was quick.
+                    return;
+                }
+                if (!stopCall()) {
+                    // Still a call, so that it can be cancelled.
+                    if (e instanceof IOException failure) {
+                        throw new StillSending(mustGiveWay() ? reason(failure)
+                                : "The TNC may still be calling. " + reason(failure));
+                    }
+                    throw e;
+                }
                 current.abandoned();
+                // Stopping it ends Listen too.
+                restoreListenSoon();
                 throw e;
             }
         } finally {
@@ -338,13 +454,26 @@ final class Pk232ModemDriver implements ModemDriver {
         }
     }
 
+    /**
+     * After a call that failed. The TNC may have got the command all the same. Caller holds the action lock.
+     *
+     * @return false when it may still be calling
+     */
+    private boolean stopCall() {
+        return !isOpen() || stop(EnumSet.of(Mode.ARQ), true, this::mustGiveWay) == Stopped.YES;
+    }
+
     @Override
     public String cancelCall() throws IOException, InterruptedException {
         begin();
         try {
-            command("TC");
-            command("RC");
-            linkOrFail().abandoned();
+            Pk232Link current = linkOrFail();
+            Stopped stopped = stop(EnumSet.of(Mode.ARQ), false, this::mustGiveWay);
+            if (stopped != Stopped.YES) {
+                throw new IOException(stopped == Stopped.NO ? "The TNC may still be calling."
+                        : "The TNC doesn't answer.");
+            }
+            current.abandoned();
         } finally {
             action.unlock();
         }
@@ -439,6 +568,12 @@ final class Pk232ModemDriver implements ModemDriver {
         return fec;
     }
 
+    /** Its Pactor tones are always 2110 and 2310 Hz. */
+    @Override
+    public OnAirSignal onAir() {
+        return new OnAirSignal(2210, 1);
+    }
+
     @Override
     public String sendFec(String text, Fec how) throws IOException, InterruptedException {
         if (!fec.allows(how)) {
@@ -452,16 +587,38 @@ final class Pk232ModemDriver implements ModemDriver {
             fecActive = true;
             startFec(current, command, data);
         } catch (IOException | InterruptedException | RuntimeException e) {
-            fecActive = false;
-            restoreListenSoon();
+            if (stopFec()) {
+                fecActive = false;
+                restoreListenSoon();
+                throw e;
+            }
+            watchFecSoon();
+            if (e instanceof IOException failure) {
+                throw new StillSending(mustGiveWay() ? reason(failure)
+                        : "The TNC may still be sending. Press Abort. " + reason(failure));
+            }
             throw e;
         } finally {
             action.unlock();
         }
+        watchFecSoon();
+        return command + " + " + (data.length - 1) + " char(s) + CTRL-D";
+    }
+
+    /**
+     * After an FEC start that failed partway. The end of the text may be missing, and then the TNC stays in FEC and
+     * sends idles. Caller holds the action lock.
+     *
+     * @return false when it may still be sending
+     */
+    private boolean stopFec() {
+        return !isOpen() || stop(EnumSet.of(Mode.FEC), true, this::mustGiveWay) == Stopped.YES;
+    }
+
+    private void watchFecSoon() {
         Thread watch = new Thread(this::watchFec, "pk232-fec");
         watch.setDaemon(true);
         watch.start();
-        return command + " + " + (data.length - 1) + " char(s) + CTRL-D";
     }
 
     /** Sends the command, waits until the TNC is ready for text, and sends that, with nothing in between. */
@@ -589,12 +746,14 @@ final class Pk232ModemDriver implements ModemDriver {
         byte[] data = Arrays.copyOf(text.getBytes(StandardCharsets.US_ASCII), text.length() + 1);
         data[text.length()] = CTRL_D;
         HostSession timed = open();
+        String compression = null;
         PdBug.Stopwatch watch = new PdBug.Stopwatch();
         Consumer<HostEvent> heard = watch::heard;
         timed.addListener(heard);
         try {
             begin();
             try {
+                compression = withoutCompression();
                 startFec(linkOrFail(), PdBug.COMMAND, data);
                 watch.start();
             } finally {
@@ -606,8 +765,60 @@ final class Pk232ModemDriver implements ModemDriver {
             awaitReport(watch::awaitIdle, PD_CHECK_IDLE_MS, "The TNC didn't report that it was done.");
             debugLog.info("PD bug check: " + PdBug.verdict(watch.millis()) + ", " + watch.millis() + " ms");
             return watch.millis();
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            action.lock();
+            try {
+                if (!stopFec() && !mustGiveWay()) {
+                    debugLog.info("PD bug check: the TNC may still be sending");
+                    if (e instanceof IOException failure) {
+                        throw new IOException("The TNC may still be sending. " + reason(failure));
+                    }
+                }
+            } finally {
+                action.unlock();
+            }
+            throw e;
         } finally {
             timed.removeListener(heard);
+            compressAgain(compression);
+        }
+    }
+
+    /**
+     * Compression could shorten the check's text, and the times it is judged by are from without.
+     *
+     * @return what it was, or null when nothing had to change
+     */
+    private String withoutCompression() throws IOException, InterruptedException {
+        TncSettings settings = initializer.settings();
+        String was = settings == null ? null : settings.now().get(Setting.COMPRESSION);
+        if (was == null || was.equals("0")) {
+            return null;
+        }
+        settings.change(Setting.COMPRESSION, "0");
+        return was;
+    }
+
+    /** @param was null for nothing to do */
+    private void compressAgain(String was) {
+        TncSettings settings = initializer.settings();
+        if (was == null || settings == null) {
+            return;
+        }
+        // Set aside, so that a cancelled check does this too.
+        boolean cancelled = Thread.interrupted();
+        action.lock();
+        try {
+            settings.change(Setting.COMPRESSION, was);
+        } catch (IOException e) {
+            debugLog.info("Compression is still off after the PD bug check: " + reason(e));
+        } catch (InterruptedException e) {
+            cancelled = true;
+        } finally {
+            action.unlock();
+            if (cancelled) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -642,29 +853,34 @@ final class Pk232ModemDriver implements ModemDriver {
         listener.fecChanged();
     }
 
-    /** Polls {@code OP} until the TNC has left FEC. It stays in FEC, idle, for a moment after the text. */
+    /**
+     * Polls {@code OP} until the TNC has left FEC. It stays in FEC, idle, for a moment after the text. A poll without an
+     * answer says nothing about that, so then it goes on: the program turns Abort off once this ends.
+     */
     private void watchFec() {
         long started = System.nanoTime();
         boolean seen = false;
+        boolean told = false;
         try {
             while (isOpen()) {
-                Mode now = linkState().mode();
+                Mode now = mode();
                 long elapsed = (System.nanoTime() - started) / 1_000_000;
                 if (now == Mode.FEC) {
                     seen = true;
-                } else if (seen || now == Mode.STANDBY || elapsed >= FEC_START_MS) {
+                } else if (now != null && (seen || now == Mode.STANDBY || elapsed >= FEC_START_MS)) {
                     break;
                 }
-                if (elapsed >= FEC_END_MS) {
-                    debugLog.info("Still in FEC after " + FEC_END_MS / 1000 + " s; no longer watching");
-                    break;
+                if (elapsed >= FEC_END_MS && !told) {
+                    told = true;
+                    debugLog.info("Still in FEC after " + FEC_END_MS / 1000 + " s");
+                    prompts.notice("FEC hasn't ended yet", "This FEC send started " + FEC_END_MS / 60_000
+                            + " minutes ago. A long text can take that long.\n"
+                            + "If yours can't, stop it with Abort in the FEC window.", LONG_FEC_NOTICE_SECONDS);
                 }
                 Thread.sleep(FEC_POLL_MS);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } catch (IOException e) {
-            debugLog.info("FEC watch stopped: " + e.getMessage());
         }
         fecActive = false;
         listener.fecEnded();
@@ -672,6 +888,75 @@ final class Pk232ModemDriver implements ModemDriver {
     }
 
     // ---- getting out
+
+    private static final Set<Mode> ON_AIR = EnumSet.of(Mode.ARQ, Mode.FEC);
+
+    private enum Stopped { YES, NO, NO_ANSWER }
+
+    /**
+     * Takes the TNC off the air when it isn't the user's Abort that does. A lost answer doesn't keep the rest from being
+     * sent, and only {@code OP} says whether it worked. An interrupt is set aside until it is over. Caller holds the
+     * action lock.
+     *
+     * @param unwanted  the modes to leave
+     * @param lookFirst send nothing if it isn't in one of those
+     * @param giveWay   true once something else sees to it
+     * @return {@link Stopped#NO_ANSWER} when a whole round went unanswered, as from a TNC that is switched off
+     */
+    private Stopped stop(Set<Mode> unwanted, boolean lookFirst, BooleanSupplier giveWay) {
+        boolean interrupted = Thread.interrupted();
+        boolean look = lookFirst;
+        try {
+            for (int tries = 1; tries <= STOP_TRIES && isOpen() && !giveWay.getAsBoolean(); tries++) {
+                try {
+                    if (look && hasLeft(unwanted, mode())) {
+                        return Stopped.YES;
+                    }
+                    look = false;
+                    boolean answered = told("TC");
+                    answered |= told("RC");
+                    Mode now = mode();
+                    if (now == null && !answered) {
+                        return Stopped.NO_ANSWER;
+                    }
+                    if (!hasLeft(unwanted, now)) {
+                        Thread.sleep(ABORT_PAUSE_MS);
+                        now = mode();
+                    }
+                    if (hasLeft(unwanted, now)) {
+                        return Stopped.YES;
+                    }
+                    debugLog.info("Stop: still up, or mode unknown (try " + tries + ")");
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            return Stopped.NO;
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** @param now null when it isn't known, which is no */
+    private static boolean hasLeft(Set<Mode> unwanted, Mode now) {
+        return now != null && !unwanted.contains(now);
+    }
+
+    /** @return true when the TNC answered, whatever it said */
+    private boolean told(String command) throws InterruptedException {
+        try {
+            HostSession.CommandResponse response = open().sendCommand(command, COMMAND_TIMEOUT_MS);
+            if (!response.ok()) {
+                debugLog.info("Stop: " + refused(command, response).getMessage());
+            }
+            return true;
+        } catch (IOException e) {
+            debugLog.info("Stop: " + reason(e));
+            return false;
+        }
+    }
 
     @Override
     public boolean abort(AbortWhat what, AbortProgress progress) throws InterruptedException {
@@ -684,7 +969,7 @@ final class Pk232ModemDriver implements ModemDriver {
             if (what == AbortWhat.LINK && !linkedNow() && isDown(unwanted)) {
                 return true;
             }
-            for (int tries = 1; tries <= ABORT_TRIES; tries++) {
+            for (int tries = 1; tries <= ABORT_TRIES && !closing; tries++) {
                 try {
                     command("TC");
                     Thread.sleep(ABORT_PAUSE_MS);
@@ -719,12 +1004,112 @@ final class Pk232ModemDriver implements ModemDriver {
     }
 
     private boolean isDown(Mode unwanted) throws InterruptedException {
+        return hasLeft(EnumSet.of(unwanted), mode());
+    }
+
+    /** @return null when it isn't known: no answer, or one that can't be made out */
+    private Mode mode() throws InterruptedException {
         try {
-            Mode now = linkState().mode();
-            return now != null && now != unwanted;
+            return linkState().mode();
         } catch (IOException e) {
-            debugLog.info("Abort: mode not read: " + e.getMessage());
+            debugLog.info("Mode not read: " + e.getMessage());
+            return null;
+        }
+    }
+
+    // ---- the TNC's own settings
+
+    /** The TNC confirms a change in Host Mode, so it counts at once. */
+    @Override
+    public boolean setParameter(String key, String value) throws IOException, InterruptedException {
+        TncSettings settings = initializer.settings();
+        if (settings == null || !Parameters.changeable(key) || !settings.has(key)) {
             return false;
+        }
+        String wanted = value == null ? null : Setting.named(key).tidy(value);
+        begin();
+        try {
+            if (busy()) {
+                return false;
+            }
+            String has = settings.change(key, wanted);
+            if (wanted != null && !wanted.equals(has)) {
+                throw new IOException("the TNC didn't take it, and has " + has + ".");
+            }
+            if (key.equals(Setting.CALL_SECONDS)) {
+                type.calls(has);
+            }
+            return true;
+        } finally {
+            action.unlock();
+        }
+    }
+
+    /**
+     * Only for the TNC's own settings, while the program isn't connected.
+     *
+     * @return null when the user said no to a question
+     */
+    SettingsVisit visit(OptionValues options, ModemPrompts prompts) throws IOException, InterruptedException {
+        try {
+            TncInitializer.InitResult result = reach("", options, prompts, true);
+            if (result == null) {
+                close(false);
+                return null;
+            }
+            if (result.outcome != TncInitializer.Outcome.SUCCESS) {
+                throw new IOException(result.message);
+            }
+            return new Visit(result.message);
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            close(false);
+            throw e;
+        }
+    }
+
+    private final class Visit implements SettingsVisit {
+
+        private final String tnc;
+
+        private Visit(String tnc) {
+            this.tnc = tnc;
+        }
+
+        @Override
+        public String modem() {
+            return tnc;
+        }
+
+        @Override
+        public List<Difference> differences(SettingsBackup backup) {
+            Map<String, String> now = initializer.settings().now();
+            List<Difference> found = new ArrayList<>();
+            for (Setting setting : Setting.ALL) {
+                String has = now.get(setting.key());
+                String before = backup.values().get(setting.key());
+                boolean empty = setting.kind() == Setting.Kind.CALLSIGN && "".equals(before);
+                if (has != null && before != null && !empty && !before.equals(has)) {
+                    found.add(new Difference(setting.key(), Parameters.name(setting.key()), has, before));
+                }
+            }
+            return found;
+        }
+
+        @Override
+        public List<Difference> restore(List<Difference> chosen) throws IOException, InterruptedException {
+            new Backups(configDir, ModemFolder.NAME).add(tnc, initializer.settings().now());
+            List<Difference> failed = new ArrayList<>();
+            for (Difference difference : chosen) {
+                if (!initializer.settings().keep(difference.key(), difference.backup())) {
+                    failed.add(difference);
+                }
+            }
+            return failed;
+        }
+
+        @Override
+        public void close() {
+            Pk232ModemDriver.this.close(false);
         }
     }
 
@@ -806,9 +1191,17 @@ final class Pk232ModemDriver implements ModemDriver {
     }
 
     private void stopIfAborting() throws IOException {
+        if (closing) {
+            throw new IOException("TNC not connected.");
+        }
         if (aborting) {
             throw new IOException("stopped by Abort.");
         }
+    }
+
+    /** An abort or the end of the connection stops the TNC itself. */
+    private boolean mustGiveWay() {
+        return aborting || closing;
     }
 
     private HostSession open() throws IOException {
@@ -865,7 +1258,7 @@ final class Pk232ModemDriver implements ModemDriver {
 
     // ---- commands the user writes
 
-    /** Written like a line of {@code config.ini}, and waits for the ack like one. */
+    /** Written like a command in {@code init.ini}, and waits for the ack like one. */
     @Override
     public void macroCommand(String command) throws IOException, InterruptedException {
         HostCommandIni.InitLine line = HostCommandIni.parseCommandLine(command);
@@ -880,6 +1273,7 @@ final class Pk232ModemDriver implements ModemDriver {
         }
         begin();
         try {
+            changing(line.wire());
             command(line.wire());
         } finally {
             action.unlock();
@@ -893,6 +1287,7 @@ final class Pk232ModemDriver implements ModemDriver {
         if (mnemonic.length() != 2) {
             throw new IOException("Host command must be exactly 2 characters (e.g. HP, MM, AE).");
         }
+        changing(mnemonic + typed.get(1).trim());
         open().sendHostCommandFireAndForget(mnemonic + typed.get(1).trim());
     }
 }

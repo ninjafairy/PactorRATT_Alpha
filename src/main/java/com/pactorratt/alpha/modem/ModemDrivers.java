@@ -3,6 +3,7 @@ package com.pactorratt.alpha.modem;
 import com.pactorratt.alpha.modem.dragon.DragonModem;
 import com.pactorratt.alpha.modem.dxp38.Dxp38Modem;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
+import com.pactorratt.alpha.modem.pk900.Pk900Modem;
 import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
 import com.pactorratt.alpha.modem.ptc2e.Ptc2eModem;
 import com.pactorratt.alpha.modem.ptc2ex.Ptc2exModem;
@@ -26,11 +27,16 @@ public final class ModemDrivers {
     private final List<ModemType> types;
     private final Supplier<ByteLink> comPorts;
 
-    /** @param comPorts makes an unopened COM port */
+    /**
+     * By maker: AEA's PK modems, then SCS's, then HAL's.
+     *
+     * @param comPorts makes an unopened COM port
+     */
     public static ModemDrivers builtIn(Supplier<ByteLink> comPorts) {
-        return new ModemDrivers(List.of(new Pk232Modem(), new Ptc2Modem(), new Ptc2eModem(), new Ptc2exModem(),
-                new Ptc2proModem(), new Ptc2usbModem(), new Ptc3usbModem(), new DragonModem(), new Dxp38Modem()),
-                comPorts);
+        return new ModemDrivers(List.of(new Pk232Modem(), new Pk900Modem(),
+                new Ptc2Modem(), new Ptc2eModem(), new Ptc2exModem(), new Ptc2proModem(), new Ptc2usbModem(),
+                new Ptc3usbModem(), new DragonModem(),
+                new Dxp38Modem()), comPorts);
     }
 
     public ModemDrivers(List<ModemType> types, Supplier<ByteLink> comPorts) {

@@ -25,7 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Exactly what the PK-232 driver sends to connect and to close, in order, and what it asks on the way. */
+/**
+ * Exactly what the PK-232 driver sends to connect and to close, in order, and what it asks on the way. Its settings are
+ * in {@link Pk232SettingsTest}.
+ */
 @Execution(ExecutionMode.CONCURRENT)
 class TncSetupTest {
 
@@ -39,11 +42,13 @@ class TncSetupTest {
             "raw AWLEN 8\\r", "raw PARITY 0\\r", "raw 8BITCONV ON\\r", "raw RESTART\\r", "raw *", "raw HOST ON\\r",
             "cmd GG",
             "cmd AE6", "cmd MM", "cmd MM", "cmd MM", "cmd MM");
-    private static final List<String> SET_UP = List.of(
-            "cmd HPN", "cmd EAN", "cmd PBY", "cmd PH0", "cmd WON", "cmd ML{A}", "cmd Mf{A}", "cmd AA80", "cmd Pt",
-            "cmd UB10 ON", "cmd XOY",
-            // The one line in a new config.ini, then the callsign read back.
-            "cmd UB10 Y", "cmd ML");
+    private static final String READ = "cmd settings read";
+    /** On a TNC with factory settings. Each is read back, and at the end the callsign. */
+    private static final List<String> SET_UP = List.of(READ, "cmd HPN", READ, "cmd ML{A}", READ, "cmd Mf{A}", READ,
+            "cmd PH1", READ, "cmd AA80", READ, "cmd UB10 Y", READ, "cmd Pt", "cmd XOY", READ);
+    /** An empty MYPTCALL can't be made empty again. */
+    private static final List<String> PUT_BACK = List.of("cmd MLPK232", READ, "cmd PH0", READ, "cmd AA0", READ,
+            "cmd UB10 N", READ, "cmd HPY", READ, "cmd HON");
 
     @TempDir
     Path folder;
@@ -101,18 +106,18 @@ class TncSetupTest {
             assertFalse(driver.isOpen());
             assertEquals(List.of(), prompts.said);
         }
-        assertEquals(join(REACH_AND_CHECK, SET_UP, List.of("== disconnect", "cmd HON")), sent());
+        assertEquals(join(REACH_AND_CHECK, SET_UP, List.of("== disconnect"), PUT_BACK), sent());
     }
 
     @Test
-    void programExitAlsoTurnsUbit10Off() throws Exception {
+    void programExitPutsTheSettingsBackToo() throws Exception {
         try (CaptureLog capture = capture()) {
             ModemDriver driver = driver(SUPPORTED, capture);
             driver.open("N0AAA", options(), new RecordingPrompts(false), new RecordingListener());
             capture.action("exit");
             driver.close(true);
         }
-        assertEquals(join(REACH_AND_CHECK, SET_UP, List.of("== exit", "cmd UB10 N", "cmd HON")), sent());
+        assertEquals(join(REACH_AND_CHECK, SET_UP, List.of("== exit"), PUT_BACK), sent());
     }
 
     @Test
@@ -126,7 +131,7 @@ class TncSetupTest {
                     prompts.said);
             driver.close(false);
         }
-        assertEquals(join(REACH_AND_CHECK, List.of("== asked"), SET_UP, List.of("cmd HON")), sent());
+        assertEquals(join(REACH_AND_CHECK, List.of("== asked"), SET_UP, PUT_BACK), sent());
     }
 
     @Test

@@ -38,6 +38,9 @@ final class SimTnc extends TestLink {
     private static final int PD_CHECK_MS = 3_900;
     private static final int PD_CHECK_PATCHED_MS = 11_900;
     private static final String SIGN_ON = "\r\nSIMULATED PK-232, not a real TNC\r\nRelease 13.SEP.95\r\ncmd:";
+    /** The product byte of a PK-900. */
+    private static final int PK900 = 0xE3;
+    static final int[] PK900_V7_1 = {0x95, 0x09, 0x15, PK900};
     /** Supported v7.1 in {@code CompatChecker}. */
     private static final int[] V7_1 = {0x95, 0x09, 0x13, 0xC2};
 
@@ -67,9 +70,8 @@ final class SimTnc extends TestLink {
     private byte[] unread = new byte[0];
 
     private boolean hostMode;
-    private String mycall = "NOCALL";
+    final SimSettings settings;
     private int address;
-    private boolean ubit10;
     private boolean transmitOk = true;
     private boolean mailbox;
 
@@ -101,10 +103,23 @@ final class SimTnc extends TestLink {
     /** @param fingerprint the four bytes the program identifies the firmware by */
     SimTnc(SimAir air, boolean listenAfterFec, int[] fingerprint) {
         this.fingerprint = fingerprint;
+        settings = fingerprint[3] == PK900 ? SimSettings.ofAPk900() : new SimSettings();
         this.air = air;
         this.listenAfterFec = listenAfterFec;
         air.listen(this::heard);
         clock.scheduleAtFixedRate(this::tick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /** Firmware 7.0, before December 1993. */
+    SimTnc withoutGateway() {
+        settings.without("Pr", "Ar");
+        return this;
+    }
+
+    /** The firmware with an N after its date: the same fingerprint, and no Pactor. */
+    SimTnc withoutPactor() {
+        settings.without("PB", "PH", "PV", "Mf", "Pr", "Ar");
+        return this;
     }
 
     /** Acts like one whose firmware uses the repeat count. */
@@ -232,9 +247,19 @@ final class SimTnc extends TestLink {
         command(command.substring(0, 2), command.substring(2).trim());
     }
 
+    private String me() {
+        String pactor = settings.get("Mf");
+        return pactor == null || pactor.isEmpty() ? settings.get("ML").split("/")[0] : pactor;
+    }
+
     private void command(String name, String args) {
+        byte[] answer = settings.answer(name + args);
+        if (answer != null) {
+            push(HostFrameCodec.CTL_GLOBAL, answer);
+            return;
+        }
         switch (name) {
-            case "GG", "HP", "EA", "PB", "PH", "WO", "AA", "Mf" -> ok(name);
+            case "GG" -> ok(name);
             case "HO" -> {
                 ok(name);
                 hostMode = !args.equals("N");
@@ -248,22 +273,6 @@ final class SimTnc extends TestLink {
                 reply(String.format("MM$%02X", i >= 0 && i < fingerprint.length ? fingerprint[i] : 0));
             }
             case "IO" -> reply("IO$00");
-            case "ML" -> {
-                if (args.isEmpty()) {
-                    reply("ML" + mycall);
-                } else {
-                    mycall = args.toUpperCase();
-                    ok(name);
-                }
-            }
-            case "UB" -> {
-                if (args.equals("10")) {
-                    reply("UB10 " + (ubit10 ? "ON" : "OFF"));
-                } else {
-                    ubit10 = args.endsWith("Y") || args.endsWith("ON");
-                    ok(name);
-                }
-            }
             case "XO" -> {
                 if (args.isEmpty()) {
                     reply("XO" + (transmitOk ? "ON" : "OFF"));
@@ -321,7 +330,8 @@ final class SimTnc extends TestLink {
                 ok(name);
                 seize = peer != null && !sending;
             }
-            default -> push(HostFrameCodec.CTL_GLOBAL, (name + "?").getBytes(StandardCharsets.US_ASCII));
+            // Unknown command.
+            default -> push(HostFrameCodec.CTL_GLOBAL, new byte[] {(byte) name.charAt(0), (byte) name.charAt(1), 7});
         }
     }
 
@@ -446,7 +456,7 @@ final class SimTnc extends TestLink {
     /** Nothing goes out while XMITOK is off. */
     private void say(String what, String to, String body) {
         if (transmitOk) {
-            air.send(what + "\t" + mycall + "\t" + to + "\t" + body);
+            air.send(what + "\t" + me() + "\t" + to + "\t" + body);
         }
     }
 
@@ -455,13 +465,13 @@ final class SimTnc extends TestLink {
         String from = part[1];
         String to = part[2];
         String body = part[3];
-        if (part[0].equals("CALL") && mode == Mode.LISTEN && !to.equals(mycall)) {
+        if (part[0].equals("CALL") && mode == Mode.LISTEN && !to.equals(me())) {
             push(0x3F, (">" + to + " <C>\r").getBytes(StandardCharsets.US_ASCII));
         }
         if (part[0].equals("FEC") && mode == Mode.LISTEN) {
             push(0x3F, HexFormat.of().parseHex(body));
         }
-        if (!to.equals(mycall)) {
+        if (!to.equals(me())) {
             return;
         }
         if (part[0].equals("CALL")) {
@@ -535,7 +545,7 @@ final class SimTnc extends TestLink {
             return;
         }
         status = next;
-        if (ubit10 && hostMode) {
+        if ("Y".equals(settings.get("UB10")) && hostMode) {
             push(0x50, new byte[] {(byte) next});
         }
     }

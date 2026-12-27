@@ -4,6 +4,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.pactorratt.alpha.app.AppController;
+import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameters;
+import com.pactorratt.alpha.modem.ModemType;
+import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.ui.ConnectionWindow;
 import com.pactorratt.alpha.ui.MainWindow;
 
@@ -13,6 +17,7 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JTextField;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
@@ -21,10 +26,12 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Window;
 import java.awt.event.WindowEvent;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -56,6 +63,9 @@ final class WindowDriver {
             case "menu" -> menu(request.getAsJsonArray("path"));
             case "type" -> type(text(request, "window"), text(request, "field"), text(request, "text"));
             case "close" -> close(text(request, "window"));
+            case "enter" -> enter(text(request, "window"), text(request, "field"), text(request, "text"));
+            case "tune" -> tune(text(request, "khz"));
+            case "parameter" -> parameter(text(request, "key"), request.has("value") ? text(request, "value") : null);
             default -> throw new IllegalArgumentException("Unknown request: " + what);
         };
     }
@@ -134,6 +144,15 @@ final class WindowDriver {
         });
     }
 
+    /** Types it and presses Enter. */
+    private JsonObject enter(String window, String field, String text) throws Exception {
+        type(window, field, text);
+        return onEventThread(() -> {
+            find(findWindow(window), JTextField.class, field).postActionEvent();
+            return new JsonObject();
+        });
+    }
+
     static void choose(JComboBox<?> list, String text) {
         for (int i = 0; i < list.getItemCount(); i++) {
             if (list.getItemAt(i).toString().equals(text)) {
@@ -142,6 +161,32 @@ final class WindowDriver {
             }
         }
         throw new IllegalStateException("No \"" + text + "\" in " + list.getName());
+    }
+
+    /** Not through the box, which only takes a number while it has the focus. */
+    private JsonObject tune(String khz) throws Exception {
+        capture.action("frequency " + khz);
+        return onEventThread(() -> {
+            controller.get().setFrequency(new Frequency(new BigDecimal(khz)));
+            return new JsonObject();
+        });
+    }
+
+    /** As the settings editor does it. Returns once the modem has answered. */
+    private JsonObject parameter(String key, String value) throws Exception {
+        capture.action("modem setting " + key + " " + value);
+        CompletableFuture<String> told = new CompletableFuture<>();
+        onEventThread(() -> {
+            AppController app = controller.get();
+            ModemType type = app.modemType();
+            ModemParameters parameters = app.modemParameters(type);
+            ModemParameter parameter = parameters.all().stream().filter(p -> p.key().equals(key)).findFirst().orElseThrow();
+            app.modemParameterChosen(type, parameter, value, told::complete);
+            return null;
+        });
+        JsonObject reply = new JsonObject();
+        reply.addProperty("told", told.get(EVENT_THREAD_TIMEOUT_SEC, TimeUnit.SECONDS));
+        return reply;
     }
 
     /** As if the user pressed the window's X. */

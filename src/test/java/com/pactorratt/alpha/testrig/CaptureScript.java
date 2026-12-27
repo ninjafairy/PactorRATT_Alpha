@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
  * <li>The same for a PTC-II: its polls are left out, and a repeated {@code #DD} counts once.
  * <li>The PD bug check sends 32 random characters, so only their number is kept.
  * <li>A PTC-II's settings are read one by one, which counts as one step.
+ * <li>So are a PK-232's.
  * <li>Callsigns become {@code {A}} and {@code {B}}, so runs with other callsigns compare. The one a PTC-II had
  *     before is {@code {own}}.
  * </ul>
@@ -31,6 +32,14 @@ final class CaptureScript {
     /** Only shows a setting of the PTC-II. Changing one takes a value too. RESTART is an action, on a PK-232 too. */
     private static final Pattern PTC2_QUESTION = Pattern.compile("raw (?!RESTART)[A-Z]+(?: #)?\\\\r");
     private static final String PTC2_READING = "raw settings read\\r";
+    /** The Host mnemonics of the settings of a PK-232 and a PK-900. */
+    private static final String PK232_SETTINGS = "cmd (?:HP|ML|Mf|AD|AQ|AO|PB|UC\\d|PH|RX|TX|UB(?:0|9|1[017])|RA|Mq|Mk|Sp|SQ|AT|AI|ER|AU"
+            + "|Pr|AA|EA|WO|TR|WI|Ar|RE|PV|CW|HR|TM|CL)";
+    private static final Pattern PK232_QUESTION = Pattern.compile(PK232_SETTINGS);
+    private static final Pattern PK232_SETTING = Pattern.compile(PK232_SETTINGS + ".*");
+    private static final String PK232_READING = "cmd settings read";
+    /** Off for the PD bug check, and on again. Old recordings are from when it was always off. */
+    private static final Pattern PK232_COMPRESSION = Pattern.compile("cmd PH\\d");
     private static final Pattern PTC2_VERSION = Pattern.compile("#0:(\\w+)#1:(\\S+)[^\\r]*#5:(\\w)");
 
     private CaptureScript() {
@@ -110,6 +119,12 @@ final class CaptureScript {
                 }
                 continue;
             }
+            if (PK232_QUESTION.matcher(told).matches()) {
+                if (result.isEmpty() || !result.getLast().equals(PK232_READING)) {
+                    result.add(PK232_READING);
+                }
+                continue;
+            }
             // The PTC-II gets its own callsign back at disconnect, which is another one on each modem.
             result.add(told.matches("cmd I [^{]+") ? "cmd I {own}" : told);
         }
@@ -143,6 +158,35 @@ final class CaptureScript {
             return ptc2.group(1) + " " + ptc2.group(2) + " " + ptc2.group(3);
         }
         return bytes.size() < 4 ? "" : String.join(" ", bytes.subList(bytes.size() - 4, bytes.size()));
+    }
+
+    /**
+     * Without what sets up a PK-232 and puts its own settings back. Up to 0.0.122 the program always sent the same,
+     * and nothing at a disconnect. Since then it depends on what the TNC has. So a recording from before can only be
+     * compared without that, and has to be when either of the two is one.
+     */
+    static List<String> withoutSetUp(List<String> script) {
+        List<String> out = new ArrayList<>();
+        boolean settingUp = false;
+        for (int i = 0; i < script.size(); i++) {
+            String line = script.get(i);
+            if (PK232_COMPRESSION.matcher(line).matches()) {
+                // It is read back too.
+                i += i + 1 < script.size() && script.get(i + 1).equals(PK232_READING) ? 1 : 0;
+                continue;
+            }
+            settingUp = line.equals("cmd MM") || settingUp && !line.startsWith("== ");
+            if (line.equals("cmd HON")) {
+                while (!out.isEmpty() && PK232_SETTING.matcher(out.getLast()).matches() || !out.isEmpty()
+                        && out.getLast().equals(PK232_READING)) {
+                    out.removeLast();
+                }
+            }
+            if (!settingUp || !PK232_SETTING.matcher(line).matches() && !line.equals(PK232_READING)) {
+                out.add(line);
+            }
+        }
+        return out;
     }
 
     /** The first difference and what follows it, or null when the scripts match. */

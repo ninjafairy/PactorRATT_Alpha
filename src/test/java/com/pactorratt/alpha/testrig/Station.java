@@ -253,6 +253,35 @@ final class Station {
         send(request);
     }
 
+    /** Types it and presses Enter. */
+    void enter(String window, String field, String text) {
+        JsonObject request = request("enter");
+        request.addProperty("window", window);
+        request.addProperty("field", field);
+        request.addProperty("text", text);
+        send(request);
+    }
+
+    /** The dial frequency in kHz, as if it had been typed. */
+    void tune(String khz) {
+        JsonObject request = request("tune");
+        request.addProperty("khz", khz);
+        send(request);
+    }
+
+    /** One of the modem's own settings, as the editor sets it. @param value null for the modem's own */
+    void parameter(String key, String value) {
+        JsonObject request = request("parameter");
+        request.addProperty("key", key);
+        if (value != null) {
+            request.addProperty("value", value);
+        }
+        JsonObject reply = send(request);
+        if (!reply.get("told").getAsString().startsWith("The modem has it now")) {
+            throw new Failed(name + ": " + key + " " + value + ": " + reply.get("told").getAsString());
+        }
+    }
+
     void close(String window) {
         JsonObject request = request("close");
         request.addProperty("window", window);

@@ -9,7 +9,8 @@ import java.io.ByteArrayOutputStream;
  * <p>The same word means something else on its own: {@code $8000} ends a callsign and is the value 0, but as a command
  * it erases the modem's firmware while the file loader runs. So a command can only be made whole, together with what
  * has to follow it. What must never be sent isn't here: a reset ({@code $8008}, {@code $8009}), the file loader
- * ({@code $8000}, {@code $8001}, {@code $800F}), writing to the modem's memory ({@code $8096}), and anything that
+ * ({@code $8000}, {@code $8001}, {@code $800F}), writing to the modem's memory ({@code $8096}, and the receive gain,
+ * {@code $806C}, which it keeps for good), and anything that
  * transmits and isn't P-MODE.
  */
 enum Command {
@@ -51,12 +52,27 @@ enum Command {
     /** Then {@code +?} in a text is only text. */
     OVER_IN_TEXT_OFF(0xCC, Follows.NOTHING),
     OVER_IN_TEXT_ON(0xDC, Follows.NOTHING),
+    NORMAL_TONES_OFF(0x4B, Follows.NOTHING),
+    NORMAL_TONES_ON(0x5B, Follows.NOTHING),
+    HUFFMAN_OFF(0xC9, Follows.NOTHING),
+    HUFFMAN_ON(0xD9, Follows.NOTHING),
+    FSK_OUTPUT_OFF(0xCB, Follows.NOTHING),
+    FSK_OUTPUT_ON(0xDB, Follows.NOTHING),
+    CONTROL_DELAY(0xE0, Follows.VALUE),
+    TRANSMIT_DELAY(0xE1, Follows.VALUE),
+    AUDIO_DELAY(0xE2, Follows.VALUE),
     FILTER(0xEB, Follows.VALUE),
     TONES(0xEC, Follows.TONES),
     CROSS_CODE(0xEE, Follows.VALUE),
+    SPEED(0xF0, Follows.VALUE),
+    CS_DELAY(0xF1, Follows.VALUE),
+    MAX_UP(0xF2, Follows.VALUE),
+    MAX_TRY(0xF3, Follows.VALUE),
+    MAX_DOWN(0xF4, Follows.VALUE),
     MAX_ERRORS(0xF5, Follows.VALUE),
     FEC_SPEED(0xF6, Follows.VALUE),
-    FEC_REPEATS(0xF7, Follows.VALUE);
+    FEC_REPEATS(0xF7, Follows.VALUE),
+    MEMORY_ARQ(0xF8, Follows.VALUE);
 
     private enum Follows { NOTHING, VALUE, TONES, CALLSIGN, END }
 

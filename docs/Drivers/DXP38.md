@@ -12,11 +12,11 @@ An RS-232 modem for CLOVER, RTTY, AMTOR and "P-MODE", HAL's name for Pactor-I. P
 
 | Action | Sent |
 |---|---|
-| Connect | `$8002` until it answers, up to 6 times. Then `$807B` `$8077` `$8076` `$8078` `$80A0` for the log, `$8006`, `$8084`, `$8083` (P-MODE standby), `$80EC` 2100 2300 (the tones), `$8013` and the callsign, `$8049` `$804D` `$8057` `$80CC` `$80C2`, `$80EE` 0, `$80EB` 2, `$80F5` 80, `$80DA` `$8052` `$807D`. Last, `$8058` to see whether it has Listen, and `$8048` `$8083` to turn that off again |
-| Disconnect from the TNC menu, program exit | `$8006` if something is going on, `$8042`, `$8048` `$8083` if it listens, `$80DA` `$80DC`, `$80EE` 7, `$80F6` 0, `$80F7` 2 |
+| Connect | `$8002` until it answers, up to 6 times. Then `$807B` `$8077` `$8076` `$8078` `$80A0` for the log, `$8006`, `$8084`, `$8083` (P-MODE standby), `$80EC` 2100 2300 (the tones), `$8013` and the callsign, `$8049` `$804D` `$8057` `$80CC` `$80C2`, `$80EE` 0, `$80EB` 2, `$80F5` 80, `$80DA` `$8052` `$807D`, and the lines of `init.ini` (below). Last, `$8058` to see whether it has Listen, and `$8048` `$8083` to turn that off again |
+| Disconnect from the TNC menu, program exit | `$8006` if something is going on, `$8042`, `$8048` `$8083` if it listens, `$80DA` `$80DC`, `$80EE` 7, `$80F6` 0, `$80F7` 2, and the standard value for each setting that had another one |
 | Listen on, off | `$8058` or `$8048`, then `$8083`. During a link, once that is over |
 | Call, long path | `$8019` or `$801A`, and the callsign |
-| Cancel a call, Abort | `$8006`. The other station isn't told. Abort drops waiting text first, and empties the modem's buffer if text may be in it |
+| Cancel a call, Abort, a call or FEC that failed | `$8006`. After a failure up to 3 times, until the lights show that it has stopped. The other station isn't told. Abort drops waiting text first, and empties the modem's buffer if text may be in it |
 | Send text | The text, with CR line ends |
 | CHO after traffic, Canned CHO | The text if any, then `$800C` |
 | Dump traffic & CHO NOW! | `$800C`. Text that is still in the driver is dropped |
@@ -30,6 +30,28 @@ An RS-232 modem for CLOVER, RTTY, AMTOR and "P-MODE", HAL's name for Pactor-I. P
 
 **What can't be done, and is said:** E2005 has no command to drop text the modem already has. "Dump traffic" and "Disconnect now" drop what is in the driver, and the few characters in the modem and the block on the air still go out. If Seize has to empty the modem's buffer, those few characters are lost, and the notice says so.
 
+**Its settings.** The editor under **Settings → Modem** has 15 that matter in P-MODE, and saves them in `config\modems\DXP38\init.ini`. The modem can't show what it has and forgets all of it when it is switched off, so there is nothing to back up or restore. "Standard" is what E2005 says a DXP38 has, except for the tones and the filter, which are what P-MODE needs.
+
+| Setting | Command | What it can be | Standard |
+|---|---|---|---|
+| `SPEED` | `$80F0` | 0 to 2: 100 baud, 200 baud, by itself | 2 |
+| `MAX UP` | `$80F2` | 1 to 255 | 3 |
+| `MAX DOWN` | `$80F4` | 1 to 255 | 6 |
+| `MAX TRY` | `$80F3` | 1 to 255 | 2 |
+| `MAX ERRORS` | `$80F5` | 10 to 255. Also how long a call goes on, about 1.25 s for each | 80 |
+| `MEMORY ARQ` | `$80F8` | 0 to 255 | 30 |
+| `HUFFMAN` | `$80D9`, `$80C9` | on, off | on |
+| `CS DELAY` | `$80F1` | 0 to 255 ms | 30 |
+| `CONTROL DELAY` | `$80E0` | 0 to 255 ms. E2005 names only AMTOR | 50 |
+| `TRANSMIT DELAY` | `$80E1` | 0 to 255 ms. The same | 10 |
+| `AUDIO DELAY` | `$80E2` | 0 to 255 ms. The same | 2 |
+| `TONES` | `$80EC` | Two tones of 300 to 3000 Hz, 200 Hz apart | 2100 2300 |
+| `FILTER` | `$80EB` | 0 to 2 | 2 |
+| `NORMAL TONES` | `$805B`, `$804B` | on, off | on |
+| `FSK OUTPUT` | `$80DB`, `$80CB` | on, off | on |
+
+**The receive gain (`$806C`) isn't there on purpose.** It is the one setting the modem writes to its permanent memory, so it couldn't be undone by switching the modem off.
+
 **What stays changed.** The modem can't show its settings, so they get what E2005 says a DXP38 has when it is switched on. One is different on purpose: it doesn't answer calls after disconnect (`$8042`), because it would transmit with nobody there. The callsign, the tones, the filter and the number of tries stay too. All of it is gone once the modem is switched off.
 
 **Never sent, and refused in the Debug Monitor:** resets, the file loader, everything that writes to the modem's memory, AT mode, other port speeds, what transmits in another mode, and `$80EC`, which the driver sets itself. Before the modem has answered `$8002`, nothing with `$8000` in it goes out: in the file loader, that would erase the firmware (appendix B).
@@ -42,6 +64,7 @@ The log is `log-….txt` in the modem's folder. `python src/test/tools/read_mode
 |---|---|---|
 | **DTR only empties the modem's buffer.** The text of 2.2 says so, but the table there calls the line "Hardware ABORT signal" | A Seize right after the other station took the link would end it. Abort is fine either way | `DTR off for 350 ms …`, then `LINK FAILED` before the driver sent `abort` |
 | **Text waits in the buffer in front of commands** (2.4) | Nothing. If the modem does urgent commands at once, no DTR is needed | `DTR off …: no answer to $8087` never comes |
+| It confirms each setting of `init.ini`, and the ranges are as E2005 gives them | A message names the one it didn't take, and the standard stays | `REFUSED $80F2: …` |
 | It takes more than 3 characters for each block, as CTS goes on again | Text goes out slowly, mostly idle in between | `text` with 3 characters, once in 1.25 s |
 | The computer sees CTS. A USB adapter may tell it late or never | If it is off at connect, text goes by the clock, 6 characters a second, and a notice says so. Later, text waits, and Abort still works | `CTS stays off …`, or `CTS has been off for 10 s …` |
 | `$800C` and `$8007` wait for the text in front of them | The end of a text is missing at the other station | The other station's word against `text …`, `over` |

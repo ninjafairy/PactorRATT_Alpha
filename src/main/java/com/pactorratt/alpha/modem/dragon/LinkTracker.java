@@ -81,6 +81,16 @@ final class LinkTracker {
         }
     }
 
+    /** It couldn't be stopped after all, so its end is news. */
+    synchronized void callGoesOn() {
+        if (!linked) {
+            calling = true;
+            callEnd = null;
+            seen = true;
+            notSeenSince = System.nanoTime();
+        }
+    }
+
     synchronized void sendingFec(Fec how) {
         fec = how;
         fecSeen = false;
@@ -91,10 +101,20 @@ final class LinkTracker {
         fec = null;
     }
 
+    /** It failed, but couldn't be stopped, so its end is news after all. That comes at the first status without FEC. */
+    synchronized void fecGoesOn(Fec how) {
+        fec = how;
+        fecSeen = true;
+    }
+
     // ---- what the program and driver ask
 
     synchronized boolean linked() {
         return linked;
+    }
+
+    synchronized boolean isCalling() {
+        return calling;
     }
 
     /** In a call or a link that isn't over yet. */

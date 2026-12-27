@@ -354,6 +354,36 @@ class ConfigStoreTest {
     }
 
     @Test
+    void onAirReportsAreOffWithoutAskingAndAreSaved() throws IOException {
+        JsonObject settings = complete();
+        for (String key : List.of("onAirReports", "gridSquare", "onAirStatus", "stationId")) {
+            assertTrue(settings.has(key), key);
+            settings.remove(key);
+        }
+        ConfigStore.LoadResult loaded = read(settings);
+        assertTrue(loaded.toPrompt().isEmpty(), () -> "prompted for " + keys(loaded.toPrompt()));
+        assertFalse(loaded.config().isOnAirReports());
+        assertEquals("", loaded.config().getGridSquare());
+        assertEquals("", loaded.config().getOnAirStatus());
+        assertEquals("", loaded.config().getStationId());
+
+        loaded.config().setOnAirReports(true);
+        loaded.config().setGridSquare("DN22rn");
+        loaded.config().setOnAirStatus("100W, dipole");
+        loaded.config().setStationId("7qK2m9Xa");
+        new ConfigStore(root, MODEMS).save(loaded.config());
+        AppConfig saved = new ConfigStore(root, MODEMS).read().config();
+        assertTrue(saved.isOnAirReports());
+        assertEquals("DN22rn", saved.getGridSquare());
+        assertEquals("100W, dipole", saved.getOnAirStatus());
+        assertEquals("7qK2m9Xa", saved.getStationId());
+
+        settings = complete();
+        settings.addProperty("onAirReports", "yes");
+        assertFalse(read(settings).config().isOnAirReports());
+    }
+
+    @Test
     void favoriteFrequenciesAreSortedNamedAndRemoved() throws IOException {
         ConfigStore store = new ConfigStore(root, MODEMS);
         assertTrue(store.loadFrequencies().isEmpty());

@@ -50,7 +50,7 @@ final class LinkTracker implements TextFeeder.Turn {
     /** After this long without a report of which end is sending, it goes by who called. */
     private static final long ROLE_MS = 4_000;
     /** A call takes 80 tries of up to 1.4 s, which is long path. */
-    private static final long LONGEST_CALL_MS = 130_000;
+    private volatile long longestCallMs = 130_000;
     /** From {@code $8007} to the end of an FEC send. All that is left by then is a block or two. */
     private static final long LONGEST_FEC_END_MS = 30_000;
 
@@ -99,6 +99,11 @@ final class LinkTracker implements TextFeeder.Turn {
     private volatile int turn;
     private volatile int session;
 
+    /** The modem ends a call by itself before this. */
+    void longestCall(long ms) {
+        longestCallMs = ms;
+    }
+
     LinkTracker(ModemListener listener, DebugLog debugLog) {
         this(listener, debugLog, () -> System.nanoTime() / 1_000_000);
     }
@@ -146,6 +151,26 @@ final class LinkTracker implements TextFeeder.Turn {
         begin(Doing.NOTHING, false);
     }
 
+    /** It failed, but the modem couldn't be stopped, so its end is news after all. */
+    synchronized void callGoesOn(String callsign, boolean longPath) {
+        calling(callsign, longPath);
+        goesOn();
+    }
+
+    /** The same for FEC. If no end is reported, {@link #overdue} sees to it. */
+    synchronized void fecGoesOn(Fec how) {
+        sendingFec(how);
+        goesOn();
+        fecSeen = true;
+        endingSince = now();
+    }
+
+    /** What the modem says from now on is about this, and the standby light alone is enough for its end. */
+    private void goesOn() {
+        started = true;
+        lightSeen = true;
+    }
+
     /** Before the modem is told, because it reports the end right behind the confirmation. */
     synchronized void cancelling() {
         cancelled = doing == Doing.CALLING;
@@ -165,6 +190,10 @@ final class LinkTracker implements TextFeeder.Turn {
 
     synchronized boolean busy() {
         return doing != Doing.NOTHING;
+    }
+
+    synchronized boolean isCalling() {
+        return doing == Doing.CALLING;
     }
 
     synchronized boolean linked() {
@@ -209,7 +238,7 @@ final class LinkTracker implements TextFeeder.Turn {
 
     /** True for something that should have ended long ago, so that it doesn't go on transmitting unnoticed. */
     synchronized boolean overdue() {
-        return doing == Doing.CALLING && elapsed(since) > LONGEST_CALL_MS
+        return doing == Doing.CALLING && elapsed(since) > longestCallMs
                 || doing == Doing.FEC && endingSince != 0 && elapsed(endingSince) > LONGEST_FEC_END_MS;
     }
 

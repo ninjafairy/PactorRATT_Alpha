@@ -80,11 +80,14 @@ class PdCheckTest {
         assertTrue(driver.open("N0AAA", new OptionValues(), prompts, heard).connected());
     }
 
-    /** What was sent since the last time the driver opened, from the callsign query that ends the setup. */
+    /** What was sent since the last time the driver opened, after the setup and without what puts the settings back. */
     private List<String> afterSetup() throws IOException {
         List<String> all = CaptureScript.of(Files.readString(folder.resolve("capture.log")), "N0AAA", "N0BBB");
         List<String> last = all.subList(all.lastIndexOf("== open"), all.size());
-        return last.subList(last.indexOf("cmd ML") + 1, last.size());
+        int end = last.indexOf("cmd Pt") + 1;
+        // Then the callsign is asked for.
+        assertEquals("cmd settings read", last.get(end));
+        return CaptureScript.withoutSetUp(last.subList(end + 1, last.size()));
     }
 
     private List<String> modes() {
@@ -107,6 +110,20 @@ class PdCheckTest {
         assertEquals(List.of(), afterSetup());
         assertEquals(SAID, prompts.said);
         assertEquals(THREE, modes());
+    }
+
+    /** It could shorten the text, and the check goes by how long that takes. */
+    @Test
+    void compressionIsOffDuringTheCheck() throws Exception {
+        open();
+        List<String> all = CaptureScript.of(Files.readString(folder.resolve("capture.log")), "N0AAA", "N0BBB");
+        assertTrue(all.indexOf("cmd PH1") < all.indexOf("== told"), () -> "" + all);
+        assertEquals(List.of("== told", "cmd XO", "cmd XON", "cmd PH0", "cmd settings read", "cmd PD1,3",
+                "data 33 random characters and control", "cmd PH1", "cmd settings read", "cmd XOY"),
+                all.subList(all.indexOf("== told"), all.size()));
+        assertEquals("1", tnc.settings.get("PH"));
+        driver.close(false);
+        assertEquals("0", tnc.settings.get("PH"));
     }
 
     @Test

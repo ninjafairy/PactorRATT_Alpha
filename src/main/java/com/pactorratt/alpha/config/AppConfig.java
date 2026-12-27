@@ -86,6 +86,15 @@ public final class AppConfig {
     /** How frequencies are typed and shown. They are kept in kHz either way. */
     private FrequencyUnit frequencyUnit = FrequencyUnit.KHZ;
 
+    /** When true, a server is told what this station is doing, for a public list. */
+    private boolean onAirReports = false;
+    /** The user's locator, for those reports. */
+    private String gridSquare = "";
+    /** What the user says about the station in them. */
+    private String onAirStatus = "";
+    /** Tells this copy of the program apart in them. Made once, when it is empty. */
+    private String stationId = "";
+
     private LoggingProgram loggingProgram = LoggingProgram.NONE;
     /** Power in the last contact logged, in watts, or blank. The next Log QSO window starts with it. */
     private String logPower = "";
@@ -366,6 +375,38 @@ public final class AppConfig {
 
     public void setFrequencyUnit(FrequencyUnit frequencyUnit) {
         this.frequencyUnit = frequencyUnit == null ? FrequencyUnit.KHZ : frequencyUnit;
+    }
+
+    public boolean isOnAirReports() {
+        return onAirReports;
+    }
+
+    public void setOnAirReports(boolean onAirReports) {
+        this.onAirReports = onAirReports;
+    }
+
+    public String getGridSquare() {
+        return gridSquare;
+    }
+
+    public void setGridSquare(String gridSquare) {
+        this.gridSquare = gridSquare == null ? "" : gridSquare.trim();
+    }
+
+    public String getOnAirStatus() {
+        return onAirStatus;
+    }
+
+    public void setOnAirStatus(String onAirStatus) {
+        this.onAirStatus = onAirStatus == null ? "" : onAirStatus.trim();
+    }
+
+    public String getStationId() {
+        return stationId;
+    }
+
+    public void setStationId(String stationId) {
+        this.stationId = stationId == null ? "" : stationId.trim();
     }
 
     public LoggingProgram getLoggingProgram() {

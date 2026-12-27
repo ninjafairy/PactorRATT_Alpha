@@ -35,7 +35,7 @@ final class Scenarios {
                 r.connect(r.a);
                 r.settle(r.a);
             }),
-            new Scenario("connect-init-lines", "Extra [INIT] lines, and XMIT enable on launch",
+            new Scenario("connect-init-lines", "Host commands in init.ini, and XMIT enable on launch",
                     new Setup("HP N\nEA N\n", true, false), r -> {
                 r.disconnect(r.a);
                 r.connect(r.a);
@@ -345,6 +345,9 @@ final class Scenarios {
             "fec-200", "xmit-inhibit", "mailbox", "tool-debug-command", "tool-ubit10", "tool-display",
             "tool-pd-bug-check");
 
+    /** It has no window for the front of the TNC, and the PK-232's others are tried there. */
+    private static final Set<String> NOT_ON_A_PK900 = Set.of("tool-display", "connect-first-time");
+
     /** What only the SCS modems have. */
     private static final List<Scenario> SCS_ONLY = List.of(
             new Scenario("fec-custom", "Custom FEC: Pactor-II at 400 baud, long cycle, 3 times", r -> {
@@ -374,7 +377,7 @@ final class Scenarios {
 
     /** A normal run. */
     static List<Scenario> all(Kind modemA, Kind modemB) {
-        List<Scenario> all = modemA == Kind.PK232 ? ALL
+        List<Scenario> all = modemA == Kind.PK232 ? ALL : modemA.isAea() ? ALL.stream().filter(s -> !NOT_ON_A_PK900.contains(s.name())).toList()
                 : Stream.concat(ALL.stream().filter(s -> !PK232_ONLY.contains(s.name())), SCS_ONLY.stream()).toList();
         Fec faster = new Fec(2, 400, Fec.Cycle.LONG, 3);
         return all.stream().filter(s -> switch (s.name()) {
@@ -386,8 +389,9 @@ final class Scenarios {
     }
 
     /** Run only when named. */
-    static List<Scenario> extra(Kind modem) {
-        return modem == Kind.PK232 ? EXTRA : List.of();
+    static List<Scenario> extra(Kind modemA, Kind modemB) {
+        List<Scenario> onAir = OnAirScenarios.all(modemA, modemB);
+        return modemA.isAea() ? Stream.concat(EXTRA.stream(), onAir.stream()).toList() : onAir;
     }
 
     /** Fewer for a quick try. */
@@ -419,13 +423,13 @@ final class Scenarios {
     private Scenarios() {
     }
 
-    private static void noAnswer(Rig r, boolean listening) throws IOException {
+    static void noAnswer(Rig r, boolean listening) throws IOException {
         r.listen(r.a, listening);
         long before = r.a.captureSize();
         r.startCall(r.a, NOBODY);
         r.a.waitFor("\"no answer\"", r.secs(15, 90),
                 s -> s.field("main", "calling").contains("no answer"));
-        if (listening && r.modemA == Kind.PK232) {
+        if (listening && r.modemA.isAea()) {
             // The TNC gives up a moment after the program does, and is then in standby. The screen says
             // Listen all along, so only the command shows that it is true again.
             r.a.waitForCommand("PN", before, 20);
@@ -433,7 +437,7 @@ final class Scenarios {
         r.settle(r.a);
     }
 
-    private static void cancelCall(Rig r, boolean listening) {
+    static void cancelCall(Rig r, boolean listening) {
         r.listen(r.a, listening);
         r.startCall(r.a, NOBODY);
         r.a.waitFor("Calling window", 10, s -> s.dialogs().contains("Calling"));
@@ -451,7 +455,7 @@ final class Scenarios {
         r.waitForText(r.b, "arq", "de " + r.a.call + " SK");
     }
 
-    private static void exitAndDisconnect(Rig r) {
+    static void exitAndDisconnect(Rig r) {
         r.a.chooseExit();
         r.a.waitFor("exit question", 10, s -> s.dialogs().contains("Exit PactorRATT_Alpha"));
         r.a.press("dialog:Exit PactorRATT_Alpha", "Disconnect");
@@ -478,7 +482,7 @@ final class Scenarios {
         fecDone(r);
     }
 
-    private static void fecDone(Rig r) {
+    static void fecDone(Rig r) {
         r.a.waitFor("end of FEC", r.secs(20, 300), s -> !s.flag("fecSending"));
         r.settle(r.a);
     }

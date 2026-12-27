@@ -22,12 +22,19 @@ import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.ModemTool;
 import com.pactorratt.alpha.modem.ModemType;
+import com.pactorratt.alpha.modem.OnAirSignal;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.SettingsBackup;
 import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.ToolHost;
+import com.pactorratt.alpha.onair.OnAirReport;
+import com.pactorratt.alpha.onair.OnAirReporter;
+import com.pactorratt.alpha.onair.ReportSender;
+import com.pactorratt.alpha.onair.ReportServer;
+import com.pactorratt.alpha.onair.StatusText;
 import com.pactorratt.alpha.radio.Frequency;
+import com.pactorratt.alpha.radio.GridSquare;
 import com.pactorratt.alpha.serial.SerialByteListener;
 import com.pactorratt.alpha.ui.ConnectionWindow;
 import com.pactorratt.alpha.ui.DebugMonitorWindow;
@@ -47,6 +54,7 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Rectangle;
 import java.awt.Window;
 import java.awt.event.WindowAdapter;
@@ -79,6 +87,8 @@ import java.util.stream.Stream;
 public final class AppController {
 
     private static final String LONGPATH_TITLE_SUFFIX = " via LONGPATH";
+    /** What {@link #sendFec} is told that a CQ is. */
+    public static final String CQ_ACTION = "CQ";
 
     private final Path portableRoot;
     private final ConfigStore configStore;
@@ -131,8 +141,17 @@ public final class AppController {
     /** One user macro at a time. Its commands and sends share the one modem. */
     private final AtomicBoolean macroBusy = new AtomicBoolean(false);
     private final MacroFile macroFile;
-    private volatile Thread connectThread;
-    private final AtomicBoolean connectCancelled = new AtomicBoolean(false);
+    /** How long closing the program waits for the modem to be let go. */
+    private static final long EXIT_WAIT_MS = 6_000;
+    /** Guards who has the modem: which connect is running, the connected modem and the retained one. */
+    private final Object connection = new Object();
+    /** The connect that is running, or null. One that was cancelled isn't here any more. */
+    private Attempt attempt;
+    /**
+     * What lets a modem go: a disconnect, or a connect that was cancelled. That takes a while, because the modem gets its
+     * own settings back. Whoever opens one next waits for them.
+     */
+    private final Set<Thread> lettingGo = ConcurrentHashMap.newKeySet();
     /** A modem that didn't connect, its port left open for a monitor window. */
     private volatile ModemDriver retainedModem;
 
@@ -164,6 +183,8 @@ public final class AppController {
      */
     private final AtomicInteger callingEpoch = new AtomicInteger(0);
     private volatile boolean calling;
+    /** The modem was told to stop this call, and hasn't confirmed it yet. */
+    private volatile boolean cancelling;
     private volatile String callingCallsign;
     private Timer callingTimer;
     private final List<String> heardCalls = new ArrayList<>();
@@ -178,14 +199,33 @@ public final class AppController {
     /** Saves a new frequency once it settles, so a turn of the wheel is one write. */
     private final Timer frequencySaveTimer = new Timer(1000, e -> saveFrequencyQuietly());
 
+    /** How long closing the program waits for the last on-air report. */
+    private static final long LAST_REPORT_WAIT_MS = 3_000;
+    /** Told of everything that an on-air report has in it, whether reports are on or not. EDT. */
+    private final OnAirReporter onAir;
+    private final ReportSender reportSender;
+    /** Reports say that this station isn't really on the air. */
+    private final boolean simulated;
+    /** The station that the live ARQ window is linked with. EDT. */
+    private String linkedCall = "";
+    /** Why there are no on-air reports, as the debug log has it, or empty. EDT. */
+    private String noReportsWhy = "";
+
+    /** With the real server for on-air reports. */
+    public AppController(Path portableRoot, ConfigStore configStore, AppConfig config,
+                         ModemDrivers modemDrivers) {
+        this(portableRoot, configStore, config, modemDrivers, ReportServer.PUBLIC);
+    }
+
     /**
      * @param configStore the store startup read {@code settings.json} through, so saves keep the
      *                    settings this build doesn't know
      * @param config      the settings startup loaded, after any prompt for missing ones
      * @param modemDrivers the modems to choose from
+     * @param reportServer where on-air reports go, when they are on
      */
     public AppController(Path portableRoot, ConfigStore configStore, AppConfig config,
-                         ModemDrivers modemDrivers) {
+                         ModemDrivers modemDrivers, ReportServer reportServer) {
         this.portableRoot = Objects.requireNonNull(portableRoot);
         this.configStore = Objects.requireNonNull(configStore);
         this.config = Objects.requireNonNull(config);
@@ -198,6 +238,12 @@ public final class AppController {
         this.macroFile = new MacroFile(configStore.configDir(), modemType().macroHelp());
         this.tncConnected = false;
         frequencySaveTimer.setRepeats(false);
+        this.simulated = reportServer.simulated();
+        this.reportSender = new ReportSender(reportServer.address(), "PactorRATT/" + BuildInfo.displayBuild(), debugLog::info);
+        this.onAir = new OnAirReporter(this::onAirReport, reportSender::send);
+        if (prepareStationId()) {
+            saveQuietly("the station ID");
+        }
         loadMonitorLists();
         prepareModemFiles();
         try {
@@ -300,11 +346,7 @@ public final class AppController {
         shownMissing = Set.of();
         toolWindows.values().forEach(Window::dispose);
         toolWindows.clear();
-        ModemDriver retained = retainedModem;
-        retainedModem = null;
-        Thread closer = new Thread(() -> closeModem(retained, false), "modem-changed");
-        closer.setDaemon(true);
-        closer.start();
+        letGo("modem-changed", false, takeRetained());
         prepareModemFiles();
         if (debugMonitorWindow != null) {
             debugMonitorWindow.applyModem();
@@ -585,12 +627,16 @@ public final class AppController {
         return toolHost;
     }
 
+    private ModemDriver connectedOrRetained() {
+        ModemDriver connected = modem;
+        return connected == null ? retainedModem : connected;
+    }
+
     private final class Tools implements ToolHost {
 
         @Override
         public ModemDriver modem() {
-            ModemDriver connected = modem;
-            return connected == null ? retainedModem : connected;
+            return ModemLog.itself(connectedOrRetained());
         }
 
         @Override
@@ -640,26 +686,43 @@ public final class AppController {
                 .anyMatch(tool -> tool.getKey().showsTraffic() && isOpen(tool.getValue()));
     }
 
-    /** After a failed connect: keep the port open if a monitor window is up, otherwise let the modem go. */
-    private void retainOrClose(ModemDriver failed) {
-        if (failed == null || !failed.isOpen()) {
-            return;
-        }
-        if (isAnyMonitorOpen()) {
-            retainedModem = failed;
-            debugLog.info("Keeping the connection open for a monitor window after connect failure");
-        } else {
-            failed.close(false);
+    private void closeRetainedDebugSession() {
+        ModemDriver retained = takeRetained();
+        if (retained != null) {
+            letGo("monitor-closed", false, retained);
+            debugLog.info("Closed the connection after the last monitor window closed");
         }
     }
 
-    private void closeRetainedDebugSession() {
-        ModemDriver retained = retainedModem;
-        retainedModem = null;
-        closeModem(retained, false);
-        if (!tncConnected) {
-            closeModem(releaseModem(), false);
-            debugLog.info("Closed the connection after the last monitor window closed");
+    /** The caller closes it, off the EDT. */
+    private ModemDriver takeRetained() {
+        synchronized (connection) {
+            ModemDriver retained = retainedModem;
+            retainedModem = null;
+            return retained;
+        }
+    }
+
+    /** Closes them in the background. The next connect waits for that. */
+    private void letGo(String name, boolean programExit, ModemDriver... modems) {
+        Thread closer = new Thread(() -> {
+            for (ModemDriver closing : modems) {
+                closeModem(closing, programExit);
+            }
+        }, name);
+        closer.setDaemon(!programExit);
+        closer.start();
+        lettingGo.add(closer);
+    }
+
+    /** Until every modem that was let go has its own settings back and its port is free. Not on the EDT. */
+    private void awaitLetGo() throws InterruptedException {
+        for (Thread closing : lettingGo) {
+            if (closing.isAlive()) {
+                debugLog.info("Waiting for the last connection to end (" + closing.getName() + ")");
+                closing.join();
+            }
+            lettingGo.remove(closing);
         }
     }
 
@@ -671,13 +734,15 @@ public final class AppController {
 
     /** Forgets the connected modem and stops hearing it. The caller closes it, off the EDT. */
     private ModemDriver releaseModem() {
-        ModemDriver released = modem;
-        ModemEvents events = modemEvents;
-        if (events != null) {
-            events.release();
+        synchronized (connection) {
+            ModemDriver released = modem;
+            ModemEvents events = modemEvents;
+            if (events != null) {
+                events.release();
+            }
+            modem = null;
+            return released;
         }
-        modem = null;
-        return released;
     }
 
     /** Explains traffic that nothing on screen caused. */
@@ -737,7 +802,7 @@ public final class AppController {
      * out, or why it didn't.
      */
     public void sendTyped(List<String> typed, Consumer<String> onDone) {
-        ModemDriver asked = toolHost.modem();
+        ModemDriver asked = connectedOrRetained();
         if (asked == null || !asked.isOpen()) {
             onDone.accept("No open TNC connection.");
             return;
@@ -805,6 +870,18 @@ public final class AppController {
         } catch (IOException e) {
             return reason(e);
         }
+    }
+
+    /** @param stillSending set when the modem couldn't be stopped either */
+    private static String attempt(ModemStep step, boolean[] stillSending) {
+        return attempt(() -> {
+            try {
+                step.run();
+            } catch (ModemDriver.StillSending e) {
+                stillSending[0] = true;
+                throw e;
+            }
+        });
     }
 
     private static String reason(IOException e) {
@@ -950,23 +1027,6 @@ public final class AppController {
     /** Seize — takes the link while the other station is sending. */
     public void arqSeize(ConnectionWindow window) {
         runArqAction(window, "Seize", false, null, null, asked -> sent("Seize", asked.seize()) + ".");
-    }
-
-    /**
-     * Forces the link down. The modem's driver keeps trying for a while. The link is marked dead once
-     * the modem says it is down.
-     */
-    public void arqAbort(ConnectionWindow window) {
-        arqAbort(window, null);
-    }
-
-    /**
-     * Same as {@link #arqAbort(ConnectionWindow, Runnable, Runnable)} with no failure callback.
-     * {@code onDone} runs on the EDT once the link is down, or immediately when
-     * there is nothing to abort. A failed abort, or an interrupt, does not call {@code onDone}.
-     */
-    public void arqAbort(ConnectionWindow window, Runnable onDone) {
-        arqAbort(window, onDone, null);
     }
 
     /**
@@ -1449,25 +1509,28 @@ public final class AppController {
     }
 
     /**
-     * Listen FEC / End TX and CQ. The FEC buttons stay locked until the modem says the send is over.
-     * Caller paints grey transcript first. FEC / End TX also clears App TX; CQ does not.
+     * Listen FEC / End TX and CQ. The FEC buttons stay locked until the modem says the send is over. The text goes on
+     * the transcript once the modem has taken it.
+     *
+     * @param failed run on the EDT if the modem doesn't take it
+     * @return false when it can't be sent now, and {@code failed} won't be run
      */
-    public void sendFec(ConnectionWindow window, String text, String action, Fec how) {
+    public boolean sendFec(ConnectionWindow window, String text, String action, Fec how, Runnable failed) {
         if (window == null || window.kind() != ConnectionWindow.Kind.LISTEN) {
-            return;
+            return false;
         }
         if (text == null || text.isBlank()) {
             noticeWindow(window, action + " — nothing to send.");
-            return;
+            return false;
         }
         ModemDriver asked = modem;
         if (!tncConnected || asked == null) {
-            noticeWindow(window, action + " — TNC not connected (transcript only).");
-            return;
+            noticeWindow(window, action + " — TNC not connected.");
+            return false;
         }
         if (!fecBusy.compareAndSet(false, true)) {
             noticeWindow(window, action + " — already in progress.");
-            return;
+            return false;
         }
         refreshFecControlLocks();
         mode = AppMode.UNPROTO;
@@ -1477,31 +1540,48 @@ public final class AppController {
 
         Thread worker = new Thread(() -> {
             String[] detail = {""};
-            String failure = attempt(() -> detail[0] = asked.sendFec(text, how));
+            boolean[] stillSending = {false};
+            String failure = attempt(() -> detail[0] = asked.sendFec(text, how), stillSending);
             if (failure == null) {
-                runOnEdt(() -> noticeWindow(window, action + " — sent " + detail[0] + " (grey until TX-empty)."));
+                runOnEdt(() -> {
+                    window.paintCannedLocalOutbound(text);
+                    noticeWindow(window, action + " — sent " + detail[0] + " (grey until TX-empty).");
+                    if (action.equals(CQ_ACTION)) {
+                        onAir.cqSent();
+                    }
+                });
                 return;
             }
             debugLog.info(action + " failed: " + failure);
             runOnEdt(() -> {
-                fecOver();
-                if (mode == AppMode.UNPROTO) {
-                    boolean listenOn = mainWindow != null && mainWindow.isListenSelected();
-                    mode = listenOn ? AppMode.LISTEN : AppMode.IDLE;
+                // Otherwise Abort stays on, until the modem says that it is over.
+                if (!stillSending[0]) {
+                    fecFailed();
                 }
-                if (mainWindow != null) {
-                    mainWindow.refreshModeLabel();
-                }
+                failed.run();
                 noticeWindow(window, action + " — " + failure);
             });
         }, "send-fec");
         worker.setDaemon(true);
         worker.start();
+        return true;
+    }
+
+    private void fecFailed() {
+        fecOver();
+        if (mode == AppMode.UNPROTO) {
+            boolean listenOn = mainWindow != null && mainWindow.isListenSelected();
+            mode = listenOn ? AppMode.LISTEN : AppMode.IDLE;
+        }
+        if (mainWindow != null) {
+            mainWindow.refreshModeLabel();
+        }
     }
 
     private void fecOver() {
         fecBusy.set(false);
         refreshFecControlLocks();
+        onAir.passed();
     }
 
     /** Asked at connect, because the modem may keep it from last time. False when it can't be told. */
@@ -1718,20 +1798,23 @@ public final class AppController {
         ModemDriver lost = releaseModem();
         String detail = message == null || message.isBlank() ? "no answer from it" : message;
         debugLog.info("TNC connection lost: " + detail);
-        ConnectionWindow arq = activeArqWindow;
-        if (arq != null && arq.isSessionActive()) {
-            markArqDead(arq);
-            noticeArq(arq, "ARQ ended — the connection to the TNC was lost.");
-        }
+        endLinkWindow("the connection to the TNC was lost.");
         stopCallingUi();
         setTncConnected(false);
-        Thread closer = new Thread(() -> closeModem(lost, false), "tnc-lost");
-        closer.setDaemon(true);
-        closer.start();
+        letGo("tnc-lost", false, lost);
         JOptionPane.showMessageDialog(mainWindow,
                 "The connection to the TNC was lost: " + detail,
                 "TNC connection lost",
                 JOptionPane.ERROR_MESSAGE);
+    }
+
+    /** For a link that nobody hears of any more. Without this, the next station's text would come into its window. EDT. */
+    private void endLinkWindow(String why) {
+        ConnectionWindow arq = activeArqWindow;
+        if (arq != null && arq.isSessionActive()) {
+            markArqDead(arq);
+            noticeArq(arq, "ARQ ended — " + why);
+        }
     }
 
     /** Shows news from the modem on the window it concerns. EDT. */
@@ -1791,6 +1874,7 @@ public final class AppController {
                 mainWindow.refreshConnectionState();
             }
             refreshFecControlLocks();
+            onAir.changed();
         });
     }
 
@@ -1900,8 +1984,12 @@ public final class AppController {
         Thread worker = new Thread(() -> {
             String result;
             try {
+                OnAirSignal before = connected.onAir();
                 result = connected.setParameter(parameter.key(), value) ? "The modem has it now."
                         : "It counts from the next connect.";
+                if (!connected.onAir().equals(before)) {
+                    runOnEdt(onAir::retuned);
+                }
             } catch (IOException e) {
                 result = "It counts from the next connect: " + e.getMessage();
             } catch (InterruptedException e) {
@@ -1935,10 +2023,9 @@ public final class AppController {
         SettingsVisit visit = null;
         ModemLog log = null;
         try {
+            awaitLetGo();
             // It can still have the port, after a connect that failed.
-            ModemDriver retained = retainedModem;
-            retainedModem = null;
-            closeModem(retained, false);
+            closeModem(takeRetained(), false);
             if (agreesToTry(type)) {
                 log = startModemLog(type, options);
                 visit = type.visitSettings(log == null ? driverContext : watched(log), options, modemPrompts);
@@ -2008,30 +2095,49 @@ public final class AppController {
         if (!tncBusy.compareAndSet(false, true)) {
             return;
         }
-        connectCancelled.set(false);
-        final ModemDriver retained = retainedModem;
-        retainedModem = null;
         if (mainWindow != null) {
             mainWindow.refreshConnectionState();
         }
-        final ModemEvents events = new ModemEvents();
-        modemEvents = events;
+        Attempt started = new Attempt(type, options);
+        synchronized (connection) {
+            attempt = started;
+            modemEvents = started.events;
+        }
+        started.setDaemon(true);
+        started.start();
+    }
 
-        Thread worker = new Thread(() -> {
+    /** One connect, from the click until it has connected, failed or been cancelled. */
+    private final class Attempt extends Thread {
+
+        private final ModemType type;
+        private final OptionValues options;
+        private final ModemEvents events = new ModemEvents();
+        /** Guarded by {@link #connection}. */
+        private boolean cancelled;
+
+        private Attempt(ModemType type, OptionValues options) {
+            super("tnc-connect");
+            this.type = type;
+            this.options = options;
+        }
+
+        @Override
+        public void run() {
             ModemDriver next = null;
             try {
-                closeModem(retained, false);
+                awaitLetGo();
+                closeModem(takeRetained(), false);
                 if (!agreesToTry(type)) {
-                    finishConnect(null, OpenResult.cancelled());
+                    finishConnect(this, null, OpenResult.cancelled());
                     return;
                 }
                 next = newDriver(type, options);
                 OpenResult result = next.open(config.getCallsign(), options, modemPrompts, events);
-                finishConnect(next, result);
+                finishConnect(this, next, result);
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
                 closeModem(next, false);
-                if (!connectCancelled.get()) {
+                if (!isCancelled()) {
                     runOnEdt(() -> {
                         setTncConnected(false);
                         JOptionPane.showMessageDialog(mainWindow,
@@ -2043,41 +2149,61 @@ public final class AppController {
             } catch (RuntimeException e) {
                 debugLog.info("The modem driver failed: " + e);
                 closeModem(next, false);
-                finishConnect(next, OpenResult.failed("The modem driver failed: " + e.getMessage()));
+                finishConnect(this, next, OpenResult.failed("The modem driver failed: " + e.getMessage()));
             } finally {
-                tncBusy.set(false);
-                connectThread = null;
+                synchronized (connection) {
+                    // Otherwise it was cancelled, and the next one may be running.
+                    if (attempt == this) {
+                        attempt = null;
+                        tncBusy.set(false);
+                    }
+                }
                 runOnEdt(() -> {
                     if (mainWindow != null) {
                         mainWindow.refreshConnectionState();
                     }
                 });
             }
-        }, "tnc-connect");
-        connectThread = worker;
-        worker.setDaemon(true);
-        worker.start();
+        }
+
+        private boolean isCancelled() {
+            synchronized (connection) {
+                return cancelled;
+            }
+        }
     }
 
-    private void finishConnect(ModemDriver opened, OpenResult result) {
-        if (connectCancelled.get()) {
+    private void finishConnect(Attempt by, ModemDriver opened, OpenResult result) {
+        boolean inhibited = result.connected() && readXmitInhibited(opened);
+        // A window that shows traffic keeps the port open after a failed connect.
+        boolean retain = !result.connected() && opened != null && opened.isOpen() && isAnyMonitorOpen();
+        boolean kept;
+        synchronized (connection) {
+            kept = !by.cancelled && (result.connected() || retain);
+            if (kept && result.connected()) {
+                // Here and not on the EDT, so that a disconnect sees it.
+                modem = opened;
+                tncMycall = result.callsign();
+                xmitInhibited = inhibited;
+                fecAbility = opened.fec();
+                missingFeatures = Set.copyOf(opened.missing());
+            } else if (kept) {
+                retainedModem = opened;
+            }
+        }
+        if (!kept) {
+            // Cancelling interrupted this thread, and giving the settings back must not be cut short.
+            Thread.interrupted();
             closeModem(opened, false);
+        } else if (retain) {
+            debugLog.info("Keeping the connection open for a monitor window after connect failure");
+        }
+        if (by.isCancelled()) {
             return;
         }
-        if (result.connected()) {
-            // Publish on the worker thread before the EDT update so disconnect can see it.
-            modem = opened;
-            tncMycall = result.callsign();
-            xmitInhibited = readXmitInhibited(opened);
-            fecAbility = opened.fec();
-            missingFeatures = Set.copyOf(opened.missing());
-        } else {
-            retainOrClose(opened);
-        }
         runOnEdt(() -> {
-            if (connectCancelled.get()) {
-                closeModem(releaseModem(), false);
-                setTncConnected(false);
+            if (by.isCancelled()) {
+                // The disconnect has let the modem go.
                 return;
             }
             switch (result.outcome()) {
@@ -2119,7 +2245,24 @@ public final class AppController {
         });
     }
 
-    /** TNC menu Disconnect: let the modem go and clear the connected flag. */
+    /**
+     * Asks before the user does something that lets the modem go during a link.
+     *
+     * @param what ends the link, as the start of a sentence
+     * @return true to go on
+     */
+    public boolean mayEndLink(Component over, String what) {
+        if (!hasActiveArq()) {
+            return true;
+        }
+        Object[] options = {"End the link", "Cancel"};
+        return JOptionPane.showOptionDialog(over,
+                "An ARQ link is active. " + what + " ends it at once, and drops text that hasn't been sent.",
+                "PactorRATT_Alpha", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+                options, options[1]) == 0;
+    }
+
+    /** TNC menu Disconnect: let the modem go and clear the connected flag. Ends a link's window too. */
     public void disconnectTnc() {
         disconnectTnc(false);
     }
@@ -2128,32 +2271,42 @@ public final class AppController {
      * @param programExit if true, block until the modem is closed.
      */
     private void disconnectTnc(boolean programExit) {
-        connectCancelled.set(true);
-        Thread worker = connectThread;
-        if (worker != null && worker.isAlive()) {
-            worker.interrupt();
+        Attempt cancelled;
+        ModemDriver connected;
+        synchronized (connection) {
+            cancelled = attempt;
+            attempt = null;
+            if (cancelled != null) {
+                cancelled.cancelled = true;
+            }
+            connected = releaseModem();
         }
-
-        final ModemDriver connected = releaseModem();
-        final ModemDriver retained = retainedModem;
-        retainedModem = null;
+        if (cancelled != null) {
+            // It puts the modem's settings back by itself.
+            lettingGo.add(cancelled);
+            cancelled.interrupt();
+        }
+        if (!programExit) {
+            runOnEdt(() -> endLinkWindow("the TNC was disconnected."));
+        }
+        // Before a new connect is allowed, so that it waits for this.
+        letGo("tnc-disconnect", programExit, connected, takeRetained());
         setTncConnected(false);
-        tncBusy.set(false);
+        if (cancelled != null) {
+            tncBusy.set(false);
+        }
         stopCallingUi();
         if (mainWindow != null) {
             mainWindow.refreshConnectionState();
         }
         debugLog.info("TNC disconnect requested");
-
-        Thread closer = new Thread(() -> {
-            closeModem(connected, programExit);
-            closeModem(retained, programExit);
-        }, "tnc-disconnect");
-        closer.setDaemon(!programExit);
-        closer.start();
         if (programExit) {
             try {
-                closer.join(6000);
+                long end = System.nanoTime() + EXIT_WAIT_MS * 1_000_000;
+                // Also one from before, when the user disconnected and then closed the program.
+                for (Thread closing : lettingGo) {
+                    closing.join(Math.max(1, (end - System.nanoTime()) / 1_000_000));
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -2375,14 +2528,102 @@ public final class AppController {
         if (mainWindow != null) {
             mainWindow.refreshFrequency();
         }
+        onAir.retuned();
+    }
+
+    // ---- on-air reports
+
+    /** What there is to report now, or null while reports are off or the station isn't on the air. EDT. */
+    private OnAirReport onAirReport() {
+        ModemDriver connected = modem;
+        if (!config.isOnAirReports() || !tncConnected || connected == null) {
+            noReportsWhy = "";
+            return null;
+        }
+        String locator = GridSquare.tidy(config.getGridSquare());
+        String why = !OnAirReport.isCallsign(ownCallsign()) ? "the callsign in the settings can't be used"
+                : locator == null ? "the grid square in the settings is empty or wrong"
+                : frequency() == null ? "no frequency is set" : "";
+        if (!why.equals(noReportsWhy)) {
+            noReportsWhy = why;
+            if (!why.isEmpty()) {
+                debugLog.info("No on-air reports: " + why);
+            }
+        }
+        if (!why.isEmpty()) {
+            return null;
+        }
+        OnAirSignal signal = connected.onAir();
+        return new OnAirReport(ownCallsign(), config.getStationId(),
+                OnAirReport.centerKhz(frequency(), signal.centerHz()), onAirActivity(), onAirStatus(), locator,
+                signal.highestLevel(), modemType().folder(), "PactorRATT_Alpha " + BuildInfo.displayBuild(), simulated);
+    }
+
+    private String onAirActivity() {
+        String call = callingCallsign;
+        if (hasActiveArq()) {
+            return OnAirReport.linkedWith(linkedCall);
+        }
+        if (calling && call != null) {
+            return OnAirReport.calling(call.replace("!", ""));
+        }
+        if (isFecSendInProgress()) {
+            return OnAirReport.FEC;
+        }
+        return mainWindow != null && mainWindow.isListenSelected() ? OnAirReport.LISTENING : OnAirReport.IDLE;
+    }
+
+    /**
+     * Gives this copy its station ID, once, when reports are on. The caller saves the settings.
+     *
+     * @return true when there is a new one
+     */
+    public boolean prepareStationId() {
+        if (!config.isOnAirReports() || OnAirReport.isStationId(config.getStationId())) {
+            return false;
+        }
+        config.setStationId(OnAirReport.newStationId());
+        return true;
+    }
+
+    /** The settings that on-air reports go by may have changed. EDT. */
+    public void onAirSettingsSaved() {
+        if (config.isOnAirReports()) {
+            onAir.changed();
+        } else {
+            onAir.quit();
+        }
+        if (mainWindow != null) {
+            mainWindow.refreshOnAirStatus();
+        }
+    }
+
+    /** What the user says about the station in on-air reports. May be empty. */
+    public String onAirStatus() {
+        return StatusText.tidy(config.getOnAirStatus());
+    }
+
+    /** The user has accepted a new text. EDT. */
+    public void setOnAirStatus(String text) {
+        String tidy = StatusText.tidy(text);
+        if (tidy.equals(onAirStatus())) {
+            return;
+        }
+        config.setOnAirStatus(tidy);
+        saveQuietly("the on-air status");
+        onAir.changed();
     }
 
     /** Saves without a dialog: the wheel would raise one after every turn. Exit saves again and reports. */
     private void saveFrequencyQuietly() {
+        saveQuietly("the frequency");
+    }
+
+    private void saveQuietly(String what) {
         try {
             configStore.save(config);
         } catch (IOException e) {
-            debugLog.info("Could not save the frequency: " + e.getMessage());
+            debugLog.info("Could not save " + what + ": " + e.getMessage());
         }
     }
 
@@ -2471,6 +2712,7 @@ public final class AppController {
      * @param asked true when the user turned it on, and should hear why it couldn't be
      */
     private void tellListen(boolean on, boolean asked) {
+        onAir.changed();
         ModemDriver told = modem;
         if (told == null || !hasFeature(Feature.LISTEN)) {
             return;
@@ -2517,6 +2759,7 @@ public final class AppController {
             mainWindow.setListenToggleSilently(false);
             mainWindow.refreshModeLabel();
         }
+        onAir.changed();
         JOptionPane.showMessageDialog(mainWindow, message, "PactorRATT_Alpha",
                 JOptionPane.WARNING_MESSAGE);
     }
@@ -2659,36 +2902,119 @@ public final class AppController {
             listenWindow.uncheckAway();
         }
         Thread worker = new Thread(() -> {
-            String failure = attempt(() -> asked.call(call, longPath));
+            boolean[] stillSending = {false};
+            String failure = attempt(() -> asked.call(call, longPath), stillSending);
             if (failure != null) {
                 debugLog.info("Call to " + call + " failed: " + failure);
-                runOnEdt(() -> failCallingIfCurrent(epoch, "Connect failed: " + failure));
+                runOnEdt(() -> {
+                    if (stillSending[0]) {
+                        tellStillCalling(epoch, failure);
+                    } else {
+                        failCallingIfCurrent(epoch, "Connect failed: " + failure);
+                    }
+                });
             }
         }, "arq-call");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /** Cancel an outbound call (main-window Cancel, or Abort in the Calling window). */
+    /**
+     * Cancel an outbound call (main-window Cancel, or Abort in the Calling window). Both stay until the modem has
+     * stopped calling.
+     */
     public void cancelOutboundCall() {
-        if (!calling) {
+        if (!calling || cancelling) {
             return;
         }
-        stopCallingUi();
         ModemDriver asked = modem;
         if (asked == null) {
+            stopCallingUi();
             return;
+        }
+        int epoch = callingEpoch.get();
+        cancelling = true;
+        // Only the modem can say that this call is over now.
+        callingTimer.stop();
+        if (mainWindow != null) {
+            mainWindow.setCallStopping(true);
         }
         Thread worker = new Thread(() -> {
             String failure = attempt(() -> debugLog.info("Call cancel — sent " + asked.cancelCall()));
             if (failure != null) {
                 debugLog.info("Call cancel failed: " + failure);
-                refreshModemState();
             }
+            runOnEdt(() -> callCancelled(epoch, failure));
         }, "arq-call-cancel");
         worker.setDaemon(true);
         worker.start();
     }
+
+    /** @param failure null when the modem has stopped */
+    private void callCancelled(int epoch, String failure) {
+        if (callingEpoch.get() != epoch) {
+            // It was answered, gave up by itself, or the modem was let go.
+            return;
+        }
+        if (failure == null) {
+            stopCallingUi();
+            return;
+        }
+        cancelling = false;
+        callingTimer.restart();
+        if (mainWindow != null) {
+            mainWindow.setCallStopping(false);
+        }
+        refreshModemState();
+        showConnectError("The call wasn't cancelled, so the radio may still be transmitting.\n" + failure
+                + "\nPress Cancel to try again.");
+    }
+
+    // ---- what is on the air without a link, for an exit
+
+    /** What the modem is sending without a link, as a sentence, or null. */
+    public String sendingWithoutLink() {
+        String call = callingCallsign;
+        return calling && call != null ? "A call to " + call.replace("!", "") + " is going out."
+                : isFecSendInProgress() ? "FEC is being sent." : null;
+    }
+
+    /**
+     * Stops a call or an FEC send.
+     *
+     * @param told gets null once the modem has stopped, or why it isn't known to have. On the EDT
+     */
+    public void stopSending(Consumer<String> told) {
+        ModemDriver asked = modem;
+        if (asked == null) {
+            runOnEdt(() -> told.accept(null));
+            return;
+        }
+        boolean call = calling;
+        Thread worker = new Thread(() -> {
+            String failure = attempt(() -> {
+                if (call) {
+                    asked.cancelCall();
+                } else if (!asked.abort(ModemDriver.AbortWhat.FEC, NO_PROGRESS)) {
+                    throw new IOException("FEC is still on.");
+                }
+            });
+            debugLog.info("Stop before exit: " + (failure == null ? "done" : failure));
+            runOnEdt(() -> told.accept(failure));
+        }, "stop-sending");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private static final ModemDriver.AbortProgress NO_PROGRESS = new ModemDriver.AbortProgress() {
+        @Override
+        public void attempted() {
+        }
+
+        @Override
+        public void retrying() {
+        }
+    };
 
     /** Inbound or outbound; one ARQ window-open path. */
     private void onLinkUp(String peerTitle) {
@@ -2700,7 +3026,9 @@ public final class AppController {
         if (config.isOnlyOneArqWindow()) {
             closeLeftoverArqWindows();
         }
+        linkedCall = peerTitle.replace(LONGPATH_TITLE_SUFFIX, "").strip();
         openArqWindowForLink(peerTitle);
+        onAir.linkStarted();
         refreshModemState();
     }
 
@@ -2725,6 +3053,7 @@ public final class AppController {
     private int beginCalling(String call, int noAnswerSeconds) {
         int epoch = callingEpoch.incrementAndGet();
         calling = true;
+        cancelling = false;
         callingCallsign = call;
         if (mainWindow != null) {
             mainWindow.setCallingDisplay(call);
@@ -2749,10 +3078,12 @@ public final class AppController {
     private void stopCallingState() {
         callingEpoch.incrementAndGet();
         calling = false;
+        cancelling = false;
         callingCallsign = null;
         if (callingTimer != null) {
             callingTimer.stop();
         }
+        onAir.passed();
     }
 
     /**
@@ -2771,6 +3102,15 @@ public final class AppController {
         }
         debugLog.info(reason + " — " + call + " no answer");
         refreshModemState();
+    }
+
+    /** The Calling window stays, so the call can be cancelled. */
+    private void tellStillCalling(int epoch, String failure) {
+        // A Cancel that is on its way tells how it went itself.
+        if (callingEpoch.get() == epoch && !cancelling) {
+            showConnectError("Connect failed, and the radio may still be transmitting.\n" + failure
+                    + "\nPress Cancel to stop it.");
+        }
     }
 
     private void failCallingIfCurrent(int epoch, String message) {
@@ -2951,6 +3291,7 @@ public final class AppController {
         boolean tracked = window == activeArqWindow;
         if (tracked) {
             activeArqWindow = null;
+            onAir.changed();
         }
         deadArqWindows.remove(window);
         if (tracked || window.restoresFecOnClose() || window.reopensListenOnClose()) {
@@ -3015,13 +3356,18 @@ public final class AppController {
             if (mainWindow != null) {
                 mainWindow.refreshModeLabel();
             }
+            onAir.changed();
         }
     }
 
     public void shutdown() {
         frequencySaveTimer.stop();
         rememberOpenConnectionBounds();
+        // It goes out while the modem is being let go.
+        long lastReportBy = System.nanoTime() + LAST_REPORT_WAIT_MS * 1_000_000;
+        onAir.close();
         disconnectTnc(true);
+        reportSender.close(Math.max(1, (lastReportBy - System.nanoTime()) / 1_000_000));
         arqTxExecutor.shutdownNow();
         if (debugMonitorWindow != null) {
             debugMonitorWindow.dispose();

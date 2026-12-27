@@ -86,7 +86,7 @@ The main window separates those jobs. **TNC → Connect** is the serial and Host
 | File transfer | There is no file-send screen |
 | BBS, MailDrop, or Winlink | TMail is only a notice that can turn the mailbox off |
 | Encryption | Text goes out as the TNC sends it |
-| A network client | The one connection is to DXKeeper on the same PC, only when you press **Log** in the Log QSO window. PactorRATT sends nothing to the internet |
+| A network client | It connects to DXKeeper on the same PC when you press **Log** in the Log QSO window. It sends nothing to the internet unless you turn on **Enable on-air reports**, described under Report that you are on the air |
 | Other TNC types as a supported product | PK-900 appears only in the compatibility check |
 | More than one live ARQ link | A second call is refused while a link is up |
 | Radio control | Frequency and power stay on the radio. The frequency on the main window is one you enter. It does not tune the radio |
@@ -168,7 +168,7 @@ There is no installer. You place a jar in a folder you can write to, and you sta
 | One PK-232 | Pactor firmware, on a serial port you select. The main window still opens with no TNC |
 | Your license | Assumed. There is no login, license key, or radio-control program |
 
-No audio device is used. No network port is opened. **Log QSO** connects to DXKeeper's port 52001 on the same PC.
+No audio device is used. No network port is opened. **Log QSO** connects to DXKeeper's port 52001 on the same PC. On-air reports, off by default, need an internet connection.
 
 The project README names `Java_Troubleshooter.jar` and a launcher spelled `PactoRATT_Launcher-v1`. Neither one is in this tree. This manual documents the `java -jar` command from the README and from `Run.txt`. It does not describe that separate launcher.
 
@@ -424,7 +424,7 @@ Commit works like this:
 
 Shift+Enter always inserts a newline. Enter is used by the FEC or ARQ window, so a button that happens to have focus does not run.
 
-Committed FEC text waits in **App TX buffer (IRS hold)** until **Send FEC** or until you clear it. **Send FEC** paints that buffer in the transcript, sends the FEC command, waits until the TNC is ready, sends the text, and ends with CTRL-D. The wait is usually under a tenth of a second. While that send is in progress the main status reads `Mode: FEC`.
+Committed FEC text waits in **App TX buffer (IRS hold)** until **Send FEC** or until you clear it. **Send FEC** takes that buffer, sends the FEC command, waits until the TNC is ready, sends the text, and ends with CTRL-D. The wait is usually under a tenth of a second. The text is painted in the transcript once the TNC has taken it. While that send is in progress the main status reads `Mode: FEC`.
 
 **FEC mode** shows what your TNC can do. Nearly every PK-232 gets these three:
 
@@ -473,7 +473,7 @@ Right-click **CQ** opens a dialog titled `CQ` with **Canned CQ text**, **CQ Foot
 
 The program sends Host `PG` plus the callsign. The ARQ window does not open when `PG` is accepted. It opens when the TNC reports the link, a connected message. The window title is `PtR ARQ`, the build tag, then ` — ` and the station text from that message, which can include `via LONGPATH`.
 
-While the call is going out, the status strip shows `Calling` and the callsign, with a **Cancel** button, and a dialog titled `Calling` shows **Abort**. Cancel, Abort, and closing that dialog all do the same thing: Host `TC`, then `RC`. The tooltip says `Stop calling (TC, then RC)`.
+While the call is going out, the status strip shows `Calling` and the callsign, with a **Cancel** button, and a dialog titled `Calling` shows **Abort**. Cancel, Abort, and closing that dialog all do the same thing: Host `TC`, then `RC`. The buttons read **Stopping…** until the TNC reports that it has stopped. If it does not, a message says so, and you can press **Cancel** again. The tooltip says `Stop calling (TC, then RC)`.
 
 The strip changes to the callsign plus `no answer` when the TNC reports a timeout, or after 60 seconds if that report does not arrive. Cancel is then gone. Neither of those paths sends an abort. If **FEC/Monitor** is on, the TNC goes back to listen once it has given up. Watch the radio. If it is still transmitting, use **TNC → Disconnect** and stay with it.
 
@@ -502,7 +502,7 @@ Gray text has been handed to the TNC. Black text, by default, is the other stati
 
 `$08` from the TNC backspaces the current inbound line. It does not delete timestamps or text this program painted locally.
 
-A block the TNC does not accept stops that send. There is no automatic resend. On a FEC send that fails after the buffer was taken, the App TX buffer has already been cleared and the text may already be gray on the screen. It is not still waiting in the buffer to be retried.
+A block the TNC does not accept stops that send. There is no automatic resend. A FEC send that fails puts its text back in the App TX buffer and does not paint it. The program also stops the TNC. If the TNC does not confirm that, the notice says it may still be sending, and **Abort** stays enabled.
 
 ## Change over
 
@@ -535,13 +535,13 @@ Closing the ARQ window is a different disconnect from those buttons. The dialog 
 
 | Choice | What happens |
 | --- | --- |
-| **Abort** | One click runs the abort sequence. You do not need the two-press button |
+| **Abort** | One click runs the abort sequence. You do not need the two-press button. The window closes once the link is down. If the abort fails, it stays open and says so |
 | **Disconnect** | If you are IRS, `AG` first. Then `TC`, then a sign-off `de CALL SK` and CTRL-D. With no callsign available, the sign-off is `de SK` |
 | **Cancel** | The window stays |
 
 That sign-off uses the TNC callsign if the program has one, otherwise the local callsign you saved. The window is not removed at the instant you press **Disconnect**. It closes when the link ends.
 
-**TNC → Disconnect** leaves Host Mode and closes the port without exiting the program. It does not send the UBIT 10 off command. The status returns to `TNC: offline`, and **Begin ARQ** and **FEC/Monitor** disable again.
+**TNC → Disconnect** stops a call, link, or FEC send with `TC` and `RC`, leaves Host Mode, and closes the port without exiting the program. During a link it asks first, and the ARQ window is then marked dead. If the TNC does not confirm that it has stopped, a warning says so. It does not send the UBIT 10 off command. The status returns to `TNC: offline`, and **Begin ARQ** and **FEC/Monitor** disable again.
 
 ## Abort
 
@@ -551,7 +551,7 @@ Abort is the stop control. It is not the same as disconnect.
 | --- | --- | --- |
 | **Abort** on the ARQ or FEC window | Two presses within 5 seconds. The button alternates **Press** and **Again**, then returns to **Abort** if you do not confirm | Up to 10 tries of `TC`, a short wait, `RC`, a short wait, then a mode query |
 | **Abort** on the exit dialog or the close-connection dialog | One click | The same 10-try sequence |
-| **Abort** on the Calling dialog, or **Cancel** on the strip | One click | `TC`, then `RC`, once. This only applies while the outbound call is still marked in progress |
+| **Abort** on the Calling dialog, or **Cancel** on the strip | One click | `TC`, then `RC`, up to 4 times until the TNC reports that it has stopped. This only applies while the outbound call is still marked in progress |
 
 FEC **Abort** is enabled only while this program is in a FEC send, and not during a live ARQ link.
 
@@ -591,6 +591,29 @@ Times are your PC's time, and DXKeeper gets them in UTC. Type a date and time su
 
 PactorRATT keeps no copy of a contact, and it does not remind you to log one.
 
+## Report that you are on the air
+
+PactorRATT can tell a server which station is on the air, for a public list. This is off until you turn it on.
+
+1. Open **Settings → Program…** and tick **Enable on-air reports**. A **Grid square** box appears beside it.
+2. Type your Maidenhead grid square, such as `DN22rn`. The case is put right for you. With only `DN22`, `mm` is added, the middle of that square. The box can't be left empty, and **Local callsign** has to be a real callsign.
+3. Press **Save**.
+
+**What becomes public:** your callsign, your grid square, the frequency, what you are doing, the type of your modem, such as PK-232, the highest Pactor level it is set up to reach, the PactorRATT build, the time, and 8 random characters that stand for this copy of the program. While you are linked, the callsign of the other station is in it too: `QSO with W1AW`. The text you send and receive is never in it.
+
+**On-air status** is a text box that appears under the frequency on the main window while reports are on. What you write there is public too, so write it for everyone: `100W, dipole. Back at 20:00Z`. Press **Enter** to accept it. It goes out 5 seconds later and stays until you change it, also after a restart, and in the `QRT` when you go off the air. It takes up to 60 letters, digits and `. , ? ! ' - : / ( ) @ # + = % *`. Anything else can't be typed.
+
+**The frequency** in a report is the center of your signal. PactorRATT adds the middle of the modem's tones to the dial frequency you entered, and assumes that the radio is on **USB**. On LSB or FSK the reported frequency is wrong. Keep the frequency on the main window up to date, because PactorRATT can't read it from the radio.
+
+| When | What is reported |
+| --- | --- |
+| Every 5 minutes with the TNC connected | `Idle`, `Listening`, or whatever is going on, such as `Calling W1AW` or `FEC` |
+| 5 seconds after you change the frequency or the status text, turn Listen on or off, or a link starts or ends | The new state. Several changes in a row are one report |
+| **CQ** | `CQ`, at once. It stays for 5 minutes, or until a link starts or the frequency changes |
+| The TNC is disconnected, PactorRATT closes, or you untick the box | `QRT`, which means off the air |
+
+There are no reports before you have entered a frequency. A report that can't be sent is skipped without a message, with a line in the debug log. Closing PactorRATT can take up to 3 seconds longer while the last report goes out.
+
 ## Save the transcript and exit
 
 **Save transcript** opens the system file dialog. The suggested ARQ name is `QSO with CALL on MM-dd-yy.txt`. The suggested FEC name is `FEC transcript MM-dd-yy.txt`. Dates in that name are month, day, then year, two digits each. If the suggestion is already taken, ` (2)` is added. The path you confirm is written as UTF-8 text, replacing a file already at that path. Success is the notice `Transcript saved.` A failure dialog is titled `PactorRATT_Alpha` and begins `Save failed:`.
@@ -600,7 +623,7 @@ The transcript is not editable. Right-click **Clear** clears it and does not sav
 To quit:
 
 1. **File → Exit**, or close the main window. Both take the same path.
-2. If an ARQ link is active, the dialog `Exit PactorRATT_Alpha` asks `An ARQ link is active. Abort, disconnect, or cancel exit?`
+2. If a call or a FEC send is going out, the program asks whether to stop it and exit. If an ARQ link is active, the dialog `Exit PactorRATT_Alpha` asks `An ARQ link is active. Abort, disconnect, or cancel exit?`
 3. **Cancel** leaves the program open. Closing that dialog while **Cancel** is enabled also cancels the exit.
 4. **Abort** runs the abort sequence. If the abort fails, the dialog stays and the buttons are re-enabled.
 5. **Disconnect** changes to `Disconnecting...` and a count from 30 down to 0. The program sends `AG` if you are IRS, then `TC`, then CTRL-D. It does not send the `de CALL SK` sign-off that the close-window disconnect sends. If the link is still up at 0, it runs abort.
@@ -627,7 +650,7 @@ Operator settings live in `config\settings.json` next to the running jar. The ta
 
 **Ask?** in the tables means the check-settings dialog includes that key when the file already exists and the value is missing or unreadable. **On** and **Off** are the checkboxes. The file stores `true` and `false`.
 
-**Settings → Program…** is titled `Settings — Program`. **Save** writes the file and applies commit mode, colors, canned text, CQ, timestamps, the frequency unit, **Logging program**, **Suppress connect frames**, **Send all on CHO**, **Only 1 ARQ window**, and **Close FEC on ARQ** to the running session. **Text size** changes as you move the spinner. **Cancel** puts the previous size back if you did not save. **Local callsign** is stored at **Save** and is used on the next **TNC → Connect**. **Autoconnect** and **Listen on start** apply on the next launch.
+**Settings → Program…** is titled `Settings — Program`. **Save** writes the file and applies commit mode, colors, canned text, CQ, timestamps, the frequency unit, on-air reports, **Logging program**, **Suppress connect frames**, **Send all on CHO**, **Only 1 ARQ window**, and **Close FEC on ARQ** to the running session. **Text size** changes as you move the spinner. **Cancel** puts the previous size back if you did not save. **Local callsign** is stored at **Save** and is used on the next **TNC → Connect**. **Autoconnect** and **Listen on start** apply on the next launch.
 
 **Settings → Modem…** is titled `Settings — Modem`. Everything in it applies on the next connect. **Save** disconnects a TNC that is up only if you changed something under **Connection**.
 
@@ -691,6 +714,10 @@ A file with no `modem` key is from an older version, so the PK-232 is used witho
 | Transcript timestamps | `transcriptTimestamp` | Off (`0`) | No | New lines. Hour and minute, or date and time, for example 06-11-26 15:04 |
 | Frequency | `frequencyKhz` | `0`, not set | No | Saved about a second after it changes. Always in kHz |
 | Frequency in | `frequencyUnit` | `kHz` | No | Program **Save**. `kHz` or `MHz`. Changes how the frequency is typed and shown |
+| Enable on-air reports | `onAirReports` | Off | No | Program **Save**. Off sends `QRT` at once. See Report that you are on the air |
+| Grid square | `gridSquare` | (empty) | No | Program **Save**. Only shown, and only needed, with on-air reports |
+| On-air status | `onAirStatus` | (empty) | No | Main window, **Enter**. Only shown with on-air reports |
+| Station ID | `stationId` | (empty) | No | Not in Program settings. 8 random letters and digits, made once when on-air reports are turned on |
 | Logging program | `loggingProgram` | `none` | No | Program **Save**. `none` or `dxkeeper`. `none` disables **Log QSO** |
 | Last logged power | `logPower` | (empty) | No | Saved after a contact is sent. Not in Program settings |
 | Debug log | `debugLogEnabled` | Off | No | Immediately, from **TNC → Dev Tools → Debug settings…**. Not in Program settings |
@@ -736,10 +763,11 @@ The title is `PactorRATT_Alpha` plus the build tag.
 | **Begin ARQ** | Sends `PG`. Disabled until the TNC is online and the program is not busy, and while **TNC → XMIT Inhibit** is on |
 | **FEC/Monitor** | Opens, minimizes, or restores the FEC window. Disabled until the TNC is online |
 | Frequency | The large number under **Begin ARQ**, with the band and a menu of favorites. Described below |
+| **On-air status** | A text of your own for on-air reports. Only there while those are on. See Report that you are on the air |
 
 ## Frequency
 
-The large number is the radio's dial frequency, as you entered it. The program does not read or tune the radio, and it does not add an offset for the TNC's audio tones. The row works the same with the TNC offline. Before you enter a frequency it shows dashes.
+The large number is the radio's dial frequency, as you entered it. The program does not read or tune the radio, and it does not add an offset for the TNC's audio tones here. Only an on-air report has the center of the signal. The row works the same with the TNC offline. Before you enter a frequency it shows dashes.
 
 | Action | Result |
 | --- | --- |
@@ -814,7 +842,7 @@ FEC does not flip between IRS and ISS for a send. Further commits stay in the bu
 | Control | Action |
 | --- | --- |
 | **Send** | Commits Compose into the buffer |
-| **Send FEC** | FEC command, then the buffer, then CTRL-D. Tooltip: `Send what is in App TX to anyone listening (PD, the text, CTRL-D)`. Disabled while **TNC → XMIT Inhibit** is on |
+| **Send FEC** | FEC command, then the buffer, then CTRL-D. Tooltip: `Send what is in App TX to anyone listening (PD, the text, CTRL-D)`. Disabled while **TNC → XMIT Inhibit** is on, and while FEC is being sent |
 | **CQ** | Sends the canned CQ, the way **Send CQ as** says. Right-click edits both. Sending is disabled while **TNC → XMIT Inhibit** is on; right-click still edits |
 | **Fast**, **Normal**, **200 baud**, or **Normal**, **Custom**, **Change…** | Which you get depends on the TNC. See Daily operation. **Normal** starts selected |
 | **Away** | Tooltip: `When checked, the next new ARQ window loads Away Msg into its TX buffer.` |
@@ -966,7 +994,7 @@ Setup commands wait about a quarter of a second for an acknowledgement. Chat and
 
 The program asks the TNC one thing at a time. A hung connect is not a second copy of the program trying to help. Wait for the dialog, or use **TNC → Disconnect** if the session is up and you need to stop.
 
-A FEC send that never leaves `PD` is watched for about five minutes. When that watch stops, the program does not force the TNC back to listen. If the radio is still transmitting, treat it as your problem to clear. **TNC → Disconnect** or **File → Exit** is the supported way.
+A FEC send is watched until the TNC reports that it is over. After five minutes a notice says that it is still going, which is normal for a long text. **Abort** in the FEC window stays enabled the whole time. **TNC → Disconnect** and **File → Exit** stop the TNC too. If the radio is still transmitting after that, switch the TNC off.
 
 ## Practical failures
 
@@ -990,7 +1018,7 @@ A FEC send that never leaves `PD` is watched for about five minutes. When that w
 | Process was killed, or the computer lost power | No leave-Host command was sent. The transcript is gone. The lock is released on Windows when the process is gone. `PactorRATT.status` is left behind | Start the program again and use **TNC → Connect**, then **TNC → Disconnect** or **File → Exit**. If the TNC will not answer, this program does not document a front-panel recovery. Stay with the radio until it is receiving |
 | A window is off the screen | Saved placement is on a monitor you no longer have | **Settings → Reset window locations** |
 | `Could not save settings:` | The settings file could not be written | Free disk space or permissions in the jar folder. An unreadable file that could not be set aside will not be overwritten |
-| Gray FEC text, empty App TX, other station did not copy you | The buffer was taken when **Send FEC** started. A later failure does not put it back | The text is on the transcript. Select it if you need to send it again |
+| FEC text is back in App TX after **Send FEC** | The TNC did not take it. Part of it may have gone out. The notice line says why | Press **Send FEC** again. If the notice says the TNC may still be sending, press **Abort** first |
 | You expected a file, BBS, or Winlink | Those are not this program | Use it as a keyboard chat terminal only |
 
 `TNC connection failed` is the dialog title for a connect that stopped. `TNC connection lost` is the title when a live port drops.
@@ -1005,7 +1033,7 @@ The startup dialog is the short form of this chapter. The limits below are the o
 | --- | --- |
 | One live ARQ link | **Begin ARQ** is refused with `An ARQ link is already active.` |
 | No `PN` or `Pt` during that live link | Listen will not change the TNC mode while the link exists |
-| One FEC send at a time | A second **Send FEC** or **CQ** waits with an "already in progress" notice |
+| One FEC send at a time | **Send FEC** and **CQ** are disabled until it is over. Text you commit meanwhile stays in App TX |
 | FEC **Abort** only during a FEC send | Disabled the rest of the time, and not during live ARQ |
 | Abort on the air buttons takes two presses | The exit and close dialogs are one click, and they run the same sequence |
 | Empty FEC text is not sent | A blank CQ body and a blank footer send nothing |

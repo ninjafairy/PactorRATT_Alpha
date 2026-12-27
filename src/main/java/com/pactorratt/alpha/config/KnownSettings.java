@@ -317,6 +317,15 @@ public final class KnownSettings {
             choice("frequencyUnit", Kind.SILENT, "Frequency unit", Editor.NONE, FrequencyUnit.SUFFIXES,
                     c -> c.getFrequencyUnit().suffix(),
                     (c, v) -> c.setFrequencyUnit(FrequencyUnit.ofSuffix(v))),
+            // SILENT: on-air reports only go to a server, and are off without this.
+            bool("onAirReports", Kind.SILENT, "On-air reports",
+                    AppConfig::isOnAirReports, AppConfig::setOnAirReports),
+            text("gridSquare", Kind.SILENT, "Grid square", Editor.NONE,
+                    AppConfig::getGridSquare, AppConfig::setGridSquare),
+            text("onAirStatus", Kind.SILENT, "On-air status", Editor.NONE,
+                    AppConfig::getOnAirStatus, AppConfig::setOnAirStatus),
+            text("stationId", Kind.SILENT, "Station ID for on-air reports", Editor.NONE,
+                    AppConfig::getStationId, AppConfig::setStationId),
             // SILENT: logging never reaches the TNC or the radio.
             choice("loggingProgram", Kind.SILENT, "Logging program", Editor.NONE, LoggingProgram.KEYS,
                     c -> c.getLoggingProgram().key(),

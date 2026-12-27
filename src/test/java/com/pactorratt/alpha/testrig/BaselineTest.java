@@ -3,12 +3,10 @@ package com.pactorratt.alpha.testrig;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
-import com.pactorratt.alpha.modem.pk232.HostCommandIni;
 import com.pactorratt.alpha.modem.pk232.HostEvent;
 import com.pactorratt.alpha.modem.pk232.HostFrameCodec;
 import com.pactorratt.alpha.modem.pk232.LinkMessageParser;
 import com.pactorratt.alpha.modem.pk232.OpmodeParser;
-import com.pactorratt.alpha.modem.pk232.PdBugResults;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.RecordingListener;
@@ -23,7 +21,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -44,46 +41,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BaselineTest {
 
     private static final Path RESOURCES = Path.of("src/test/resources");
-    private static final String CONNECT = "menu: TNC > Connect";
 
     @TempDir
     Path folder;
 
+    /**
+     * The recordings are from before the program read the TNC's settings, when it set the same ones at every connect.
+     * A new TNC still has to end up like that, whichever of them had to be set. Only compression is on now, and was off.
+     */
     @Test
-    void connectOnV70aSendsWhatItDidInTheRecording() throws Exception {
-        connect("pk232-baseline/connect-A.txt", "supported v7.0a", "", false);
-    }
-
-    @Test
-    void connectOnV72SendsWhatItDidInTheRecording() throws Exception {
-        connect("pk232-baseline-swapped/connect-A.txt", "supported v7.2", "", false);
-    }
-
-    @Test
-    void connectWithInitLinesAndXmitEnable() throws Exception {
-        connect("pk232-baseline/connect-init-lines-A.txt", "supported v7.0a", "HP N\r\nEA N\r\n", true);
-    }
-
-    private void connect(String recording, String firmware, String initLines, boolean xmitEnable) throws Exception {
-        ReplayLink tnc = new ReplayLink(Files.readString(RESOURCES.resolve(recording)), CONNECT);
-        OptionValues options = new OptionValues();
-        options.set(Pk232Modem.XMIT_ENABLE_ON_LAUNCH, xmitEnable);
-        HostCommandIni ini = new HostCommandIni(folder);
-        ini.ensureFile();
-        Files.writeString(ini.file(), initLines, StandardOpenOption.APPEND);
-        // The TNCs in the recordings weren't checked for the PD bug at connect.
-        Rig.knownFirmware(folder);
-
-        ModemDriver driver = new Pk232Modem().driver(
-                new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
-                }));
-        OpenResult result = driver.open("N0AAA", options, new RecordingPrompts(false), new RecordingListener());
-        assertEquals(OpenResult.connected(firmware, "N0AAA"), result);
-        // The program asks this next.
-        assertFalse(driver.transmitInhibited());
-        assertEquals(List.of(), tnc.notSent());
-        tnc.close();
-        driver.close(false);
+    void aConnectSetsWhatItDidInTheRecordings() throws Exception {
+        for (String recording : List.of("pk232-baseline/connect-A.txt", "pk232-baseline-swapped/connect-A.txt")) {
+            SimTnc tnc = new SimTnc(SimAir.pair()[0], false);
+            // The TNCs in the recordings weren't checked for the PD bug at connect.
+            Rig.knownFirmware(folder);
+            ModemDriver driver = new Pk232Modem().driver(
+                    new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
+                    }));
+            assertEquals(OpenResult.connected("supported v7.1", "N0AAA"),
+                    driver.open("N0AAA", new OptionValues(), new RecordingPrompts(false), new RecordingListener()));
+            List<String> script = CaptureScript.of(Files.readString(RESOURCES.resolve(recording)), "N0AAA", "N0BBB");
+            for (Map.Entry<String, String> set : Map.of("cmd HPN", "HP=N", "cmd EAN", "EA=N", "cmd PBY", "PB=Y",
+                    "cmd PH0", "PH=1", "cmd WON", "WO=N", "cmd ML{A}", "ML=N0AAA", "cmd Mf{A}", "Mf=N0AAA", "cmd AA80", "AA=80",
+                    "cmd UB10 ON", "UB10=Y").entrySet()) {
+                assertTrue(script.contains(set.getKey()), recording + " has no " + set.getKey());
+                String[] part = set.getValue().split("=");
+                assertEquals(part[1], tnc.settings.get(part[0]), set.getKey());
+            }
+            driver.close(false);
+        }
     }
 
     @Test

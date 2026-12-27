@@ -29,6 +29,9 @@ public final class HostSession implements AutoCloseable {
      * see {@link HostSession#readMemoryByte}.
      */
     public static final class CommandResponse {
+        /** For an answer with nothing after the mnemonic. No status byte can be this. */
+        static final int NO_STATUS = 0x100;
+
         public final byte mnemonic0;
         public final byte mnemonic1;
         public final int statusCode;
@@ -380,11 +383,15 @@ public final class HostSession implements AutoCloseable {
                     continue;
                 }
                 logRx(frame);
-                if (frame.ctl != HostFrameCodec.CTL_GLOBAL || frame.payload.length < 3) {
+                if (frame.ctl != HostFrameCodec.CTL_GLOBAL || frame.payload.length < 2) {
                     continue;
                 }
                 if (frame.payload[0] != expect0 || frame.payload[1] != expect1) {
                     continue;
+                }
+                if (frame.payload.length == 2) {
+                    // A question about a setting that is empty, such as a text.
+                    return new CommandResponse(expect0, expect1, CommandResponse.NO_STATUS, null, frame);
                 }
                 int status = frame.payload[2] & 0xFF;
                 byte[] data = new byte[frame.payload.length - 3];
@@ -498,7 +505,7 @@ public final class HostSession implements AutoCloseable {
     /**
      * Read {@code count} bytes starting at ROM address via AE + MM (auto-increment).
      * HPOLL may still be ON during early reads (e.g. compat gate); AE/MM are solicited host
-     * commands with responses, not async GG polls. HP OFF is applied later in coded init.
+     * commands with responses, not async GG polls. HPOLL is turned off after them.
      */
     public byte[] readMemory(int address, int count, long timeoutMs)
             throws IOException, InterruptedException {

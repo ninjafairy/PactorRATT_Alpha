@@ -31,7 +31,7 @@ final class PdBug {
                 : Verdict.UNCLEAR;
     }
 
-    /** Random, so that no text compression could shorten it. */
+    /** Random, so that compression could hardly shorten it. It is off during the check anyway. */
     static String text() {
         return ThreadLocalRandom.current().ints(CHARACTERS, 0x20, 0x7F)
                 .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
