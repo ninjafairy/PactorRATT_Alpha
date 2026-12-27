@@ -2754,16 +2754,16 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Link-status chip. Width fits the widest label in the font that label uses.
-     * Words are centered. Phasing sweeps a bright band once a second.
+     * Words are centered. Phasing and listening sweep a bright band once a second.
      * CHO pulses a bright edge once a second. Idle fades toward white once a second.
      */
     private static final class TxChip extends JComponent {
         enum State {
-            STANDBY, PHASING, CHO, IDLE, TRAFFIC, ERROR, RQ, SYNC, INACTIVE, DEAD
+            STANDBY, LISTENING, PHASING, CHO, IDLE, TRAFFIC, ERROR, RQ, SYNC, INACTIVE, DEAD
         }
 
         static final State[] PREVIEW_STATES = {
-                State.STANDBY, State.PHASING, State.CHO, State.IDLE, State.TRAFFIC,
+                State.STANDBY, State.LISTENING, State.PHASING, State.CHO, State.IDLE, State.TRAFFIC,
                 State.ERROR, State.RQ, State.SYNC, State.INACTIVE, State.DEAD
         };
 
@@ -2784,6 +2784,7 @@ public final class ConnectionWindow extends JFrame {
         static State stateFor(LinkState.Activity activity) {
             return switch (activity) {
                 case STANDBY -> State.STANDBY;
+                case LISTENING -> State.LISTENING;
                 case PHASING -> State.PHASING;
                 case CHANGEOVER -> State.CHO;
                 case IDLE -> State.IDLE;
@@ -2810,7 +2811,8 @@ public final class ConnectionWindow extends JFrame {
         }
 
         private void syncMotion() {
-            boolean animate = state == State.PHASING || state == State.CHO || state == State.IDLE;
+            boolean animate = state == State.LISTENING || state == State.PHASING || state == State.CHO
+                    || state == State.IDLE;
             if (!animate) {
                 stopMotion();
                 return;
@@ -2823,7 +2825,7 @@ public final class ConnectionWindow extends JFrame {
 
         private static boolean bold(State state) {
             return switch (state) {
-                case PHASING, CHO, IDLE, TRAFFIC, ERROR, RQ -> true;
+                case LISTENING, PHASING, CHO, IDLE, TRAFFIC, ERROR, RQ -> true;
                 default -> false;
             };
         }
@@ -2831,6 +2833,7 @@ public final class ConnectionWindow extends JFrame {
         private String label() {
             return switch (state) {
                 case STANDBY -> "STANDBY";
+                case LISTENING -> "LISTENING";
                 case PHASING -> "PHASING";
                 case CHO -> "CHO";
                 case IDLE -> "IDLE";
@@ -2845,7 +2848,7 @@ public final class ConnectionWindow extends JFrame {
 
         private Color fill() {
             return switch (state) {
-                case PHASING -> UiColors.LINK_PHASING;
+                case LISTENING, PHASING -> UiColors.LINK_PHASING;
                 case CHO -> UiColors.LINK_CHO;
                 case IDLE -> throb(UiColors.LINK_IDLE);
                 case TRAFFIC -> UiColors.LINK_TRAFFIC;
@@ -2873,6 +2876,7 @@ public final class ConnectionWindow extends JFrame {
         private static String labelFor(State candidate) {
             return switch (candidate) {
                 case STANDBY -> "STANDBY";
+                case LISTENING -> "LISTENING";
                 case PHASING -> "PHASING";
                 case CHO -> "CHO";
                 case IDLE -> "IDLE";
@@ -2914,7 +2918,7 @@ public final class ConnectionWindow extends JFrame {
             if (fill != null) {
                 g2.setColor(fill);
                 g2.fillRect(0, 0, width, height);
-                if (state == State.PHASING) {
+                if (state == State.LISTENING || state == State.PHASING) {
                     paintGlint(g2, width, height);
                 } else if (state == State.CHO) {
                     paintEdgePulse(g2, width, height);

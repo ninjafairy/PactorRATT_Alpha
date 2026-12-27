@@ -197,6 +197,7 @@ What each button sends, all confirmed on the modems:
 | Send FEC, CQ | `#U *count`, `#U mode`, the text, `#D` |
 
 - ISS or IRS, activity, level and speed come from the status channel.
+- While it listens and hears nothing, the status is `E7`: mode listen, with 7 as the activity, for which nothing is defined. The chip shows LISTENING then. The other SCS modems have the same, each in its own driver.
 - **XMIT Inhibit** is hidden. The PTC-II has no such command.
 - Control characters are plain text in Hostmode, so a pasted CTRL-D can't disconnect. `//` at the start of a line is different: see Remote commands.
 

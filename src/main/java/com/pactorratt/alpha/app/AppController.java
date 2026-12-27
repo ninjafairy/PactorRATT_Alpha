@@ -1875,6 +1875,14 @@ public final class AppController {
             }
             refreshFecControlLocks();
             onAir.changed();
+            if (!connected) {
+                // What the modem was doing is over. Without this, a window would go on showing it.
+                lastActivity = null;
+                ConnectionWindow showing = activeLinkWindow();
+                if (showing != null) {
+                    showing.showStandby();
+                }
+            }
         });
     }
 

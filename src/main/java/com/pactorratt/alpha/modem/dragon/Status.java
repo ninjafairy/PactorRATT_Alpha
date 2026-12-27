@@ -71,7 +71,8 @@ record Status(int mode, boolean sending, int activity, int level, int speed) {
             case 4 -> Activity.CHANGEOVER;
             case 5 -> Activity.PHASING;
             case 6 -> Activity.SYNC;
-            default -> Activity.STANDBY;
+            // 7, "ignore": nothing is defined for it. While it listens, that means a quiet channel.
+            default -> now == Mode.LISTEN ? Activity.LISTENING : Activity.STANDBY;
         };
         return new LinkState(now, MODES[mode], now != Mode.ARQ ? null : sending ? Role.ISS : Role.IRS, does,
                 now == Mode.ARQ ? speed(level, speed)

@@ -46,7 +46,13 @@ class Ptc2exPartsTest {
     @Test
     void whatTheStatusMeans() {
         // As a real PTC-II gave them: listening, then sending FEC, idle and with text.
-        assertEquals(new LinkState(Mode.LISTEN, "listen", null, Activity.STANDBY, null), state("E7 00 01 80", null));
+        assertEquals(new LinkState(Mode.LISTEN, "listen", null, Activity.LISTENING, null), state("E7 00 01 80", null));
+        // Listening and hearing FEC: idle, a request and traffic. Not listening: a quiet channel, and a busy one.
+        assertEquals(Activity.IDLE, state("E3 00 01 80", null).activity());
+        assertEquals(Activity.REQUEST, state("E1 00 01 80", null).activity());
+        assertEquals(Activity.TRAFFIC, state("E2 00 01 80", null).activity());
+        assertEquals(new LinkState(Mode.STANDBY, "standby", null, Activity.STANDBY, null), state("87 00 01 80", null));
+        assertEquals(Activity.STANDBY, state("F7 00 01 80", null).activity());
         assertEquals(new LinkState(Mode.FEC, "Pactor FEC", null, Activity.IDLE, null), state("CB 00 00 80", null));
         assertEquals(new LinkState.Speed("P-II 400", 400),
                 state("CA 00 00 80", new Fec(2, 400, Fec.Cycle.LONG, 3)).speed());

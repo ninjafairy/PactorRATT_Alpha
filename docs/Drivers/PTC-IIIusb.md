@@ -56,6 +56,7 @@ Compared and found the same: Hostmode's packets and status bytes, the commands f
 | It answers a few seconds after it is switched on | The first try fails, the next one works | `typed` without `shows` |
 | Bluetooth works like USB, only slower | Commands are sent again, up to 5 times 1.5 s. Then the connection counts as lost | `No good answer on channel` |
 | A call shows as status `8F`. The manual doesn't mention that | The program says after 6 s that the call failed, while the modem goes on calling | Another `status` after `command C` and the callsign |
+| While it listens and hears nothing, the status is `E7`, as on a real PTC-II and PTC-IIe | The chip in the FEC window says STANDBY, not LISTENING | The status with Listen on and a quiet channel |
 | It says `CONNECTED to` and `DISCONNECTED fm` with the callsign, on the Pactor channel | No window opens for a link, or it ends 2 s late | `Link news:` with other words, or none |
 | A robust call is announced like any other, or with `%` | The callsign in the window is wrong | `Link news:` |
 | With the same `TONES` from 3 to 5, two of these link at Pactor-III | They stay at Pactor-II | `level 2` during the link |

@@ -284,6 +284,10 @@ final class Rig {
         if (on && !now) {
             s.press("main", "FEC/Monitor");
             s.waitFor("FEC window", 20, state -> state.window("fec") != null);
+            // The SCS modems say so. A PK-232 says that it is phasing, and a DXP38 nothing.
+            if ((s == a ? modemA : modemB).id.matches("ptc.*|dragon")) {
+                s.waitFor("LISTENING on the chip", 20, state -> state.field("fec", "linkStatus").equals("LISTENING"));
+            }
         } else if (!on && now) {
             s.close("fec");
             s.waitFor("FEC window closed", 20, state -> state.window("fec") == null);

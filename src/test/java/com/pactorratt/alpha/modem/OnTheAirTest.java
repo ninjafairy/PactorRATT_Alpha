@@ -101,6 +101,33 @@ class OnTheAirTest {
         assertEquals(2, count("abort LINK"));
     }
 
+    // ---- the chip
+
+    @Test
+    void theChipSaysListeningUntilTheModemIsLetGo() throws Exception {
+        ConnectionWindow fec = fecWindow();
+        fake.listener.stateChanged(new LinkState(LinkState.Mode.LISTEN, "listen", null, LinkState.Activity.LISTENING, null));
+        await(() -> "LISTENING".equals(chip(fec)));
+        fake.listener.stateChanged(LinkState.of(LinkState.Activity.TRAFFIC));
+        await(() -> "TRAFFIC".equals(chip(fec)));
+        fake.listener.stateChanged(LinkState.of(LinkState.Activity.LISTENING));
+        await(() -> "LISTENING".equals(chip(fec)));
+        onEdt(() -> {
+            app.disconnectTnc();
+            return null;
+        });
+        await(() -> "STANDBY".equals(chip(fec)));
+        SwingUtilities.invokeLater(() -> fec.dispatchEvent(new WindowEvent(fec, WindowEvent.WINDOW_CLOSING)));
+        await(() -> !fec.isDisplayable() && !main.isListenSelected());
+        // A new one doesn't remember it either.
+        assertEquals("STANDBY", chip(fecWindow()));
+    }
+
+    private static String chip(ConnectionWindow window) {
+        return all(window).filter(c -> "linkStatus".equals(c.getName()))
+                .map(c -> (String) ((javax.swing.JComponent) c).getClientProperty("state")).findFirst().orElseThrow();
+    }
+
     // ---- the TNC let go during a link
 
     @Test

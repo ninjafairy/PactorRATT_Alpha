@@ -902,8 +902,9 @@ The chip on the FEC and ARQ status rows is the TNC's link state.
 
 | Chip | What it is telling you |
 | --- | --- |
-| STANDBY | Standby |
-| PHASING | Phasing |
+| STANDBY | Standby, or no TNC connected |
+| LISTENING | An SCS modem is listening and hears no station. It moves like PHASING |
+| PHASING | Phasing. A PK-232 also says this while it listens |
 | CHO | Changeover |
 | IDLE | Idle |
 | TRAFFIC | Traffic |

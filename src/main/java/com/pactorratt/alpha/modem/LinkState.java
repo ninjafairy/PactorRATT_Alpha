@@ -21,7 +21,12 @@ public record LinkState(Mode mode, String modeName, Role role, Activity activity
     /** Which end of an ARQ link is sending. */
     public enum Role { ISS, IRS }
 
-    public enum Activity { STANDBY, PHASING, CHANGEOVER, IDLE, TRAFFIC, ERROR, REQUEST, SYNC }
+    public enum Activity {
+        STANDBY,
+        /** Listening for other stations, and none is heard. */
+        LISTENING,
+        PHASING, CHANGEOVER, IDLE, TRAFFIC, ERROR, REQUEST, SYNC
+    }
 
     /** @param label what to show, such as {@code 100} */
     public record Speed(String label, int bitsPerSecond) {
