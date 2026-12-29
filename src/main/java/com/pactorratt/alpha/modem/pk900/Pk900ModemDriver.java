@@ -1118,7 +1118,8 @@ final class Pk900ModemDriver implements ModemDriver {
         if (settings == null || !Parameters.changeable(key) || !settings.has(key)) {
             return false;
         }
-        String wanted = value == null ? null : Setting.named(key).tidy(value);
+        // Null when it is left to the TNC: then its own goes back.
+        String wanted = value == null ? Parameters.usual().get(key) : Setting.named(key).tidy(value);
         begin();
         try {
             if (busy()) {

@@ -126,6 +126,76 @@ class Pk900SettingsTest {
         assertFalse(Files.exists(folder.resolve(RESTORE)));
     }
 
+    /** The manual recommends it for all Pactor. Radio port 2 keeps its own. */
+    @Test
+    void modemFourWhileConnectedAndItsOwnAfterwards() throws Exception {
+        tnc.settings.set("Mq", "10/7");
+        init("", "");
+        assertTrue(open().connected());
+        assertEquals("4/7", tnc.settings.get("Mq"));
+        assertEquals(2210, driver.onAir().centerHz());
+        assertEquals("4", parameters().usual(parameter("MODEM")));
+        assertEquals("10", parameters().modems(parameter("MODEM")));
+        assertNull(parameters().chosen(parameter("MODEM")));
+        assertNull(parameters().usual(parameter("MARK")));
+        driver.close(false);
+        assertEquals("10/7", tnc.settings.get("Mq"));
+        assertFalse(Files.exists(folder.resolve(RESTORE)));
+    }
+
+    @Test
+    void theUsersModemCounts() throws Exception {
+        tnc.settings.set("Mq", "10/7");
+        parameters().choose(parameter("MODEM"), "2");
+        assertTrue(open().connected());
+        assertEquals("2/7", tnc.settings.get("Mq"));
+        // "Use PactorRATT's" in the editor.
+        parameters().choose(parameter("MODEM"), null);
+        assertTrue(driver.setParameter("MODEM", null));
+        assertEquals("4/7", tnc.settings.get("Mq"));
+        assertTrue(driver.setParameter("MODEM", "7"));
+        assertEquals("7/7", tnc.settings.get("Mq"));
+        driver.close(false);
+        assertEquals("10/7", tnc.settings.get("Mq"));
+        assertTrue(open().connected());
+        assertEquals("4/7", tnc.settings.get("Mq"));
+    }
+
+    /** Nothing the user could do about it, so no message, unless it was the user's wish. */
+    @Test
+    void aTncThatDoesNotTakeModemFourKeepsItsOwn() throws Exception {
+        tnc.settings.set("Mq", "2/7");
+        tnc.settings.stuck.add("Mq");
+        assertTrue(open().connected());
+        assertEquals("2/7", tnc.settings.get("Mq"));
+        assertEquals(List.of(), prompts.warnings);
+        assertThrows(IOException.class, () -> driver.setParameter("MODEM", null));
+        driver.close(false);
+        parameters().choose(parameter("MODEM"), "4");
+        assertTrue(open().connected());
+        assertEquals(1, prompts.warnings.size(), prompts.warnings.toString());
+        assertTrue(prompts.warnings.getFirst().contains("MODEM = 4: the TNC didn't take it, and has 2/7."),
+                prompts.warnings.getFirst());
+    }
+
+    @Test
+    void itsOwnModemGoesBackAfterACrash() throws Exception {
+        tnc.settings.set("Mq", "10/7");
+        assertTrue(open().connected());
+        tnc.close();
+        for (int i = 0; i < 100 && heard.events.stream().noneMatch(event -> event.startsWith("lost")); i++) {
+            Thread.sleep(50);
+        }
+        driver.close(false);
+        assertEquals("4/7", tnc.settings.get("Mq"));
+        assertTrue(open().connected());
+        assertEquals("4/7", tnc.settings.get("Mq"));
+        assertEquals("10", parameters().modems(parameter("MODEM")));
+        driver.close(false);
+        assertEquals("10/7", tnc.settings.get("Mq"));
+        assertFalse(Files.exists(folder.resolve(RESTORE)));
+    }
+
     /** {@code MYCALL} takes a callsign for each radio port, and {@code MYPTCALL} doesn't. */
     @Test
     void theSameCallTwiceIsTrimmed() throws Exception {

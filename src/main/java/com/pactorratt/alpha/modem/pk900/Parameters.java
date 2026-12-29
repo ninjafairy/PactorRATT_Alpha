@@ -98,6 +98,12 @@ final class Parameters implements ModemParameters {
         fixed(group, "CANLINE", "Character that deletes a line", character);
     }
 
+    /**
+     * What PactorRATT sets unless the user has chosen something else, by name. The manual recommends {@code MODEM} 4 for
+     * all Pactor (11.7.3): 100 baud, 2110/2310 Hz.
+     */
+    private static final Map<String, String> USUAL = Map.of(Setting.MODEM, "4");
+
     private final Path configDir;
     private final InitFile init;
 
@@ -205,6 +211,16 @@ final class Parameters implements ModemParameters {
         } catch (IOException e) {
             return null;
         }
+    }
+
+    @Override
+    public String usual(ModemParameter parameter) {
+        return USUAL.get(parameter.key());
+    }
+
+    /** All that PactorRATT sets when the user has chosen nothing. */
+    static Map<String, String> usual() {
+        return USUAL;
     }
 
     @Override

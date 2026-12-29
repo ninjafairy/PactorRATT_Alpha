@@ -284,10 +284,19 @@ final class TncInitializer {
         Map<String, String> init = initFile.read(problems);
         init.keySet().stream().filter(key -> !found.has(key)).forEach(key ->
                 problems.add(key + " = " + init.get(key) + ": this TNC's firmware doesn't have it."));
-        Map<String, String> wanted = needed(config);
+        Map<String, String> needed = needed(config);
+        Map<String, String> wanted = new LinkedHashMap<>(Parameters.usual());
+        wanted.putAll(needed);
         wanted.putAll(init);
-        found.use(wanted).forEach((key, has) -> problems.add(key + " = " + wanted.get(key)
-                + ": the TNC didn't take it, and has " + has + "."));
+        found.use(wanted).forEach((key, has) -> {
+            String problem = key + " = " + wanted.get(key) + ": the TNC didn't take it, and has " + has + ".";
+            if (needed.containsKey(key) || init.containsKey(key)) {
+                problems.add(problem);
+            } else {
+                // Neither the user's wish nor needed. Nothing the user could do about it.
+                debugLog.info(problem);
+            }
+        });
         if (config.enableTransmit()) {
             // XMITOK ON. Before the user's commands, so an XO line there still wins.
             sendRequiredCommand(session, "XOY");

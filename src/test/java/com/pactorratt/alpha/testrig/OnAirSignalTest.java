@@ -168,9 +168,11 @@ class OnAirSignalTest {
         return centers.entrySet().stream().map(e -> DynamicTest.dynamicTest("MODEM " + e.getKey(), () -> {
             SimTnc tnc = pk900();
             // The second number is radio port 2's.
-            tnc.settings.set("Mq", e.getKey() + "/12");
-            connected(new Pk900Modem(), tnc, folder.resolve("" + e.getKey()),
-                    driver -> assertEquals(new OnAirSignal(e.getValue(), 1), driver.onAir()));
+            tnc.settings.set("Mq", "4/12");
+            connected(new Pk900Modem(), tnc, folder.resolve("" + e.getKey()), driver -> {
+                assertTrue(driver.setParameter("MODEM", "" + e.getKey()));
+                assertEquals(new OnAirSignal(e.getValue(), 1), driver.onAir());
+            });
         })).toList();
     }
 

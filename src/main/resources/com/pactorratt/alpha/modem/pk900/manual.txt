@@ -20,7 +20,7 @@ Radio Port 1 Modems
 10: FSK 300 bps 200: 2110/2310
 11: FSK 1200 bps 1000: 1200/2200
 
-Note by PactorRATT: each radio port has its own. This is the one of port 1.
+Note by PactorRATT: each radio port has its own. This is the one of port 1. PactorRATT sets 4 while connected, unless you choose another.
 
 == MARK = 
 Mode: Command

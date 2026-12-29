@@ -111,7 +111,7 @@ Framed on channel 0 data block:
 
 ### Length and size notes (non-RawHDLC/KISS context)
 - Host -> PK-232 block max: **330 chars** (excluding SOH/CTL/DLE/ETB). See Ch. 4 §4.8.
-- **Implementation status:** documented limit; **feature to implement** — application must chunk outbound Host data so each block stays ≤330 payload characters (`sendData` does not enforce this yet).
+- **Implementation status:** done. `HostSession.sendData` splits longer text into blocks of at most 330 payload characters, counted before DLE escaping, and waits for the TNC's data acknowledgement after each one before it sends the next (§4.4).
 - PK-232 -> Host max depends on mode:
   - Text modes may segment to <=256-byte chunks (payload basis).
   - Packet monitored worst case may be substantially larger due to stamp/options + escaping (documented up to 648 payload bytes in extreme case).
