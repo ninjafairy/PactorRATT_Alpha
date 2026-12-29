@@ -69,6 +69,7 @@ class ScsStopsTransmittingTest {
     @TempDir
     Path folder;
     private final RecordingListener heard = new RecordingListener();
+    private final RecordingPrompts prompts = new RecordingPrompts(true);
     private SimPtc2 modem;
     private ModemDriver driver;
 
@@ -80,7 +81,7 @@ class ScsStopsTransmittingTest {
         TestLink port = dragon != null ? dragon : modem;
         driver = kind.type.driver(new DriverContext(new DebugLog(folder), folder, () -> port, null, note -> {
         }));
-        var result = driver.open("N0AAA", new OptionValues(), new RecordingPrompts(true), heard);
+        var result = driver.open("N0AAA", new OptionValues(), prompts, heard);
         assertTrue(result.connected(), result.message());
         modem.commands.clear();
     }
@@ -184,6 +185,38 @@ class ScsStopsTransmittingTest {
         modem.deafToStop = false;
         assertTrue(driver.abort(AbortWhat.FEC, NO_PROGRESS));
         await(() -> heard.only("fec").equals(List.of("fec ended")));
+    }
+
+    // ---- disconnecting from it
+
+    @ParameterizedTest
+    @EnumSource
+    void oneThatGoesOnAfterADisconnectIsTold(Kind kind) throws Exception {
+        connect(kind);
+        modem.deafToStop = true;
+        driver.call("N0XXX", false);
+        await(modem::onTheAir);
+        List<String> before = List.copyOf(prompts.warnings);
+        driver.close(false);
+        assertTrue(modem.onTheAir());
+        await(() -> prompts.warnings.size() > before.size());
+        assertEquals("The " + kind.name + " didn't confirm that it has stopped.\n"
+                + "Look at the radio. If it is still transmitting, switch the modem off.", prompts.warnings.getLast());
+        modem.giveUp();
+        await(() -> !modem.onTheAir());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void oneThatStopsAtADisconnectIsNotTold(Kind kind) throws Exception {
+        connect(kind);
+        driver.call("N0XXX", false);
+        await(modem::onTheAir);
+        List<String> before = List.copyOf(prompts.warnings);
+        driver.close(false);
+        assertFalse(modem.onTheAir());
+        Thread.sleep(300);
+        assertEquals(before, prompts.warnings);
     }
 
     // ----

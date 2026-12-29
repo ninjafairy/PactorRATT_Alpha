@@ -70,6 +70,11 @@ class Ptc3usbDriverTest {
     Path folder;
     private final SimAir[] air = SimAir.pair();
     private final SimPtc2 modem = ptc3usb(air[0]);
+
+    {
+        // What the driver would set, and what both real ones here have. ScsTonesTest is about the others.
+        modem.set("TONES", "4");
+    }
     private final Ptc3usbModem type = new Ptc3usbModem();
     private final OptionValues options = new OptionValues();
     private final RecordingListener heard = new RecordingListener();
@@ -702,12 +707,12 @@ class Ptc3usbDriverTest {
         assertEquals(List.of(), odd.wrong);
     }
 
-    /** With TONES at 0, as in a new modem, a link never goes there, and the log should say why. */
+    /** With TONES at 0, a link never goes there, and the log should say why. The user can choose that. */
     @Test
     void whatElsePactorThreeTakes() throws Exception {
         for (String tones : List.of("0", "2", "3", "4", "5")) {
             notes.clear();
-            modem.set("TONES", tones);
+            init("TONES = " + tones);
             assertTrue(open().connected());
             assertEquals(Integer.parseInt(tones) < 3 ? 1 : 0, noted("TONES 3, 4 or 5"), tones + ": " + notes);
             driver.close(false);

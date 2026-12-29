@@ -183,6 +183,10 @@ class Pk232ActionsTest {
                 out.add(line);
             }
         }
+        // The one that empties the TNC once the link is over, which it never is here. PkTextLeftTest is about that.
+        if (out.size() > 1 && out.getLast().equals("cmd TC")) {
+            out.removeLast();
+        }
         return out;
     }
 

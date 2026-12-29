@@ -307,6 +307,8 @@ public final class KnownSettings {
                     AppConfig::getIncomingText, AppConfig::setIncomingText),
             integer("textSize", Kind.SILENT, "Text size", Editor.NONE,
                     AppConfig::getTextSize, AppConfig::setTextSize),
+            integer("buddyNameWidth", Kind.SILENT, "Buddy name width", Editor.NONE,
+                    AppConfig::getBuddyNameWidth, AppConfig::setBuddyNameWidth),
             integer("cqRepeat", Kind.PROMPT, "CQ repeat", Editor.CQ_REPEAT,
                     AppConfig::getCqRepeat, AppConfig::setCqRepeat),
             // SILENT: the frequency is only shown. Nothing here reaches the TNC or the radio.

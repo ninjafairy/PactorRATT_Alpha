@@ -101,6 +101,39 @@ class OnTheAirTest {
         assertEquals(2, count("abort LINK"));
     }
 
+    // ---- a call that nobody answers
+
+    /** An SCS modem still sends its callsign in Morse then, and a new call would go wrong. */
+    @Test
+    void aCallIsOverWhenTheModemSaysSo() throws Exception {
+        fake.noAnswerSeconds = 1;
+        fake.signOffSeconds = 30;
+        callNobody();
+        Thread.sleep(1_500);
+        assertEquals("A call to N0XXX is going out.", app.sendingWithoutLink());
+        fake.listener.callFailed("DISCONNECTED fm N0XXX");
+        await(() -> app.sendingWithoutLink() == null);
+    }
+
+    /** In case the modem never says so. */
+    @Test
+    void aCallIsOverAfterBothTimes() throws Exception {
+        fake.noAnswerSeconds = 1;
+        fake.signOffSeconds = 1;
+        callNobody();
+        Thread.sleep(1_400);
+        assertEquals("A call to N0XXX is going out.", app.sendingWithoutLink());
+        await(() -> app.sendingWithoutLink() == null);
+    }
+
+    private void callNobody() throws Exception {
+        onEdt(() -> {
+            app.requestConnect("N0XXX");
+            return null;
+        });
+        await(() -> count("call N0XXX") == 1);
+    }
+
     // ---- the chip
 
     @Test

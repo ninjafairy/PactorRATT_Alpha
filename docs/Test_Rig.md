@@ -168,6 +168,15 @@ A renamed button counts as a difference, because the button press is part of the
 
 Each station starts with a `pk232-pd-check.txt` that says every PK-232 has the PD bug, so connecting is the same in every scenario and FEC has its three choices. `connect-first-time` deletes that file to try the check itself.
 
+These were made for the night of 2026-12-28. They aren't part of a normal run either, and have no baselines:
+
+| `-Only` | What it does |
+|---|---|
+| `text-repeat` | Sends the long text in 10 links, one after the other, and counts the ones that timed out or arrived damaged |
+| `leftover-text`, `leftover-text-fec` | B aborts while A still has much to send. The next link, or the next FEC, must not get the rest |
+| `disconnect-calling`, `disconnect-fec` | **TNC → Disconnect** while A calls or sends FEC, and prints what was sent, so that you can see that it stopped first |
+| `fec-long` | About 1,500 characters in one FEC send. With **Normal** that takes some minutes |
+
 `-Only fec-custom` needs a TNC without the bug as station A. It isn't part of a normal run and has no baseline. Simulated:
 
 ```powershell

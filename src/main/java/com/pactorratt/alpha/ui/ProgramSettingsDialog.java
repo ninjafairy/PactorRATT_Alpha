@@ -2,6 +2,7 @@ package com.pactorratt.alpha.ui;
 
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.config.AppConfig;
+import com.pactorratt.alpha.config.Buddy;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.Feature;
@@ -169,6 +170,12 @@ public final class ProgramSettingsDialog extends JDialog {
             app.applyChatFont();
         });
 
+        JSpinner buddyNameWidth = new JSpinner(new SpinnerNumberModel(
+                config.getBuddyNameWidth(), AppConfig.MIN_BUDDY_NAME_WIDTH, Buddy.NAME_MAX, 1));
+        narrowSpinner(buddyNameWidth);
+        buddyNameWidth.setToolTipText("How many characters of a buddy's name the main window shows. "
+                + "The note gets the rest of the line.");
+
         JPanel form = new JPanel();
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
         form.setBorder(new EmptyBorder(10, 10, 10, 10));
@@ -185,7 +192,8 @@ public final class ProgramSettingsDialog extends JDialog {
         addRow(form, sideBySide(new JLabel("Frequency in"), unitKhz, unitMhz));
         addRow(form, sideBySide(onAirReports, gridSquareRow));
         addRow(form, compactLabeled("Logging program", loggingProgram));
-        addRow(form, compactLabeled("Text size", textSize));
+        addRow(form, sideBySide(
+                compactLabeled("Text size", textSize), compactLabeled("Buddy name width", buddyNameWidth)));
 
         JPanel canned = section("Canned text");
         addRow(canned, labeled("Handover", handover));
@@ -237,12 +245,14 @@ public final class ProgramSettingsDialog extends JDialog {
             config.setOutgoingText(outgoingSwatch.color());
             config.setIncomingText(incomingSwatch.color());
             config.setTextSize((Integer) textSize.getValue());
+            config.setBuddyNameWidth((Integer) buddyNameWidth.getValue());
             app.prepareStationId();
             app.saveConfig();
             app.onAirSettingsSaved();
             app.applyChatColors(originalOutgoing, originalIncoming);
             app.applyChatFont();
             app.refreshFrequencyUnit();
+            app.refreshBuddies();
             app.refreshLogQsoButtons();
             committed[0] = true;
             dispose();

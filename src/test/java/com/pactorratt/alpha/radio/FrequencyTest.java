@@ -33,6 +33,18 @@ class FrequencyTest {
         assertEquals(new BigDecimal("14068.500"), Frequency.parse("14.0685", MHZ).khz());
     }
 
+    /** As many radios show it. Only in MHz: in kHz it would be another frequency. */
+    @Test
+    void aSecondPeriodIsLeftOutInMhz() {
+        assertEquals(khz("14088.37"), Frequency.parse("14.088.37", MHZ));
+        assertEquals(khz("7065"), Frequency.parse(" 7.065.000 ", MHZ));
+        assertEquals("14.08837", Frequency.parse("14.088.37", MHZ).digits(MHZ));
+        assertNull(Frequency.parse("14.088.37.0", MHZ));
+        assertNull(Frequency.parse("14..08837", MHZ));
+        assertNull(Frequency.parse("14.088.37", KHZ));
+        assertTrue(Frequency.problem("14.088.37", KHZ).startsWith("That looks like MHz."));
+    }
+
     @Test
     void roundsToOneHertz() {
         assertEquals(khz("14068.501"), Frequency.parse("14068.5006", KHZ));

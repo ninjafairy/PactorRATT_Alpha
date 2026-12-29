@@ -1,6 +1,6 @@
 # calls N0AAA N0BBB
-2026-12-22T11:21:40.811 DO menu: TNC > Connect
-2026-12-22T11:21:40.845 UI port not opened: COM port not found: COM254
-2026-12-22T11:21:40.908 UI opened: TNC connection failed — COM port not found: COM254
-2026-12-22T11:21:40.931 DO dialog:TNC connection failed: press OK
-2026-12-22T11:21:40.958 UI closed: TNC connection failed
+2026-12-29T00:02:56.364 DO menu: TNC > Connect
+2026-12-29T00:02:56.418 UI port not opened: COM port not found: COM254
+2026-12-29T00:02:56.466 UI opened: TNC connection failed — COM port not found: COM254
+2026-12-29T00:02:56.475 DO dialog:TNC connection failed: press OK
+2026-12-29T00:02:56.494 UI closed: TNC connection failed

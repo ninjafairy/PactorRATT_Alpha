@@ -46,30 +46,28 @@ class BaselineTest {
     Path folder;
 
     /**
-     * The recordings are from before the program read the TNC's settings, when it set the same ones at every connect.
-     * A new TNC still has to end up like that, whichever of them had to be set. Only compression is on now, and was off.
+     * Only what a TNC doesn't have already is set, and the two in the recordings had their factory values. A simulated one
+     * has to end up with the same, and with the rest of what Pactor needs.
      */
     @Test
     void aConnectSetsWhatItDidInTheRecordings() throws Exception {
         for (String recording : List.of("pk232-baseline/connect-A.txt", "pk232-baseline-swapped/connect-A.txt")) {
-            SimTnc tnc = new SimTnc(SimAir.pair()[0], false);
-            // The TNCs in the recordings weren't checked for the PD bug at connect.
-            Rig.knownFirmware(folder);
-            ModemDriver driver = new Pk232Modem().driver(
-                    new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
-                    }));
-            assertEquals(OpenResult.connected("supported v7.1", "N0AAA"),
-                    driver.open("N0AAA", new OptionValues(), new RecordingPrompts(false), new RecordingListener()));
             List<String> script = CaptureScript.of(Files.readString(RESOURCES.resolve(recording)), "N0AAA", "N0BBB");
-            for (Map.Entry<String, String> set : Map.of("cmd HPN", "HP=N", "cmd EAN", "EA=N", "cmd PBY", "PB=Y",
-                    "cmd PH0", "PH=1", "cmd WON", "WO=N", "cmd ML{A}", "ML=N0AAA", "cmd Mf{A}", "Mf=N0AAA", "cmd AA80", "AA=80",
-                    "cmd UB10 ON", "UB10=Y").entrySet()) {
-                assertTrue(script.contains(set.getKey()), recording + " has no " + set.getKey());
-                String[] part = set.getValue().split("=");
-                assertEquals(part[1], tnc.settings.get(part[0]), set.getKey());
+            for (String set : List.of("cmd HPN", "cmd Mf{A}", "cmd PH1", "cmd AA80", "cmd UB10 Y")) {
+                assertTrue(script.contains(set), recording + " has no " + set);
             }
-            driver.close(false);
         }
+        SimTnc tnc = new SimTnc(SimAir.pair()[0], false);
+        // The TNCs in the recordings weren't checked for the PD bug at connect.
+        Rig.knownFirmware(folder);
+        ModemDriver driver = new Pk232Modem().driver(
+                new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
+                }));
+        assertEquals(OpenResult.connected("supported v7.1", "N0AAA"),
+                driver.open("N0AAA", new OptionValues(), new RecordingPrompts(false), new RecordingListener()));
+        Map.of("HP", "N", "EA", "N", "PB", "Y", "PH", "1", "WO", "N", "Mf", "N0AAA", "AA", "80", "UB10", "Y")
+                .forEach((setting, value) -> assertEquals(value, tnc.settings.get(setting), setting));
+        driver.close(false);
     }
 
     @Test

@@ -115,8 +115,8 @@ The first time the buddies file is missing, the program writes two entries with 
 
 Right-click a buddy:
 
-1. **Add buddy** opens **Add buddy**. Type **Callsign:** and, if you want, **Name:**. Click **OK**.
-2. **Edit name** opens **Edit buddy**. The callsign stays fixed. Change **Name:** and click **OK**.
+1. **Add buddy** opens **Add buddy**. Type **Callsign:** and, if you want, **Name:** and **Note:**. Click **OK**.
+2. **Edit name and note** opens **Edit buddy**. The callsign stays fixed. Change **Name:** or **Note:** and click **OK**.
 3. **Move to top** puts that buddy first.
 4. **Remove** deletes it.
 

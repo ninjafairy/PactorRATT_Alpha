@@ -331,7 +331,7 @@ What the connect sequence does:
 3. Probes for Host Mode. If the probe fails, it sends `AWLEN 8`, `PARITY 0`, `8BITCONV ON`, `RESTART`, another asterisk, and `HOST ON`, then probes again. `RESTART` is not sent when the TNC is already in Host Mode. The command notes shipped with this program describe `RESTART` as a reinitialization like power-off and power-on that keeps bbRAM settings. `AWLEN 8` and `PARITY 0` on this path are the TNC's character format, not a rewrite of the COM settings you saved.
 4. Reads the firmware fingerprint and applies the compatibility rules below.
 5. Sends the setup list, then every line under `[INIT]` in `config\config.ini`.
-6. On success, sets `TNC: connected` and queries `ML` for the `MYCall:` label, and `XO` for **TNC → XMIT Inhibit**. If XMITOK is OFF, the status reads `TNC: XMIT inhib` instead.
+6. On success, sets `TNC: connected` and reads MYPTCALL (`Mf`) for the `MYCall:` label, or MYCALL (`ML`) if that is empty, and `XO` for **TNC → XMIT Inhibit**. If XMITOK is OFF, the status reads `TNC: XMIT inhib` instead.
 
 If **Display Startup** is on, a `TNC Firmware / Hardware` window also appears and closes after about 4 seconds, or when you press **OK**.
 
@@ -346,14 +346,16 @@ This is the list behind the startup dialog's wipe sentence. Each command is sent
 | `PBY` | PT200 on. With PT200 on, the TNC may move between 100 and 200 baud on its own |
 | `PH0` | Huffman off |
 | `WON` | Word-out off |
-| `ML` and `Mf` | Your callsign, and only if **Local callsign** is not blank. `ML` is MYCALL. `Mf` is MYPTCALL |
+| `Mf` | MYPTCALL, your callsign for Pactor, and only if **Local callsign** is not blank. MYCALL is for packet and is left alone |
 | `AA` plus the wrap number | Wrap columns. Default 80 |
 | `Pt` | Pactor standby |
 | `UB10 ON` | Link-state reports on |
 | `XOY` | XMITOK on, so the TNC may key the radio. Sent only if **XMIT enable on launch** is on |
 | `[INIT]` | Lines you put in `config\config.ini`. The new-file default sends `UB 10 Y`, which goes on the wire as `UB10 Y` |
 
-A blank local callsign skips `ML` and `Mf`. The TNC keeps whatever callsign it already had. Set the callsign and connect again before you identify on the air.
+A callsign can have 8 characters at most on a PK-232 or PK-900, including a slash as in `K6RFK/ZL`. A longer one stops the connect with a message. The dual-port format with the same call twice, such as `N7ML/N7ML`, is trimmed to one call, and a message says so.
+
+A blank local callsign skips `Mf`. The TNC keeps whatever callsign it already had. Set the callsign and connect again before you identify on the air.
 
 `config\config.ini` is re-read on every **TNC → Connect**. Only the `[INIT]` section runs, and it runs after the list above. The program's rules for those lines:
 
@@ -571,7 +573,7 @@ The button opens a window titled `Log QSO — DXKeeper`. You can change every fi
 | **Name** | The name in your buddy list, if the call is there |
 | **QTH** | Blank |
 | **Mode** | `Pactor`. DXKeeper stores it as `PAC` |
-| **TX freq (MHz)** | The main window's frequency |
+| **TX freq (MHz)** | The main window's frequency. A second period is left out, so `14.088.37` is logged as 14.08837 |
 | **Begin (local time)** | When the ARQ link started. Blank from FEC |
 | **End (local time)** | When the ARQ link ended, or now if it is still up. Now from FEC |
 | **Sent**, **Received** | Blank |
@@ -679,7 +681,7 @@ A file with no `modem` key is from an older version, so the PK-232 is used witho
 {cols: 20,24,13,8,35}
 | Setting | Key | Default | Ask? | Takes effect |
 | --- | --- | --- | --- | --- |
-| Local callsign | `callsign` | (empty) | Yes | Stored on **Save**. Sent as `ML` and `Mf` on the next connect if not blank. Also used in the close-window sign-off |
+| Local callsign | `callsign` | (empty) | Yes | Stored on **Save**. Sent as `Mf` (MYPTCALL) on the next connect if not blank. Also used in the close-window sign-off |
 | Commit mode | `commitMode` | Line (`LINE`) | Yes | Program **Save**. The other value is Message (`MESSAGE`) |
 | Listen on start | `listenOnStart` | On | Yes | Next launch |
 | Autoconnect | `autoConnectTnc` | On | Yes | Next launch |
@@ -713,6 +715,7 @@ A file with no `modem` key is from an older version, so the PK-232 is used witho
 | Text size | `textSize` | 13 | No | As the spinner moves. Allowed 8 to 28. Monospaced, for the transcript, Compose, and the App TX buffer |
 | Transcript timestamps | `transcriptTimestamp` | Off (`0`) | No | New lines. Hour and minute, or date and time, for example 06-11-26 15:04 |
 | Frequency | `frequencyKhz` | `0`, not set | No | Saved about a second after it changes. Always in kHz |
+| Buddy name width | `buddyNameWidth` | 16 | No | Program **Save**. 5 to 40 characters of a buddy's name in **Stations** |
 | Frequency in | `frequencyUnit` | `kHz` | No | Program **Save**. `kHz` or `MHz`. Changes how the frequency is typed and shown |
 | Enable on-air reports | `onAirReports` | Off | No | Program **Save**. Off sends `QRT` at once. See Report that you are on the air |
 | Grid square | `gridSquare` | (empty) | No | Program **Save**. Only shown, and only needed, with on-air reports |
@@ -777,7 +780,7 @@ The large number is the radio's dial frequency, as you entered it. The program d
 | Mouse wheel over a digit | Changes that digit at once, with no **Enter**. Digits dropped as trailing zeros show in gray while the pointer is over the number |
 | The arrow button | Lists your favorites. Picking one sets it at once. **Add current frequency…** asks for an optional name. Adding a frequency already in the list renames it. **Remove** deletes one |
 
-The unit is kHz or MHz, from **Settings → Program…**. The decimal point is optional and must be a period. The range is 1000 to 500000 kHz, or 1 to 500 MHz, so a number typed in the wrong unit is always refused.
+The unit is kHz or MHz, from **Settings → Program…**. The decimal point is optional and must be a period. In MHz a second period is left out, so `14.088.37` is 14.08837. The range is 1000 to 500000 kHz, or 1 to 500 MHz, so a number typed in the wrong unit is always refused.
 
 The band is the amateur band that holds the frequency, by the widest limits used anywhere. A dash means it is outside those bands. It is not a check of your license.
 
@@ -808,7 +811,7 @@ The tree has four folders: **Buddies**, **Heard**, **Mentioned**, and **Connect*
 
 The parser that fills Heard and Mentioned accepts a token of one or two letters, one digit, and one to three letters. The local callsign setting is not checked against that pattern.
 
-Buddy rows show the callsign padded, then the name. Hover shows both. An empty file shows `(no buddies yet)`. A file that cannot be read shows `(failed to read buddies.json)`. Neither row starts a call.
+Buddy rows show the callsign, the name, and the note, each in a column of its own. **Buddy name width** under **Settings → Program…** sets how much of the name shows. The note fills the rest of the line, so a wider window shows more of it. Text that is cut off ends in `…`. Hover shows all of it. An empty file shows `(no buddies yet)`. A file that cannot be read shows `(failed to read buddies.json)`. Neither row starts a call.
 
 | Right-click | Items |
 | --- | --- |
@@ -816,11 +819,11 @@ Buddy rows show the callsign padded, then the name. Hover shows both. An empty f
 | A Heard or Mentioned call | **Move to buddies**, **Clear** |
 | A **Connect** call | **Add buddy**, **Clear** |
 | **Buddies** header | **Add buddy** |
-| A buddy | **Add buddy**, **Edit name**, **Move to top**, **Remove** |
+| A buddy | **Add buddy**, **Edit name and note**, **Move to top**, **Remove** |
 
-**Add buddy** and **Edit buddy** ask for **Callsign:** and **Name:**, with **OK** and **Cancel**. Edit locks the callsign. Enter on the name field presses **OK**. A name may be blank, may not contain `|` or a line break, and is limited to 40 characters. The callsign is uppercased. Duplicate callsigns are dropped. A new call is inserted at the top. An existing call keeps its place and updates the name.
+**Add buddy** and **Edit buddy** ask for **Callsign:**, **Name:**, and **Note:**, with **OK** and **Cancel**. Edit locks the callsign. Enter on the note field presses **OK**. A name and a note may be blank and may not contain `|` or a line break. A name is limited to 40 characters and a note to 200. The callsign is uppercased. Duplicate callsigns are dropped. A new call is inserted at the top. An existing call keeps its place and updates the name and note.
 
-A buddies file whose text starts with `[` is read as a JSON list and rewritten as `CALLSIGN|Name` lines. An existing line file is not replaced with the default two calls.
+A buddies file whose text starts with `[` is read as a JSON list and rewritten as `CALLSIGN|Name|Note` lines. Version 0.0.120 and older don't know notes: they join a note to the name, and save it like that. An existing line file is not replaced with the default two calls.
 
 On the FEC transcript, double-click a callsign token to copy it into **Callsign:**. That copy does not start a call. Right-click **Populate callsign** copies the selection.
 
@@ -856,7 +859,7 @@ The title is `PtR ARQ`, the build tag, ` — `, and the other station. Transcrip
 
 While a handover is pending and the mode still says ISS, the buffer title becomes `App TX buffer (queued until next ISS)`. Otherwise it stays `App TX buffer (IRS hold)`.
 
-The status row shows `IRS`, `ISS`, or `checking`, the link chip, speed, your call (TNC MYCALL, otherwise the program callsign, otherwise `----`), four chevrons stepping toward the receiving station, the other call or `----`, and `TNC connected` or `TNC offline`. The chevrons step left when you are IRS and right when you are ISS. At 200 baud they step twice as fast.
+The status row shows `IRS`, `ISS`, or `checking`, the link chip, speed, your call (as the TNC has it, otherwise the program callsign, otherwise `----`), four chevrons stepping toward the receiving station, the other call or `----`, and `TNC connected` or `TNC offline`. The chevrons step left when you are IRS and right when you are ISS. At 200 baud they step twice as fast.
 
 | Box | Buttons |
 | --- | --- |
@@ -956,7 +959,7 @@ Everything the operator can lose sits in the jar's folder. A different jar folde
 | `config.ini` | `[INIT]` commands run after the coded setup, on every connect. Created if missing, including an active `UB 10 Y`. An existing file is not reset |
 | `macros.ini` | Macro buttons. Created as comments if missing. An existing file is not reset |
 | `pk232-pd-check.txt` | What the check for new TNC firmware found, one line for each firmware. Created by the first check |
-| `buddies.json` | `CALLSIGN\|Name` lines. Created only if missing, as `N0CALL` and `KJ7RBS` |
+| `buddies.json` | `CALLSIGN\|Name\|Note` lines. Created only if missing, as `N0CALL` and `KJ7RBS` |
 | `frequencies.txt` | Favorite frequencies, as `14068.5\|Name` lines, always in kHz. Not created until you add one |
 | `heard.json` | Up to 12 callsigns. Not created until a list is saved |
 | `mentioned.json` | Same as heard |
@@ -1015,6 +1018,7 @@ A FEC send is watched until the TNC reports that it is over. After five minutes 
 | `The connection to the TNC was lost` | The port dropped. The reader has closed it. An ARQ window is marked dead with `ARQ ended — the connection to the TNC was lost.` | The program cannot leave Host Mode on a port that is already closed. Reconnect the cable, **TNC → Connect**, then **TNC → Disconnect** or **File → Exit** |
 | Call strip shows `no answer` | The TNC reported a timeout, or 60 seconds passed. No abort was sent | Watch the radio. If it is still transmitting, **TNC → Disconnect** |
 | `[Abort Failure]` and the link stays up | Ten abort tries did not leave ARQ or FEC | Try the dialog **Disconnect**, or Emergency **Disconnect**. If you were exiting, the exit dialog stays. Do not kill the process while the radio may be keyed |
+| `The TNC may still be transmitting`, or `The modem may still be transmitting`, after a disconnect | The modem did not confirm that it stopped a call, a link or FEC before the program let it go | Look at the radio. If it is still transmitting, switch the modem off |
 | Exit dialog will not leave | Abort did not clear the link | Use **Disconnect** on that dialog and wait out the 30 seconds. Stay at the radio |
 | Process was killed, or the computer lost power | No leave-Host command was sent. The transcript is gone. The lock is released on Windows when the process is gone. `PactorRATT.status` is left behind | Start the program again and use **TNC → Connect**, then **TNC → Disconnect** or **File → Exit**. If the TNC will not answer, this program does not document a front-panel recovery. Stay with the radio until it is receiving |
 | A window is off the screen | Saved placement is on a monitor you no longer have | **Settings → Reset window locations** |

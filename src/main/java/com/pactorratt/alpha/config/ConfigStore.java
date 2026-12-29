@@ -171,7 +171,6 @@ public final class ConfigStore {
     }
 
     public void saveMonitorList(Path file, List<String> calls) throws IOException {
-        Files.createDirectories(file.getParent());
         StringBuilder sb = new StringBuilder();
         sb.append("[\r\n");
         List<String> capped = new ArrayList<>();
@@ -188,7 +187,7 @@ public final class ConfigStore {
             sb.append("\r\n");
         }
         sb.append("]\r\n");
-        Files.writeString(file, sb.toString(), StandardCharsets.UTF_8);
+        SafeFile.write(file, sb.toString());
     }
 
     /** Keeps existing order; skips blanks and duplicates; stops at {@link #MONITOR_LIST_CAP}. */
@@ -342,74 +341,71 @@ public final class ConfigStore {
         for (KnownSettings.Setting setting : known.all()) {
             setting.write(out, config);
         }
-        Files.createDirectories(settingsFile.getParent());
-        Files.writeString(settingsFile, SETTINGS_GSON.toJson(out) + "\n", StandardCharsets.UTF_8);
+        SafeFile.write(settingsFile, SETTINGS_GSON.toJson(out) + "\n");
         settingsBase = out;
     }
 
     /**
      * Existing {@code buddies.json} order. A JSON array is read as callsigns with blank
-     * names and rewritten as {@code CALLSIGN|Name} lines. Empty if missing.
+     * names and rewritten as {@code CALLSIGN|Name|Note} lines. Empty if missing.
+     * A read error is thrown, as for the frequencies: taken for an empty list, the next save would wipe the file.
+     * A file saved as ANSI with an accent in it is enough for that.
      */
-    public List<Buddy> loadBuddyList() {
+    public List<Buddy> loadBuddyList() throws IOException {
         List<Buddy> buddies = new ArrayList<>();
         if (!Files.isRegularFile(buddiesFile)) {
             return buddies;
         }
-        try {
-            String text = Files.readString(buddiesFile, StandardCharsets.UTF_8);
-            String trimmed = text.trim();
-            if (trimmed.startsWith("[")) {
-                String body = trimmed.substring(1, trimmed.endsWith("]") ? trimmed.length() - 1 : trimmed.length());
-                for (String part : body.split(",")) {
-                    String s = part.trim();
-                    if (s.startsWith("\"") && s.endsWith("\"") && s.length() >= 2) {
-                        appendBuddy(buddies, s.substring(1, s.length() - 1), "");
-                    }
-                }
-                try {
-                    saveBuddyList(buddies);
-                } catch (IOException ignored) {
-                    // Keep the in-memory list if the rewrite fails.
-                }
-            } else {
-                for (String line : text.split("\\R")) {
-                    String s = line.trim();
-                    if (s.isEmpty() || s.startsWith("#")) {
-                        continue;
-                    }
-                    int bar = s.indexOf('|');
-                    if (bar < 0) {
-                        appendBuddy(buddies, s, "");
-                    } else {
-                        appendBuddy(buddies, s.substring(0, bar), s.substring(bar + 1));
-                    }
+        String text = Files.readString(buddiesFile, StandardCharsets.UTF_8);
+        String trimmed = text.trim();
+        if (trimmed.startsWith("[")) {
+            String body = trimmed.substring(1, trimmed.endsWith("]") ? trimmed.length() - 1 : trimmed.length());
+            for (String part : body.split(",")) {
+                String s = part.trim();
+                if (s.startsWith("\"") && s.endsWith("\"") && s.length() >= 2) {
+                    appendBuddy(buddies, s.substring(1, s.length() - 1), "", "");
                 }
             }
-        } catch (IOException ignored) {
-            return buddies;
+            try {
+                saveBuddyList(buddies);
+            } catch (IOException ignored) {
+                // Keep the in-memory list if the rewrite fails.
+            }
+        } else {
+            for (String line : text.split("\\R")) {
+                String s = line.trim();
+                if (s.isEmpty() || s.startsWith("#")) {
+                    continue;
+                }
+                // Lines from before there were notes have no second bar.
+                String[] part = s.split("\\|", 3);
+                appendBuddy(buddies, part[0], part.length > 1 ? part[1] : "", part.length > 2 ? part[2] : "");
+            }
         }
         return buddies;
     }
 
     public void saveBuddyList(List<Buddy> buddies) throws IOException {
-        Files.createDirectories(buddiesFile.getParent());
         List<Buddy> unique = new ArrayList<>();
         if (buddies != null) {
             for (Buddy buddy : buddies) {
                 if (buddy != null) {
-                    appendBuddy(unique, buddy.callsign(), buddy.name());
+                    appendBuddy(unique, buddy.callsign(), buddy.name(), buddy.note());
                 }
             }
         }
         StringBuilder sb = new StringBuilder();
         for (Buddy buddy : unique) {
-            sb.append(buddy.callsign()).append('|').append(buddy.name()).append("\r\n");
+            sb.append(buddy.callsign()).append('|').append(buddy.name());
+            if (!buddy.note().isEmpty()) {
+                sb.append('|').append(buddy.note());
+            }
+            sb.append("\r\n");
         }
-        Files.writeString(buddiesFile, sb.toString(), StandardCharsets.UTF_8);
+        SafeFile.write(buddiesFile, sb.toString());
     }
 
-    private static void appendBuddy(List<Buddy> buddies, String rawCall, String rawName) {
+    private static void appendBuddy(List<Buddy> buddies, String rawCall, String rawName, String rawNote) {
         if (rawCall == null) {
             return;
         }
@@ -417,8 +413,12 @@ public final class ConfigStore {
         if (call.isEmpty() || indexOfBuddy(buddies, call) >= 0) {
             return;
         }
-        String name = rawName == null ? "" : rawName.trim().replace("|", "").replace("\r", "").replace("\n", "");
-        buddies.add(new Buddy(call, name));
+        buddies.add(new Buddy(call, oneField(rawName), oneField(rawNote)));
+    }
+
+    /** Without what separates fields and lines. */
+    private static String oneField(String raw) {
+        return raw == null ? "" : raw.trim().replace("|", "").replace("\r", "").replace("\n", "");
     }
 
     private static int indexOfBuddy(List<Buddy> buddies, String call) {
@@ -435,8 +435,7 @@ public final class ConfigStore {
         if (Files.isRegularFile(buddiesFile)) {
             return;
         }
-        Files.createDirectories(buddiesFile.getParent());
-        Files.writeString(buddiesFile, DEFAULT_BUDDIES, StandardCharsets.UTF_8);
+        SafeFile.write(buddiesFile, DEFAULT_BUDDIES);
     }
 
     /**
@@ -460,12 +459,11 @@ public final class ConfigStore {
     }
 
     private void saveFrequencies(List<SavedFrequency> frequencies) throws IOException {
-        Files.createDirectories(frequenciesFile.getParent());
         StringBuilder sb = new StringBuilder();
         for (SavedFrequency saved : frequencies) {
             sb.append(saved.frequency().digits(FrequencyUnit.KHZ)).append('|').append(saved.name()).append("\r\n");
         }
-        Files.writeString(frequenciesFile, sb.toString(), StandardCharsets.UTF_8);
+        SafeFile.write(frequenciesFile, sb.toString());
     }
 
     public void addFrequency(SavedFrequency entry) throws IOException {

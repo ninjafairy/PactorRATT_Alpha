@@ -53,9 +53,25 @@ Which settings matter for Pactor, and which firmware has them. Read on 2026-12-2
 
 ## Settings PactorRATT sets itself
 
-`MYCALL` `MYPTCALL` from the user's callsign, and `ACRDISP` from the wrap columns. `HPOLL` `EAS` `WORDOUT` `TRACE` `WIDESHFT` `ARXTOR` off. `UBIT 10` and `UBIT 11` on. The characters it sends as commands to their factory values: `RECEIVE` `$04`, `PTOVER` `$1A`, `CWID` `$06`, `HEREIS` `$02`, `TIME` `$14`, `CANLINE` `$18`.
+`MYPTCALL` from the user's callsign, and `ACRDISP` from the wrap columns. `HPOLL` `EAS` `WORDOUT` `TRACE` `WIDESHFT` `ARXTOR` off. `UBIT 10` and `UBIT 11` on. The characters it sends as commands to their factory values: `RECEIVE` `$04`, `PTOVER` `$1A`, `CWID` `$06`, `HEREIS` `$02`, `TIME` `$14`, `CANLINE` `$18`.
 
-Only what isn't like this already is sent. All of it is put back at disconnect. One can't be: an empty `MYPTCALL` keeps the user's callsign, because the TNC has no way to empty it.
+Only what isn't like this already is sent. All of it is put back at disconnect. An empty `MYPTCALL` reads as `none`, in small letters, and only a space empties it: `Mf` and a space. `Mfnone`, `MfNONE` and `Mf%` make a callsign of the word or sign. Seen on a real 7.0a and 7.2 on 2026-12-28. Test builds up to on-air-test3 left `NONE` as the callsign, so the driver takes that for none too.
+
+### The callsign
+
+`MYCALL` is left alone. It is for packet and the Morse ID. For Pactor all four firmware versions use `MYPTCALL`, and only when that is empty do they copy the 6 characters of `MYCALL` into it, without the SSID.
+
+| | `MYCALL` | `MYPTCALL` |
+|---|---|---|
+| Characters | 6 and an SSID | 8. The manuals of the PK-232 and PK-900 give no number, the DSP-2232's says 8, and the PK-232's firmware sends 8 at most. A real 7.0a and 7.2 take 8 and refuse 9 (status 04) |
+| Punctuation | Only the dash of the SSID | Any, as in `K6RFK/ZL` |
+| A callsign for each radio port, `N7ML/N7ML-1` | On a PK-900 | No |
+
+So at connect, in the drivers of the PK-232 and PK-900 (`PactorCall`):
+
+- The same call twice, with or without SSIDs, is trimmed to one, and a message says so. The saved setting stays as it was typed.
+- More than 8 characters stops the connect with a message. A station with more than 8 isn't called either: `PTCONN` takes 1 to 8.
+- Other modems have other limits, so Program settings takes any callsign.
 
 ## How Host Mode shows them
 

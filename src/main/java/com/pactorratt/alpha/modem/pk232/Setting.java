@@ -57,6 +57,12 @@ record Setting(String key, String host, Kind kind, int least, int most) {
     private static final Pattern NUMBER = Pattern.compile("(?:^|\\s)(\\$[0-9A-Fa-f]{1,2}|\\d{1,3})(?![0-9A-Fa-f])");
     /** Empties a text. The TNC keeps it as this too. */
     private static final String NO_TEXT = "%";
+    /**
+     * How the TNC shows that it has no {@code MYPTCALL}. Seen on a real 7.0a and 7.2. Sent back like this, it becomes the callsign NONE: only a
+     * space empties it.
+     */
+    private static final String NO_CALLSIGN = "none";
+    private static final String EMPTIES_CALLSIGN = " ";
 
     private static Setting setSwitch(String key, String host) {
         return new Setting(key, host, Kind.SWITCH, 0, 1);
@@ -99,7 +105,8 @@ record Setting(String key, String host, Kind kind, int least, int most) {
             case SWITCH -> (numbered() ? " " : "") + (value.equals(ON) ? "Y" : "N");
             case NUMBER -> (numbered() ? " " : "") + value;
             case TEXT -> value.isEmpty() ? NO_TEXT : value;
-            case CHARACTER, CALLSIGN -> value;
+            case CALLSIGN -> value.isEmpty() ? EMPTIES_CALLSIGN : value;
+            case CHARACTER -> value;
         };
     }
 
@@ -123,7 +130,7 @@ record Setting(String key, String host, Kind kind, int least, int most) {
                 return text.equals(NO_TEXT) ? "" : text;
             }
             default -> {
-                return text.toUpperCase(Locale.ROOT);
+                return saved(text.toUpperCase(Locale.ROOT));
             }
         }
     }
@@ -134,6 +141,11 @@ record Setting(String key, String host, Kind kind, int least, int most) {
 
     private static String shown(int character) {
         return String.format("$%02X", character);
+    }
+
+    /** A value from a file. Test builds up to on-air-test3 wrote no callsign as NONE, and left TNCs with that as theirs. */
+    String saved(String value) {
+        return kind == Kind.CALLSIGN && NO_CALLSIGN.equalsIgnoreCase(value) ? "" : value;
     }
 
     // ---- the user's way

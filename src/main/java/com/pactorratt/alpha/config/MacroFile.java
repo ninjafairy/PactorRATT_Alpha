@@ -46,10 +46,9 @@ public final class MacroFile {
         if (Files.isRegularFile(file)) {
             return;
         }
-        Files.createDirectories(file.getParent());
         StringBuilder text = new StringBuilder(DEFAULT_INI);
         modemHelp.lines().forEach(line -> text.append("# ").append(line).append('\n'));
-        Files.writeString(file, text.append('\n').toString().replace("\n", "\r\n"), StandardCharsets.UTF_8);
+        SafeFile.write(file, text.append('\n').toString().replace("\n", "\r\n"));
     }
 
     public synchronized List<Macro> load() throws IOException {
@@ -161,8 +160,7 @@ public final class MacroFile {
                 sb.append("\r\n");
             }
         }
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, sb.toString(), StandardCharsets.UTF_8);
+        SafeFile.write(file, sb.toString());
     }
 
     static Parsed parse(String text) {

@@ -53,7 +53,7 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 **Opening.** The driver reaches the modem, checks it, then sets it up. A question to the user comes between the check and the setup, so "no" leaves the modem as it was. After a failed open the connection may stay up, so a monitor window can still show its traffic.
 
-**Closing.** `close(programExit)` says whether the program is ending, because the PK-232 turns UBIT 10 off only then.
+**Closing.** `close(programExit)` says whether the program is ending, because the PK-232 turns UBIT 10 off only then. A driver takes the modem off the air before anything else. If the modem doesn't confirm that it has stopped, the driver warns the user to look at the radio and switch the modem off, except when the program is ending.
 
 **The `modem` setting.** Missing means `pk232`, since every older file is from a PK-232. A name this version doesn't know is asked about at startup, before anything connects: a guess would send one modem's commands to another. The PK-232 keeps its settings where they always were, so an older version still finds the right port.
 
@@ -66,7 +66,7 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 `ModemOption.leftToModem` is for a number that the modem keeps itself until the user sets one, such as the PTC-II's audio levels. The settings window shows what the modem has (`ModemType.modemsOwn`), and that isn't saved as the user's choice.
 
-**The modem's own settings.** A modem that has `ModemType.parameters` gets a settings editor: `ModemParameter` is one setting, with the manual's text and what it may be, `ModemParameters` keeps what the user wants instead of the modem's own, and `ModemDriver.setParameter` changes one on a connected modem. `ModemType.visitSettings` goes to the modem without connecting, to restore a `SettingsBackup`. A modem that can't show its settings, such as the DXP38, says so with `ModemParameters.modemShowsThem`: the editor then has no column for what the modem has, and nothing to restore.
+**The modem's own settings.** A modem that has `ModemType.parameters` gets a settings editor: `ModemParameter` is one setting, with the manual's text and what it may be, `ModemParameters` keeps what the user wants instead of the modem's own, its `usual` is what the driver sets when the user has chosen nothing (only `TONES` 4 on the SCS modems), and `ModemDriver.setParameter` changes one on a connected modem. `ModemType.visitSettings` goes to the modem without connecting, to restore a `SettingsBackup`. A modem that can't show its settings, such as the DXP38, says so with `ModemParameters.modemShowsThem`: the editor then has no column for what the modem has, and nothing to restore.
 
 **Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
 
@@ -183,13 +183,13 @@ After the [red team report](Red_Team_Report.md), 2026-12-25:
 
 ## PTC-II control map
 
-What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All of it goes to the Pactor channel in CRC-Hostmode. Those with `#` are commands from the modem's main menu. The polls, `G` on channel 255 and `G3` on 254 ten times a second, are left out.
+What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All of it goes to the Pactor channel in CRC-Hostmode. Those with `#` are commands from the modem's main menu. The polls are left out: `G` on channel 255 ten times a second, and `G3` on 254, the status, when 255 lists it and once a second. That is what `STATUS 2` is for. A modem that never lists it is asked every time.
 
 | Action | Sent |
 |---|---|
-| Connect | At the prompt: return, `LOCK`, 63 settings read, then each line of `init.ini` that differs, such as `TXDELAY 4`, and read back, then `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `%L 0`, then `I` to read back. A locked modem shows none of its settings, so it gets `LOCK 0` before they are read, and `LOCK 1` last of all at the disconnect |
+| Connect | At the prompt: return, `LOCK`, 63 settings read, then each line of `init.ini` that differs, such as `TXDELAY 4`, and `TONES 4` unless `init.ini` has another, and read back, then `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `#STATUS 2` `%L 0`, then `I` to read back. A locked modem shows none of its settings, so it gets `LOCK 0` before they are read, and `LOCK 1` last of all at the disconnect |
 | Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed, `JHOST0`, then those are read at the prompt, and set there if one isn't right. After a macro or Debug Monitor command that may have changed a setting, all 63 are read and compared |
-| Listen on / off | `%L 1` / `%L 0`. The modem goes back to listening by itself after a link or FEC |
+| Listen on / off | `%L 1` / `%L 0`. The modem goes back to listening by itself after a link or FEC. During a call, and during the Morse ID (`CWID`) after a call or link, the driver waits with it until the modem is quiet: told so earlier, a real one says that it only listens, and cuts the next call short |
 | Call | `C CALL`, with `!` in front for long path |
 | Cancel a call, Abort, a call or FEC that failed | `#DD`, again every 2.5 s until the status shows that it is over: up to 4 times, or 8 for Abort |
 | Send text | Text packets of up to 256 characters, CR line ends |
@@ -200,15 +200,18 @@ What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All o
 | Seize | `%I` |
 | FEC and CQ | `#U *times`, `#U mode`, the text once the status shows FEC, `#D` |
 
+**`TONES` 4** (since 2026-12-28, all seven SCS drivers). A new PTC has 0, and no link goes to Pactor-III with that. SCS recommends 4, which is also what most stations use. It puts the signal 1500 Hz above the dial (USB), 200 Hz higher than 0 does and 710 Hz below a PK-232's. Another value from the settings editor counts instead. A firmware that doesn't take 4 keeps its own, with a line in the log. Both PTCs here have 4 themselves, and took it and linked with it in `on-air-tones`.
+
 ## PK-232 control map
 
 What the program sends, taken from the recordings in `src/test/resources/pk232-baseline`, except for connecting and disconnecting, which are newer than those. `OP` polls are left out.
 
 | Action | Sent |
 |---|---|
-| Connect | Autobaud `*`, Host Mode entry if needed, `AE6` and four `MM`, all settings read, those set that aren't right already and each read back, `Pt`, `XOY` if XMIT enable on launch is set, the `[COMMANDS]` lines, then `ML` and `XO` to read back. More in [Alpha_Init_Sequence.md](Alpha_Init_Sequence.md) |
+| Connect | Autobaud `*`, Host Mode entry if needed, `AE6` and four `MM`, all settings read, those set that aren't right already and each read back, `Pt`, `XOY` if XMIT enable on launch is set, the `[COMMANDS]` lines, then `Mf` (and `ML` if that is empty) and `XO` to read back. More in [Alpha_Init_Sequence.md](Alpha_Init_Sequence.md) |
 | Disconnect from the TNC menu, program exit | `TC`, `RC` if `OP` shows a call, link or FEC, up to 4 rounds. Then the TNC's own value for each setting that was changed, `HON` |
 | Listen on / off | `PN` / `Pt` |
+| The end of a link in which text was sent | `TC`, because a TNC keeps what it hasn't sent and sends it to the next station. Not after an abort, which has a `TC` already |
 | Call | `PG` + callsign, with `!` in front for long path |
 | Cancel a call | `TC`, `RC`, up to 4 rounds until `OP` shows that it is over, then `PN` if Listen is on |
 | A call or FEC that failed, if `OP` shows that the TNC is in it | `TC`, `RC`, the same way |

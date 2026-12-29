@@ -29,7 +29,7 @@ Between `JHOST0` and putting back, the log says for each changed setting what Ho
 | `PT` isn't sent again at a disconnect | Every connect comes from `cmd:`, where the modem is in Pactor, and nothing that switches it to Packet is let through | 5.5 |
 | 115200 baud is standard | Over Bluetooth it is the only speed. Over USB the modem finds the speed when it is switched on. | 3.2, 3.2.1, 6.85 |
 | Messages about the port | The port is only there while the modem is plugged in and on, with its driver installed. Windows calls it "USB Serial Port". | 3.2 |
-| The setting `TONES` goes to 5 in its own manual | The tip for the highest Pactor level says that Pactor-III needs 3, 4 or 5. A new modem has 0. The driver doesn't change it by itself, because that moves the signal on the air. | 6.95 |
+| The setting `TONES` goes to 5 in its own manual | The tip for the highest Pactor level says that Pactor-III needs 3, 4 or 5. A new modem has 0, so the driver sets 4 unless the user chose another. That moves the signal up 200 Hz. | 6.95 |
 | FEC with Pactor-III (30 to 41) is in its own manual | Offered with a license, as before | 6.100 |
 | A change in the settings editor counts from the next connect | In Hostmode the modem says OK to everything, and nobody has shown yet that this model really changes a setting there. See the table below. | |
 | The restore file of the first PTC-II build (`ptc2-restore.txt`) isn't read | It is from another modem | |
@@ -51,6 +51,7 @@ Left alone on purpose: the GPS channel 249 [10.8], the transceiver channel 253 [
 | It shows each setting the way a PTC-II does | That setting is left alone. If it is `MYCALL`, the callsign isn't set. | "not understood, so asked again" |
 | USB and Bluetooth don't delay an answer by more than 100 ms or so | An answer is cut short, and asked again. A call that is still running at the prompt isn't noticed. | The same. Or `RX 1E` more than 300 ms after `TX 1E` |
 | It is ready a few seconds after it is switched on [14.1] | "No answer" at the first try, fine at the second | No `RX` at all, then a normal log |
+| With `STATUS` 2, channel 255 lists channel 254 after each change of the status (10.6.1), as on a PTC-II and PTC-IIe | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
 
 **Its settings**
 

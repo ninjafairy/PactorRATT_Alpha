@@ -109,12 +109,18 @@ final class Parameters implements ModemParameters {
         fixed(group, "HCR", "Changeover at an empty line", needed);
         fixed(group, "PDUPLEX", "Pactor duplex", needed);
         fixed(group, "PTCHN", "Hostmode channel", talk);
-        fixed(group, "STATUS", "Status messages", talk);
+        fixed(group, "STATUS", "Status messages", needed);
         fixed(group, "TERM", "Terminal mode", talk);
         fixed(group, "TNC", "TNC emulation", talk);
         fixed(group, "ESCCHR", "Escape character", talk);
         fixed(group, "SERBAUD", "Serial port speed", talk);
     }
+
+    /**
+     * What PactorRATT sets unless the user has chosen something else, by name. {@code TONES} is 0 on a new PTC, and no link
+     * goes to Pactor-III with that. SCS recommends 4: Pactor-III tones, centered on 1500 Hz.
+     */
+    private static final Map<String, String> USUAL = Map.of("TONES", "4");
 
     private final Path configDir;
     private final OptionValues options;
@@ -263,6 +269,16 @@ final class Parameters implements ModemParameters {
         } catch (IOException e) {
             return null;
         }
+    }
+
+    @Override
+    public String usual(ModemParameter parameter) {
+        return USUAL.get(parameter.key());
+    }
+
+    /** @return {@code own} when PactorRATT leaves this one to the modem */
+    static String usual(String key, String own) {
+        return USUAL.getOrDefault(key, own);
     }
 
     @Override

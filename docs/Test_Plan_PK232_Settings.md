@@ -32,7 +32,7 @@ What it does:
 |---|---|
 | Any `FAIL`, or `not understood` in `target\teststation\pk232-…\1\debug-….log` | The simulated answers are from the manual and from recordings of a few commands. A real one may write some of them differently, `AAB` and `UCMD` most likely |
 | How long the first connect took | About 7 seconds longer than before is expected |
-| `MYPTCALL` | If it was empty, it keeps N0AAA. There is no way to empty it |
+| `MYPTCALL` | If it was empty (`none`), it is again |
 
 **If it stops halfway:** the first list it printed is the TNC's own settings. It is also in `1\debug-….log` in that run's folder.
 
@@ -50,13 +50,23 @@ First compared with the old recordings, without the setup:
 
 `connect-first-time` has the PD bug check in it. With compression on by default, look that it still finds the bug, in about 4.0 s, and that `PH1` is set again afterwards.
 
-When all 44 pass both ways, both sets of recordings are made again, because the setup is different now. The old ones are in git.
+Done in the night of 2026-12-28: all 44 passed both ways, and both sets of recordings were made again. The old ones are in git.
 
 ## 3. By hand, in the program
 
 - **Settings → Modem → Edit modem settings…** Are the names clear? Is something missing?
 - Change **Transmit delay** while connected and idle. It should say that it counts at once.
 - Change it during a link. It should say that it counts from the next connect.
+- **The callsign.** It goes to `MYPTCALL` only now, and `MYCALL` stays as it is. So this shows whether a real TNC works like that. Change **Local callsign** under **Settings → Program**, then connect:
+
+  | Local callsign | Expect |
+  |---|---|
+  | `N0AAA` | `MYCall: N0AAA`, and the other station shows N0AAA in a link. The debug log has `MYPTCALL query: N0AAA` and no `ML` with a callsign |
+  | `N0AAA/N0AAA-1` | A message, then `MYCall: N0AAA` |
+  | `N0AAA/ZL` | No message, and the other station shows all 8 characters. Then the other station calls `N0AAA/ZL`, and it answers |
+  | `N0AAAA/QRP` | A message, and no connect |
+
+  Then call `N0BBBB/QRP`: a message, and nothing is sent.
 - **Restore a backup…** after disconnecting. It should list only what differs.
 - **TNC → Disconnect**, then **Connect** at once. It should show "connecting…", wait a moment, and connect. The same after cancelling a connect halfway.
 - Close the program while connected, and look in the debug log how long it took from "TNC disconnect requested" to "Left Host Mode". The program waits 6 seconds at most. If it needs more, the TNC keeps PactorRATT's settings until the next connect, and the limit has to go up.
@@ -75,6 +85,18 @@ Over the cable, one at a time, with a link and some text both ways:
 | `ARQTMO` at 20, and call N0ZZZ | The program reports no answer after about 20 seconds, not 60 |
 | `PTROUND` on, and send FEC | The TNC listens again by itself |
 | `AAB` as a short text, and the other station sends CTRL-E | The text comes back, if the firmware does this in Pactor. The manual says so |
+
+**Results, 2026-12-28**, with a text of 722 characters:
+
+| Set | Seen |
+|---|---|
+| `PTHUFF` 0 on both | 48 s, unharmed |
+| `PTHUFF` 1, the default now | 37 and 38 s, unharmed |
+| `PT200` off on both, `PTHUFF` 1 | 91 s, unharmed. It stays at 100 baud |
+| `UCMD 0` at 1, `PTHUFF` 1 | 37 s, unharmed |
+| `ARQTMO` at 20 | The call to N0ZZZ ends after 20 s |
+
+Not done: `PTHUFF` 1 with the PTC-II, `PTROUND` and `AAB`.
 
 ## 5. Left over: a PTC-IIe that another program left in Packet
 

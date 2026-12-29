@@ -26,6 +26,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,7 +59,7 @@ class Pk232SettingsTest {
         used(tnc);
     }
 
-    /** As one that was used with another program. An empty MYPTCALL couldn't be put back. */
+    /** As one that was used with another program. */
     private static SimTnc used(SimTnc tnc) {
         tnc.settings.set("ML", "N0CALL");
         tnc.settings.set("Mf", "N0CALL");
@@ -78,8 +79,12 @@ class Pk232SettingsTest {
     }
 
     private OpenResult open() throws InterruptedException {
+        return open("N0AAA");
+    }
+
+    private OpenResult open(String callsign) throws InterruptedException {
         driver = type.driver(context());
-        return driver.open("N0AAA", options, prompts, heard);
+        return driver.open(callsign, options, prompts, heard);
     }
 
     private void init(String settings, String commands) throws Exception {
@@ -108,7 +113,7 @@ class Pk232SettingsTest {
         Map<String, String> own = tnc.settings.all();
         assertTrue(open().connected());
         for (String[] now : new String[][] {{"AD", "6"}, {"PB", "N"}, {"UC0", "5"}, {"UC1", "6"}, {"UC3", "10"},
-                {"AU", "DE N0AAA"}, {"UB17", "Y"}, {"ER", "$2A"}, {"Pr", "Y"}, {"ML", "N0AAA"}, {"Mf", "N0AAA"}, {"AA", "80"},
+                {"AU", "DE N0AAA"}, {"UB17", "Y"}, {"ER", "$2A"}, {"Pr", "Y"}, {"ML", "N0CALL"}, {"Mf", "N0AAA"}, {"AA", "80"},
                 {"HP", "N"}, {"UB10", "Y"}}) {
             assertEquals(now[1], tnc.settings.get(now[0]), now[0]);
         }
@@ -119,15 +124,83 @@ class Pk232SettingsTest {
         assertFalse(Files.exists(folder.resolve(RESTORE)));
     }
 
+    /** {@code MYCALL} takes a callsign for each radio port, and {@code MYPTCALL} doesn't. */
+    @Test
+    void theSameCallTwiceIsTrimmed() throws Exception {
+        assertEquals("N0AAA", open("N0AAA/n0aaa-1").callsign());
+        assertEquals("N0AAA", tnc.settings.get("Mf"));
+        assertEquals("N0CALL", tnc.settings.get("ML"));
+        assertEquals(1, prompts.warnings.size(), prompts.warnings.toString());
+        assertTrue(prompts.warnings.getFirst().contains("does not accept the dual-port callsign format"), prompts.warnings.toString());
+    }
+
+    @Test
+    void aPortableCallIsUsedAsItIs() throws Exception {
+        assertEquals("K6RFK/ZL", open("K6RFK/ZL").callsign());
+        assertEquals("K6RFK/ZL", tnc.settings.get("Mf"));
+        assertEquals("N0CALL", tnc.settings.get("ML"));
+        assertEquals(List.of(), prompts.warnings);
+    }
+
+    @Test
+    void aCallsignThatIsTooLongStopsTheConnect() throws Exception {
+        assertEquals(OpenResult.cancelled(), open("WX2BBB/QRP"));
+        assertFalse(tnc.isOpen());
+        assertEquals(List.of(), tnc.settings.changes);
+        assertEquals(1, prompts.warnings.size(), prompts.warnings.toString());
+        assertTrue(prompts.warnings.getFirst().contains("at most 8 characters"), prompts.warnings.toString());
+    }
+
+    @Test
+    void aStationWithACallsignThatIsTooLongIsNotCalled() throws Exception {
+        assertTrue(open().connected());
+        IOException refused = assertThrows(IOException.class, () -> driver.call("WX2BBB/QRP", false));
+        assertTrue(refused.getMessage().contains("at most 8 characters"), refused.getMessage());
+        driver.call("KJ7RBS/P", true);
+        driver.cancelCall();
+    }
+
+    /** The TNC shows that as "none", and would take the word for a callsign. */
+    @Test
+    void aTncWithoutAPactorCallsignHasNoneAgain() throws Exception {
+        tnc.settings.set("Mf", "");
+        assertEquals("N0AAA", open().callsign());
+        assertEquals("N0AAA", tnc.settings.get("Mf"));
+        driver.close(false);
+        assertEquals("", tnc.settings.get("Mf"));
+        assertFalse(Files.exists(folder.resolve(RESTORE)));
+    }
+
+    /** Test builds up to on-air-test3 left it like that. */
+    @Test
+    void theWordNoneAsACallsignGoes() throws Exception {
+        tnc.settings.set("Mf", "NONE");
+        assertEquals("N0CALL", open("").callsign());
+        driver.close(false);
+        assertEquals("N0AAA", open().callsign());
+        driver.close(false);
+        assertEquals("", tnc.settings.get("Mf"));
+    }
+
+    /** Without a callsign in the settings, the TNC's own shows. */
+    @Test
+    void theTncsOwnCallsignShowsWhenNoneIsSet() throws Exception {
+        tnc.settings.set("Mf", "");
+        assertEquals("N0CALL", open("").callsign());
+        driver.close(false);
+        tnc.settings.set("Mf", "N0BBB/P");
+        assertEquals("N0BBB/P", open("").callsign());
+    }
+
     /** Only what isn't right already is set. */
     @Test
     void theSecondConnectChangesOnlyWhatItHasTo() throws Exception {
         init("PT200 = ON\nPTHUFF = 0", "");
         assertTrue(open().connected());
-        assertEquals(List.of("HPN", "MLN0AAA", "MfN0AAA", "AA80", "UB10 Y"), tnc.settings.changes);
+        assertEquals(List.of("HPN", "MfN0AAA", "AA80", "UB10 Y"), tnc.settings.changes);
         tnc.settings.changes.clear();
         driver.close(false);
-        assertEquals(List.of("MLN0CALL", "MfN0CALL", "AA0", "UB10 N", "HPY"), tnc.settings.changes);
+        assertEquals(List.of("MfN0CALL", "AA0", "UB10 N", "HPY"), tnc.settings.changes);
     }
 
     /** What another program changed is what the program needs, and that program finds it again. */

@@ -38,7 +38,6 @@ import java.util.TreeMap;
  */
 public final class Pk232Check {
 
-    private static final String PACTOR_CALLSIGN = "MYPTCALL";
     private static final String RESTORE = "settings-backup-restore";
     /** Two values each, of which at least one isn't the TNC's own. */
     private static final Map<String, List<String>> OTHERS = new LinkedHashMap<>();
@@ -304,9 +303,7 @@ public final class Pk232Check {
     private void same(String what, Map<String, String> expected, Map<String, String> found) {
         List<String> differ = new ArrayList<>();
         expected.forEach((key, value) -> {
-            if (key.equals(PACTOR_CALLSIGN) && value.isEmpty()) {
-                say("  " + key + " was empty and is " + found.get(key) + ": there is no way to empty it again");
-            } else if (!value.equals(found.get(key))) {
+            if (!value.equals(found.get(key))) {
                 differ.add(key + " " + value + ", not " + found.get(key));
             }
         });

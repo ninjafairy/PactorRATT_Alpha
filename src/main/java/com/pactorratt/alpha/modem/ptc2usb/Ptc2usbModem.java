@@ -44,8 +44,8 @@ public final class Ptc2usbModem implements ModemType {
     public static final ModemOption<String> HIGHEST_LEVEL =
             ModemOption.choice("highestLevel", "Highest Pactor level", LEVELS, LEVELS.getLast())
                     .withTip("A link starts at Pactor-I and goes as high as both stations can. Pactor-III needs a "
-                            + "license in the modem, and its setting TONES at 3, 4 or 5. Without a license, "
-                            + "Pactor-II is the highest.");
+                            + "license in the modem, and TONES at 3, 4 or 5. PactorRATT sets 4, unless you choose "
+                            + "another. Without a license, Pactor-II is the highest.");
 
     private static final int LEAST_MILLIVOLTS = 30;
     private static final int MOST_MILLIVOLTS = 3_000;
@@ -183,6 +183,12 @@ public final class Ptc2usbModem implements ModemType {
     @Override
     public int noAnswerSeconds() {
         return (int) Math.ceil(callTries * CYCLE_SECONDS);
+    }
+
+    /** Its Morse ID. */
+    @Override
+    public int signOffSeconds() {
+        return (int) (LinkTracker.MORSE_ID_MS / 1_000);
     }
 
     @Override

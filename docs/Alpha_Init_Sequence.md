@@ -80,7 +80,7 @@ Case-sensitive Host mnemonics.
 | `WON` | WORDOUT off |
 | `TRN`, `WIN`, `ArN` | TRACE, WIDESHFT and ARXTOR off |
 | `UB10 Y`, `UB11 Y` | It reports each change of status, and a new link |
-| `ML<call>`, `Mf<call>` | MYCALL and MYPTCALL from the user's callsign, if set |
+| `Mf<call>` | MYPTCALL from the user's callsign, if set. At most 8 characters, and `N7ML/N7ML` is trimmed to one call. MYCALL is left alone |
 | `AA<n>` | Wrap columns from Settings → Modem (decimal) |
 | `RE$04` `PV$1A` `CW$06` `HR$02` `TM$14` `CL$18` | The characters the program sends as commands, at their factory values |
 

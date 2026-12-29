@@ -24,7 +24,12 @@ enum Setting {
     /** Would hand the link over at every empty line. */
     CHANGEOVER_ON_EMPTY_LINE("HCR"),
     /** Would hand the link over by itself. */
-    AUTO_CHANGEOVER("PDUPLEX");
+    AUTO_CHANGEOVER("PDUPLEX"),
+    /**
+     * With 2 the modem says when its status has changed, so that it needn't be asked all the time (manual, 6.91 and
+     * 10.6.1). Last, because at the prompt it says so in the middle of anything.
+     */
+    STATUS_NEWS("STATUS");
 
     /** Its command in the modem's main menu. */
     final String command;

@@ -32,7 +32,8 @@ final class SimSettings {
     private static final Map<String, Integer> MOST = Map.ofEntries(Map.entry("AD", 9), Map.entry("AQ", 120),
             Map.entry("AO", 250), Map.entry("UC0", 30), Map.entry("UC1", 30), Map.entry("UC2", 9), Map.entry("UC3", 60),
             Map.entry("PH", 3), Map.entry("AT", 255), Map.entry("AA", 255), Map.entry("AU", 24), Map.entry("ML", 9),
-            Map.entry("Mf", 9));
+            // Seen on a real 7.0a and 7.2.
+            Map.entry("Mf", 8));
     private static final Set<String> TEXTS = Set.of("AU", "ML", "Mf");
 
     /** What a PK-900 has besides, or in another way: {@code 2/2} is for radio port 1 and 2. */
@@ -84,8 +85,14 @@ final class SimSettings {
         if (has == null) {
             return null;
         }
+        if (name.equals("Mf") && command.length() > 2 && value.isEmpty()) {
+            // Only a space empties it. The word none becomes the callsign.
+            values.put(name, "");
+            changes.add(command);
+            return new byte[] {'M', 'f', OK};
+        }
         if (value.isEmpty()) {
-            return (name + has).getBytes(StandardCharsets.US_ASCII);
+            return (name + (name.equals("Mf") && has.isEmpty() ? "none" : has)).getBytes(StandardCharsets.US_ASCII);
         }
         String wanted = value(key, has, value);
         if (wanted != null && !stuck.contains(key)) {

@@ -146,7 +146,7 @@ class DragonDriverTest {
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
         // What the driver could have changed is looked at, then only what isn't right is set.
         assertEquals(List.of("", "PTCCOMP", "MYCALL", "MYLEVEL", "PSKAMPL", "FSKAMPL", "LISTEN", "BOX", "REMOTE", "LOCK",
-                "CMSG", "PDUPLEX", "HCR", "MYCALL N0CALL", "MYCALL", "LISTEN 1", "LISTEN", "CMSG 1", "CMSG"), modem.typed);
+                "CMSG", "PDUPLEX", "HCR", "STATUS", "MYCALL N0CALL", "MYCALL", "LISTEN 1", "LISTEN", "CMSG 1", "CMSG"), modem.typed);
         assertFalse(driver.isOpen());
         driver.close(true);
     }

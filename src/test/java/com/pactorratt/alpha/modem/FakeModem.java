@@ -43,6 +43,8 @@ public final class FakeModem implements ModemType {
     volatile boolean connectsAnyway;
     /** What the connected one is told through. */
     volatile ModemListener listener;
+    volatile int noAnswerSeconds = 30;
+    volatile int signOffSeconds;
     volatile LinkState state = LinkState.UNKNOWN;
     volatile OptionValues openedWith;
     /** What it has for {@link #VOLUME}, as if it had been connected. */
@@ -123,7 +125,12 @@ public final class FakeModem implements ModemType {
 
     @Override
     public int noAnswerSeconds() {
-        return 30;
+        return noAnswerSeconds;
+    }
+
+    @Override
+    public int signOffSeconds() {
+        return signOffSeconds;
     }
 
     @Override

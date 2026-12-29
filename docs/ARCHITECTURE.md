@@ -89,7 +89,7 @@ Copying the jar (typical testbed: Downloads, or `Builds/`) creates `config/` **b
                                        strict JSON via Gson; settings this build doesn't know are kept
     settings.bad.json                  an unparseable settings.json, set aside at startup
     startup-error.log                  the last failed start (exit 1): build and stack trace
-    buddies.json                       CRLF JSON array; defaults N0CALL, KJ7RBS if missing
+    buddies.json                       CALLSIGN|Name|Note lines, CRLF; defaults N0CALL, KJ7RBS if missing
     frequencies.txt                    favorite frequencies, kHz|Name lines; created when one is added
     heard.json                         Listen inbound; cap 12; most recent first
     mentioned.json                     Listen inbound; cap 12; most recent first
@@ -141,7 +141,7 @@ stateDiagram-v2
 
 - Menu: File (Exit), Settings (Modem / Program), Help (About).
 - Collapsible sections (persist expand state): **Buddies**, **Heard** (whole-word `de CALL`), **Mentioned** (bare CALL), **Connect** (session-only connect frames, for a modem that reports them).
-- Callsign field + **Connect**; **Listen** toggle; **LP:** + checkbox; mode label; TNC-connected indicator + **mycall:** from Host `ML` query.
+- Callsign field + **Connect**; **Listen** toggle; **LP:** + checkbox; mode label; TNC-connected indicator + **mycall:** as the modem has it (PK-232 and PK-900: Host `Mf`, MYPTCALL).
 - **Frequency row** (`FrequencyRow`): dial frequency, band, favorites. Never disabled with the TNC. Operator changes go through `AppController.setFrequency`, which is where CAT control will send from.
 
 ### Connection window (Listen or ARQ)
@@ -246,7 +246,7 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 | File | Role |
 |---|---|
 | `settings.json` | Program + COM + FEC + OPPOLL + canned strings |
-| `buddies.json` | Buddy list (CRLF). Created with defaults if missing; never overwritten if present |
+| `buddies.json` | Buddy list, `CALLSIGN\|Name\|Note` lines (CRLF). Created with defaults if missing; never overwritten if present |
 | `frequencies.txt` | Favorite frequencies (CRLF), always in kHz. Created when one is added |
 | `heard.json` / `mentioned.json` | Listen inbound lists, cap 12 |
 | `config.ini` | From builds before 2026-12-24. No longer made or used, except that its lines are copied once to `modems/PK-232/init.ini` |

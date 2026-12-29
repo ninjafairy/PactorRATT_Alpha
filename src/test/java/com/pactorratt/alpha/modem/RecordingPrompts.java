@@ -1,13 +1,13 @@
 package com.pactorratt.alpha.modem;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Answers a driver's questions in a test, and keeps what it said. */
 public final class RecordingPrompts implements ModemPrompts {
 
     private final boolean answer;
-    public final List<String> said = new ArrayList<>();
+    public final List<String> said = new CopyOnWriteArrayList<>();
     /** Run when a question is asked, before it is answered. */
     public Runnable onQuestion = () -> {
     };
@@ -17,7 +17,7 @@ public final class RecordingPrompts implements ModemPrompts {
     };
 
     /** The text of each warning. */
-    public final List<String> warnings = new ArrayList<>();
+    public final List<String> warnings = new CopyOnWriteArrayList<>();
 
     public RecordingPrompts(boolean answer) {
         this.answer = answer;

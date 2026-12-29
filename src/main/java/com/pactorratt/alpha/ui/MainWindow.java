@@ -40,6 +40,7 @@ import javax.swing.ToolTipManager;
 import javax.swing.WindowConstants;
 import javax.swing.event.TreeExpansionEvent;
 import javax.swing.event.TreeExpansionListener;
+import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
@@ -52,8 +53,11 @@ import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.GridLayout;
 import java.awt.Point;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
@@ -62,6 +66,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 public final class MainWindow extends JFrame {
 
@@ -69,6 +74,8 @@ public final class MainWindow extends JFrame {
     private static final String NODE_HEARD = "Heard";
     private static final String NODE_MENTIONED = "Mentioned";
     private static final String NODE_CONNECT = "Connect";
+    /** What Swing adds around the text of a row in the station list. */
+    private static final int LABEL_MARGIN = 8;
     private static final String CONNECT_LABEL = "Begin ARQ";
     private static final String LISTEN_LABEL = "FEC/Monitor";
     private static final String LISTEN_TIP = "Opens window for sending and monitoring FEC";
@@ -561,7 +568,7 @@ public final class MainWindow extends JFrame {
                 Component c = super.getTreeCellRendererComponent(
                         tree, value, sel, expanded, leaf, row, hasFocus);
                 if (value instanceof DefaultMutableTreeNode node && node.getUserObject() instanceof Buddy buddy) {
-                    setText(buddy.listLabel());
+                    setText(buddyLabel(buddy, node.getLevel()));
                 }
                 setFont(tree.getFont());
                 return c;
@@ -627,6 +634,12 @@ public final class MainWindow extends JFrame {
         });
 
         JScrollPane treeScroll = new JScrollPane(stationTree);
+        treeScroll.getViewport().addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                fitBuddies();
+            }
+        });
         treeScroll.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createEmptyBorder(4, 8, 4, 8),
                 BorderFactory.createTitledBorder("Stations")));
@@ -750,6 +763,32 @@ public final class MainWindow extends JFrame {
         loadBuddies();
     }
 
+    /** Callsign, name, and as much of the note as fits between the row's indent and the edge of the list. */
+    private String buddyLabel(Buddy buddy, int level) {
+        int nameWidth = app.config().getBuddyNameWidth();
+        int least = Buddy.LABEL_CALL_COLUMNS + nameWidth;
+        int width = stationTree.getParent() == null ? 0 : stationTree.getParent().getWidth();
+        if (width <= 0 || !(stationTree.getUI() instanceof BasicTreeUI ui)) {
+            // Not laid out yet. A long note must not make the window wide.
+            return buddy.listLabel(nameWidth, least);
+        }
+        int room = width - level * (ui.getLeftChildIndent() + ui.getRightChildIndent()) - LABEL_MARGIN;
+        FontMetrics metrics = stationTree.getFontMetrics(stationTree.getFont());
+        int columns = Math.max(least, room / metrics.charWidth('M'));
+        String label = buddy.listLabel(nameWidth, columns);
+        // Some letters of other scripts are wider than the rest of the font.
+        while (columns > least && metrics.stringWidth(label) > room) {
+            columns--;
+            label = buddy.listLabel(nameWidth, columns);
+        }
+        return label;
+    }
+
+    /** The tree remembers how wide each row is, so it has to be told when there is more or less room. */
+    private void fitBuddies() {
+        treeModel.nodesChanged(buddiesNode, IntStream.range(0, buddiesNode.getChildCount()).toArray());
+    }
+
     private void maybeShowStationPopup(MouseEvent e) {
         if (!e.isPopupTrigger()) {
             return;
@@ -842,10 +881,10 @@ public final class MainWindow extends JFrame {
             String call = callOf(node);
             Buddy buddy = node.getUserObject() instanceof Buddy b ? b : app.findBuddy(call);
             JMenuItem add = new JMenuItem("Add buddy");
-            add.addActionListener(ev -> showAddBuddyDialog("", "", false));
-            JMenuItem edit = new JMenuItem("Edit name");
+            add.addActionListener(ev -> showAddBuddyDialog());
+            JMenuItem edit = new JMenuItem("Edit name and note");
             edit.addActionListener(ev -> showAddBuddyDialog(
-                    call, buddy == null ? "" : buddy.name(), true));
+                    call, buddy == null ? "" : buddy.name(), buddy == null ? "" : buddy.note(), true));
             JMenuItem top = new JMenuItem("Move to top");
             top.addActionListener(ev -> app.moveBuddyToTop(call));
             JMenuItem remove = new JMenuItem("Remove");
@@ -879,32 +918,35 @@ public final class MainWindow extends JFrame {
         showAddBuddyForCall(raw);
     }
 
-    /** Opens Add Buddy. An existing callsign locks the callsign and shows its saved name. */
+    /** Opens Add Buddy. An existing callsign locks the callsign and shows its saved name and note. */
     private void showAddBuddyForCall(String call) {
         Buddy existing = app.findBuddy(call);
         if (existing != null) {
-            showAddBuddyDialog(existing.callsign(), existing.name(), true);
+            showAddBuddyDialog(existing.callsign(), existing.name(), existing.note(), true);
         } else {
-            showAddBuddyDialog(call, "", false);
+            showAddBuddyDialog(call, "", "", false);
         }
     }
 
     private void showAddBuddyDialog() {
-        showAddBuddyDialog("", "", false);
+        showAddBuddyDialog("", "", "", false);
     }
 
-    private void showAddBuddyDialog(String presetCall, String presetName, boolean lockCall) {
+    private void showAddBuddyDialog(String presetCall, String presetName, String presetNote, boolean lockCall) {
         JDialog dialog = new JDialog(this, lockCall ? "Edit buddy" : "Add buddy",
                 Dialog.ModalityType.APPLICATION_MODAL);
         JTextField callField = new JTextField(presetCall == null ? "" : presetCall, 16);
         callField.setEditable(!lockCall);
         JTextField nameField = new JTextField(presetName == null ? "" : presetName, 16);
+        JTextField noteField = new JTextField(presetNote == null ? "" : presetNote, 40);
+        noteField.setCaretPosition(0);
+        noteField.setToolTipText("Up to " + Buddy.NOTE_MAX + " characters. Shown after the name.");
         JLabel warning = new JLabel(" ");
         warning.setForeground(new java.awt.Color(160, 0, 0));
         JButton ok = new JButton("OK");
         JButton cancel = new JButton("Cancel");
         ok.addActionListener(e -> {
-            String error = app.saveBuddy(callField.getText(), nameField.getText());
+            String error = app.saveBuddy(callField.getText(), nameField.getText(), noteField.getText());
             if (error != null) {
                 warning.setText(error);
                 dialog.pack();
@@ -913,7 +955,8 @@ public final class MainWindow extends JFrame {
             dialog.dispose();
         });
         cancel.addActionListener(e -> dialog.dispose());
-        nameField.addActionListener(e -> ok.doClick());
+        nameField.addActionListener(e -> noteField.requestFocusInWindow());
+        noteField.addActionListener(e -> ok.doClick());
         if (!lockCall) {
             callField.addActionListener(e -> nameField.requestFocusInWindow());
         }
@@ -922,6 +965,7 @@ public final class MainWindow extends JFrame {
         form.setBorder(BorderFactory.createEmptyBorder(12, 12, 8, 12));
         form.add(labeledBuddyRow("Callsign:", callField));
         form.add(labeledBuddyRow("Name:", nameField));
+        form.add(labeledBuddyRow("Note:", noteField));
         form.add(warning);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));

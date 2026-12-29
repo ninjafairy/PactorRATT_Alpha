@@ -23,8 +23,13 @@ public interface ModemParameters {
     /** What the modem itself had at the last connect, or null when that isn't known. */
     String modems(ModemParameter parameter);
 
-    /** What the user wants instead, or null to leave it to the modem. */
+    /** What the user wants instead, or null when the user has chosen nothing. */
     String chosen(ModemParameter parameter);
+
+    /** What PactorRATT sets when the user has chosen nothing, or null when it then leaves it to the modem. */
+    default String usual(ModemParameter parameter) {
+        return null;
+    }
 
     /** Why the modem wouldn't take this, in words for the user, or null when it does. */
     String problem(ModemParameter parameter, String value);

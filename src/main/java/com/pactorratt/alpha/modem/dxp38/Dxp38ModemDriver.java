@@ -94,6 +94,7 @@ final class Dxp38ModemDriver implements ModemDriver {
     private volatile String whyLost;
 
     private volatile ModemListener listener;
+    private volatile ModemPrompts prompts;
     private volatile SerialLine line;
     private volatile LinkTracker tracker;
     private volatile TextFeeder feeder;
@@ -135,6 +136,7 @@ final class Dxp38ModemDriver implements ModemDriver {
     public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
         this.listener = listener;
+        this.prompts = prompts;
         try {
             return connect(callsign.strip().toUpperCase(Locale.ROOT), Dxp38Modem.PORT.settings(options), prompts);
         } catch (InterruptedException e) {
@@ -143,7 +145,7 @@ final class Dxp38ModemDriver implements ModemDriver {
         } catch (IOException e) {
             debugLog.info("DXP38 connect failed: " + reason(e));
             if (changed && isOpen()) {
-                leaveQuiet();
+                leaveQuiet(false);
             }
             return OpenResult.failed(reason(e));
         }
@@ -420,7 +422,7 @@ final class Dxp38ModemDriver implements ModemDriver {
                 action.lock();
                 try {
                     aborting = false;
-                    leaveQuiet();
+                    leaveQuiet(!programExit);
                 } finally {
                     action.unlock();
                 }
@@ -440,8 +442,10 @@ final class Dxp38ModemDriver implements ModemDriver {
     /**
      * Ends whatever is on the air, and puts back what a DXP38 has when it is switched on (3.3, 3.4). One thing is kept
      * from that on purpose: it doesn't answer calls, because nobody would be there for them, and it would transmit.
+     *
+     * @param tell warn the user when it doesn't confirm that it has stopped
      */
-    private void leaveQuiet() throws InterruptedException {
+    private void leaveQuiet(boolean tell) throws InterruptedException {
         changed = false;
         Map<String, byte[]> last = new LinkedHashMap<>();
         last.put("don't answer calls", Command.CONNECT_ENABLE_OFF.bytes());
@@ -456,9 +460,11 @@ final class Dxp38ModemDriver implements ModemDriver {
         last.put("FEC sent twice", Command.FEC_REPEATS.bytes(2));
         chosen.keySet().forEach(setting ->
                 last.put("standard " + setting.key, setting.command(setting.standard)));
+        boolean stopped = !tracker.busy() && !line.mayHoldText();
         try {
-            if (tracker.busy() || line.mayHoldText()) {
+            if (!stopped) {
                 endForGood();
+                stopped = true;
             }
             for (Map.Entry<String, byte[]> one : last.entrySet()) {
                 if (optional(one.getKey(), one.getValue(), QUIET_ANSWER_MS) == null
@@ -469,7 +475,25 @@ final class Dxp38ModemDriver implements ModemDriver {
         } catch (IOException e) {
             debugLog.info("The DXP38 may not be left as it should be: " + reason(e)
                     + " Switching it off and on puts it right");
+            if (tell && !stopped) {
+                warnStillSending();
+            }
         }
+    }
+
+    /** Doesn't wait until it is read. */
+    private void warnStillSending() {
+        ModemPrompts asked = prompts;
+        Thread warning = new Thread(() -> {
+            try {
+                asked.warn("The modem may still be transmitting", "The DXP38 didn't confirm that it has stopped.\n"
+                        + "Look at the radio. If it is still transmitting, switch the modem off.");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "dxp38-warning");
+        warning.setDaemon(true);
+        warning.start();
     }
 
     private void endForGood() throws IOException, InterruptedException {

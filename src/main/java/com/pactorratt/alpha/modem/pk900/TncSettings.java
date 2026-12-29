@@ -168,11 +168,8 @@ final class TncSettings {
             if (change == null) {
                 continue;
             }
-            String own = change.own();
-            if (setting.kind() == Setting.Kind.CALLSIGN && own.isEmpty()) {
-                // There is no way to empty one, and nothing of the TNC's is lost.
-                debugLog.info(setting.key() + " was empty and stays " + now.get(setting.key()));
-            } else if (!own.equals(now.get(setting.key())) && !set(setting, own)) {
+            String own = setting.saved(change.own());
+            if (!own.equals(now.get(setting.key())) && !set(setting, own)) {
                 debugLog.info(setting.key() + " is " + now.get(setting.key()) + " and should be " + own);
                 all = false;
                 continue;

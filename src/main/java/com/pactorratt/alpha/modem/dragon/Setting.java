@@ -29,7 +29,13 @@ enum Setting {
     /** Would hand the link over by itself. */
     AUTO_CHANGEOVER("PDUPLEX"),
     /** The program turns it on and off later, in Hostmode. */
-    LISTEN("LISTEN");
+    LISTEN("LISTEN"),
+    /**
+     * With 2 the modem says when its status has changed, so that it needn't be asked all the time (manual,
+     * STatus, and Auto status in Hostmode). Last, because at the prompt it says so in
+     * the middle of anything.
+     */
+    STATUS_NEWS("STATUS");
 
     /** Its command in the modem's main menu. */
     final String command;

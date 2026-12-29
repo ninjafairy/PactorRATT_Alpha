@@ -24,7 +24,7 @@ The driver is the package `modem.ptc3usb`, ID `ptc3usb`, with its files in `conf
 | Sends `PT`, notes the answer, and goes on whatever it is | Another program may have left the modem in Packet, where it takes no Pactor calls. It isn't undone at disconnect, because Hostmode doesn't say which of the two it was in | 5.5, 10.4.13, 10.4.15 |
 | No license. Pactor-III is always offered, and links aren't held at Pactor-II | It comes with the modem | 1.6, 6.46 |
 | If `VERSION #` says `#5:N` all the same, links and FEC stop at Pactor-II, with a line in the log | On other models, each Pactor-III link without a license uses up one of a few trial links | 6.105 |
-| `TONES` 3 to 5 are quoted from this modem's own manual. The tip for the highest Pactor level names them, and the log has a line when `TONES` is less than 3 | A link only goes to Pactor-III with one of these, and a new modem has 0 | 6.95 |
+| `TONES` 3 to 5 are quoted from this modem's own manual. The tip for the highest Pactor level names them, and the log has a line when `TONES` is less than 3 | A link only goes to Pactor-III with one of these, and a new modem has 0. The driver sets 4 unless the user chose another | 6.95 |
 | 115200 baud is the standard | The USB driver always uses that, whatever a program sets | 6.85 |
 | Without a port or an answer, the message asks about the plug, the switch, the USB driver, the port and Bluetooth | The port is only there while the modem is on. Bluetooth stays off if the USB cable was plugged in when the modem was switched on | 3.2, 3.3, 14.1 |
 | `BELL`, `CWMONI` and `BRIGHTN` aren't in the editor, only in the backups | They have no function in this modem | 6.11, 6.16, 6.28 |
@@ -64,6 +64,7 @@ Compared and found the same: Hostmode's packets and status bytes, the commands f
 | `CHOBELL` 1, as in a new modem, puts no bell character into the text in Hostmode. The two we tried had it at 0 | An odd character in the chat at each changeover. `CHOBELL` 0 in the editor stops it | `\x07` in a `text` from the modem |
 | It says nothing in Hostmode about calls between others, so the Connect list is hidden | Something is left out that could be shown | `CONNECT-FRAME` in anything from the modem |
 | Its own scanner is off (13.14), and `TNC` isn't 2, which has another prompt (6.94) | The radio changes frequency by itself. With `TNC` 2, connecting may fail | Nothing. `No prompt, but: *` |
+| With `STATUS` 2, channel 255 lists channel 254 after each change of the status (10.6.1). The two we tried do | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
 
 **Switched off.** The manual says that the mailbox and the log are lost then (5.7, 6.51). It doesn't say so of the settings. If they are lost too, the modem has its factory settings each time it is switched on. `init.ini` still works then, but after five connects the last good backup is gone. Compare the settings in two logs with a switch-off between them.
 

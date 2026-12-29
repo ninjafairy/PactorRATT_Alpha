@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Execution(ExecutionMode.CONCURRENT)
 class OnAirSignalTest {
 
-    /** By {@code TONES}, with MARK 1800 and SPACE 1600 for 2. */
+    /** By the {@code TONES} that the user chose, with MARK 1800 and SPACE 1600 for 2. */
     private static final int[] SCS_CENTERS = {1300, 2200, 1700, 1300, 1500, 1700};
 
     @TempDir
@@ -101,18 +101,19 @@ class OnAirSignalTest {
                     ByteLink modem;
                     if (letter == null) {
                         SimDragon dragon = new SimDragon(air());
-                        dragon.set("TONES", "" + set);
                         dragon.set("MARK", "1800");
                         dragon.set("SPACE", "1600");
                         modem = dragon;
                     } else {
                         SimPtc2 ptc = ptc(letter.isEmpty() ? null : letter).licensed();
-                        ptc.set("TONES", "" + set);
                         ptc.set("MARK", "1800");
                         ptc.set("SPACE", "1600");
                         modem = ptc;
                     }
-                    connected(type, modem, folder.resolve(type.id() + set), driver ->
+                    Path in = folder.resolve(type.id() + set);
+                    Path init = Files.createDirectories(in.resolve("modems").resolve(type.folder())).resolve("init.ini");
+                    Files.writeString(init, "[INIT]\nTONES = " + set + "\n");
+                    connected(type, modem, in, driver ->
                             assertEquals(new OnAirSignal(SCS_CENTERS[set], set < 3 ? 2 : most), driver.onAir()));
                 }));
             }
@@ -133,11 +134,11 @@ class OnAirSignalTest {
         SimPtc2 modem = ptc(null).licensed();
         modem.set("TONES", "0");
         connected(new Ptc2Modem(), modem, folder.resolve("a"), driver -> {
-            assertEquals(new OnAirSignal(1300, 2), driver.onAir());
-            assertTrue(driver.setParameter("TONES", "4"));
             assertEquals(new OnAirSignal(1500, 3), driver.onAir());
-            assertTrue(driver.setParameter("TONES", null));
+            assertTrue(driver.setParameter("TONES", "0"));
             assertEquals(new OnAirSignal(1300, 2), driver.onAir());
+            assertTrue(driver.setParameter("TONES", null));
+            assertEquals(new OnAirSignal(1500, 3), driver.onAir());
         });
         connected(new Dxp38Modem(), new SimDxp38(air()), folder.resolve("b"), driver -> {
             assertEquals(new OnAirSignal(2200, 1), driver.onAir());

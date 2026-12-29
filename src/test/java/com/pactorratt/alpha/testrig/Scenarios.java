@@ -5,6 +5,7 @@ import com.pactorratt.alpha.modem.Fec;
 import com.pactorratt.alpha.testrig.Rig.Kind;
 import com.pactorratt.alpha.testrig.Rig.Setup;
 import com.pactorratt.alpha.testrig.Rig.Steps;
+import com.pactorratt.alpha.testrig.Station.State;
 
 import java.io.IOException;
 import java.util.List;
@@ -337,8 +338,150 @@ final class Scenarios {
                 } finally {
                     Rig.knownFirmware(ConfigStore.configDir(r.a.folder));
                 }
+            }),
+            new Scenario("text-repeat", "The long text in several links, counting the links that timed out", Scenarios::longTexts),
+            new Scenario("leftover-text", "B aborts while A has much to send. The next link must not get the rest", r -> {
+                breakLinkWithTextLeft(r);
+                r.link(r.a, r.b);
+                r.send(r.a, "arq", "the second link");
+                r.waitForText(r.b, "arq", "the second link");
+                String got = r.b.state().field("arq", "transcript");
+                r.hangUp(r.a);
+                Rig.check(!got.contains("fox") && !got.contains("END OF"), "The second link got text of the first: " + got);
+            }),
+            new Scenario("leftover-text-fec", "The same, but then A sends FEC", r -> {
+                breakLinkWithTextLeft(r);
+                r.listen(r.a, true);
+                r.listen(r.b, true);
+                r.send(r.a, "fec", "to everyone");
+                r.a.press("fec", "Send FEC");
+                r.waitForText(r.b, "fec", "to everyone");
+                fecDone(r);
+                String got = r.b.state().field("fec", "transcript");
+                Rig.check(!got.contains("fox") && !got.contains("END OF"), "FEC had text of the link: " + got);
+            }),
+            new Scenario("disconnect-calling", "TNC > Disconnect while A calls. It has to stop first", r -> {
+                r.startCall(r.a, NOBODY);
+                Station.sleep(r.secs(1000, 6000));
+                stopsAtDisconnect(r);
+            }),
+            new Scenario("disconnect-fec", "The same during FEC", r -> {
+                r.listen(r.a, true);
+                r.send(r.a, "fec", LONG_TEXT);
+                r.a.press("fec", "Send FEC");
+                r.a.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
+                Station.sleep(r.secs(1000, 6000));
+                stopsAtDisconnect(r);
+            }),
+            new Scenario("settings-on-air", "PK-232: PT200, PTHUFF, UCMD 0 and ARQTMO changed, and what that does", r -> {
+                try {
+                    both(r, "PTHUFF", "0");
+                    longText(r, "without compression");
+                    both(r, "PTHUFF", "1");
+                    both(r, "PT200", "OFF");
+                    longText(r, "with compression, PT200 off");
+                    both(r, "PT200", "ON");
+                    both(r, "UCMD 0", "1");
+                    longText(r, "with compression, UCMD 0 at 1");
+                    r.a.parameter("ARQTMO", "20");
+                    long started = System.nanoTime();
+                    r.startCall(r.a, NOBODY);
+                    r.a.waitFor("\"no answer\"", 90, s -> s.field("main", "calling").contains("no answer"));
+                    long lasted = (System.nanoTime() - started) / 1_000_000_000;
+                    // The program's own timer says it first. The TNC takes no settings until it has given up too.
+                    Station.sleep(8_000);
+                    r.settle(r.a);
+                    Rig.check(lasted >= 15 && lasted <= 30, "ARQTMO 20, but the call lasted " + lasted + " s");
+                } finally {
+                    for (String key : List.of("PTHUFF", "PT200", "UCMD 0")) {
+                        both(r, key, null);
+                    }
+                    r.a.parameter("ARQTMO", null);
+                }
+            }),
+            new Scenario("fec-long", "About 1,500 characters in one FEC send", r -> {
+                r.listen(r.a, true);
+                r.listen(r.b, true);
+                String text = "The quick brown fox jumps over the lazy dog 0123456789.\n".repeat(26) + "END OF FEC";
+                r.send(r.a, "fec", text);
+                r.a.press("fec", "Send FEC");
+                r.b.waitFor("end of the text", r.secs(60, 1200), s -> s.field("fec", "transcript").contains("END OF FEC"));
+                r.a.waitFor("end of FEC", r.secs(60, 300), s -> !s.flag("fecSending"));
+                r.settle(r.a);
+                long whole = r.b.state().field("fec", "transcript").lines()
+                        .filter("The quick brown fox jumps over the lazy dog 0123456789."::equals).count();
+                Rig.check(whole == 26, "Only " + whole + " of 26 lines arrived whole");
             })
     );
+
+    /** A has text left in its modem when the link ends. */
+    private static void breakLinkWithTextLeft(Rig r) {
+        r.link(r.a, r.b);
+        r.send(r.a, "arq", LONG_TEXT);
+        r.waitForText(r.b, "arq", "brown fox");
+        r.abort(r.b, "arq");
+        r.waitForLinkEnd();
+        r.closeFinishedLinks(r.a);
+        r.closeFinishedLinks(r.b);
+    }
+
+    private static void stopsAtDisconnect(Rig r) throws IOException {
+        long before = r.a.captureSize();
+        r.disconnect(r.a);
+        String sent = CaptureScript.of(r.a.captureSince(before), r.a.call, "-").toString();
+        System.out.println("      at the disconnect: " + sent);
+        r.connect(r.a);
+        r.settle(r.a);
+    }
+
+    private static void both(Rig r, String key, String value) {
+        r.a.parameter(key, value);
+        r.b.parameter(key, value);
+    }
+
+    private static void longText(Rig r, String how) {
+        r.link(r.a, r.b);
+        long started = System.nanoTime();
+        r.send(r.a, "arq", LONG_TEXT);
+        r.waitForText(r.b, "arq", "END OF LONG TEXT");
+        String got = r.b.state().field("arq", "transcript");
+        long whole = got.lines().filter("The quick brown fox jumps over the lazy dog 0123456789."::equals).count();
+        System.out.println("      " + how + ": " + (System.nanoTime() - started) / 1_000_000_000 + " s, " + whole
+                + " of 12 lines whole");
+        r.hangUp(r.a);
+        r.closeFinishedLinks(r.a);
+        r.closeFinishedLinks(r.b);
+        Rig.check(whole == 12, how + ": the text was damaged");
+    }
+
+    /** A link that times out is counted and doesn't end it, because one is no news. */
+    private static void longTexts(Rig r) {
+        int links = Integer.getInteger("ptr.testrig.links", 10);
+        int lost = 0;
+        int damaged = 0;
+        for (int i = 1; i <= links; i++) {
+            r.link(r.a, r.b);
+            long started = System.nanoTime();
+            r.send(r.a, "arq", LONG_TEXT);
+            State end = r.b.waitFor("end of the text or the link", r.secs(20, 400),
+                    s -> !s.linked() || s.field("arq", "transcript").contains("END OF LONG TEXT"));
+            String got = end.field("arq", "transcript");
+            boolean all = got.contains("END OF LONG TEXT");
+            long whole = got.lines().filter("The quick brown fox jumps over the lazy dog 0123456789."::equals).count();
+            System.out.println("      link " + i + ": " + (all ? "all, " + whole + " of 12 lines whole" : "lost")
+                    + " after " + (System.nanoTime() - started) / 1_000_000_000 + " s");
+            if (all) {
+                damaged += whole == 12 ? 0 : 1;
+                r.hangUp(r.a);
+            } else {
+                lost++;
+                r.waitForLinkEnd();
+            }
+            r.closeFinishedLinks(r.a);
+            r.closeFinishedLinks(r.b);
+        }
+        Rig.check(lost == 0 && damaged == 0, lost + " of " + links + " links timed out, " + damaged + " had damaged text");
+    }
 
     /** What only a PK-232 has. The rest is about the program's buttons, so it is for every modem. */
     private static final Set<String> PK232_ONLY = Set.of("connect-init-lines", "connect-first-time", "fec-fast",
@@ -426,9 +569,13 @@ final class Scenarios {
     static void noAnswer(Rig r, boolean listening) throws IOException {
         r.listen(r.a, listening);
         long before = r.a.captureSize();
+        long started = System.nanoTime();
         r.startCall(r.a, NOBODY);
         r.a.waitFor("\"no answer\"", r.secs(15, 90),
                 s -> s.field("main", "calling").contains("no answer"));
+        // A call that began while a real PTC-II sent its Morse ID lasted 4 s, and said "no answer" too.
+        long lasted = (System.nanoTime() - started) / 1_000_000_000;
+        Rig.check(lasted >= r.secs(0, 30), "The call only lasted " + lasted + " s");
         if (listening && r.modemA.isAea()) {
             // The TNC gives up a moment after the program does, and is then in standby. The screen says
             // Listen all along, so only the command shows that it is true again.

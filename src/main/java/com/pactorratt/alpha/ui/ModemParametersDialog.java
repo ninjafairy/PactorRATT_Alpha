@@ -171,6 +171,12 @@ final class ModemParametersDialog extends JDialog {
                 .findFirst().orElse(value);
     }
 
+    /** The user's choice, or else what PactorRATT sets by itself. Null when it is left to the modem. */
+    private String wanted(ModemParameter parameter) {
+        String chosen = parameters.chosen(parameter);
+        return chosen == null ? parameters.usual(parameter) : chosen;
+    }
+
     private void open() {
         int row = table.getSelectedRow();
         if (row < 0 || !(rows.get(row) instanceof ModemParameter parameter)) {
@@ -223,7 +229,7 @@ final class ModemParametersDialog extends JDialog {
                 case 1 -> parameter.key();
                 case 2 -> shown(parameter, parameters.modems(parameter), "");
                 case 3 -> parameter.fixed() != null ? "set by PactorRATT"
-                        : shown(parameter, parameters.chosen(parameter), parameters.modemShowsThem() ? "the modem's own"
+                        : shown(parameter, wanted(parameter), parameters.modemShowsThem() ? "the modem's own"
                         : "the standard");
                 default -> shown(parameter, parameter.factory(), "");
             };

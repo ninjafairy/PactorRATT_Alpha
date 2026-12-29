@@ -44,10 +44,10 @@ class TncSetupTest {
             "cmd AE6", "cmd MM", "cmd MM", "cmd MM", "cmd MM");
     private static final String READ = "cmd settings read";
     /** On a TNC with factory settings. Each is read back, and at the end the callsign. */
-    private static final List<String> SET_UP = List.of(READ, "cmd HPN", READ, "cmd ML{A}", READ, "cmd Mf{A}", READ,
+    private static final List<String> SET_UP = List.of(READ, "cmd HPN", READ, "cmd Mf{A}", READ,
             "cmd PH1", READ, "cmd AA80", READ, "cmd UB10 Y", READ, "cmd Pt", "cmd XOY", READ);
-    /** An empty MYPTCALL can't be made empty again. */
-    private static final List<String> PUT_BACK = List.of("cmd MLPK232", READ, "cmd PH0", READ, "cmd AA0", READ,
+    /** The space empties MYPTCALL again. */
+    private static final List<String> PUT_BACK = List.of("cmd Mf ", READ, "cmd PH0", READ, "cmd AA0", READ,
             "cmd UB10 N", READ, "cmd HPY", READ, "cmd HON");
 
     @TempDir

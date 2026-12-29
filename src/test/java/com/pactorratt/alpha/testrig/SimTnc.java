@@ -244,7 +244,9 @@ final class SimTnc extends TestLink {
         if (frame.ctl != HostFrameCodec.CTL_GLOBAL || command.length() < 2) {
             return;
         }
-        command(command.substring(0, 2), command.substring(2).trim());
+        String args = command.substring(2);
+        // A space alone means something: it empties MYPTCALL.
+        command(command.substring(0, 2), args.isBlank() && !args.isEmpty() ? " " : args.trim());
     }
 
     private String me() {
@@ -520,7 +522,7 @@ final class SimTnc extends TestLink {
         peer = with;
         sending = caller;
         seize = false;
-        tx.reset();
+        // Not emptied: a real one sends what the last link left behind (both PK-232s, 2026-12-28).
         lastHeard = now();
         mode = Mode.ARQ;
         linkMessage("CONNECTED to " + with + (longPath ? " via LONGPATH" : ""));
@@ -530,7 +532,9 @@ final class SimTnc extends TestLink {
     private void unlink() {
         linkMessage("DISCONNECTED: " + peer);
         peer = null;
-        tx.reset();
+        if (tx.size() > 0) {
+            linkMessage("Transmit data remaining");
+        }
         enter(listenAfterLink ? Mode.LISTEN : Mode.STANDBY);
     }
 

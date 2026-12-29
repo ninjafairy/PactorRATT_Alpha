@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -462,5 +463,56 @@ class ConfigStoreTest {
         assertEquals(Stream.concat(known.program().stream(), known.options(ModemDrivers.DEFAULT_ID).stream())
                 .map(KnownSettings.Setting::key).toList(), List.copyOf(saved.keySet()));
         assertNull(saved.get("displayStartup"));
+    }
+
+    @Test
+    void buddiesKeepTheirNotes() throws IOException {
+        ConfigStore store = new ConfigStore(root, MODEMS);
+        Files.createDirectories(store.buddiesFile().getParent());
+        // The first two are from before there were notes.
+        Files.writeString(store.buddiesFile(), "N0CALL|\r\nkj7rbs|Jadon\r\nN7ML|Bob|QSL | by mail\r\nW1AW||Bulletins\r\n");
+        List<Buddy> buddies = store.loadBuddyList();
+        assertEquals(List.of("", "", "QSL  by mail", "Bulletins"), buddies.stream().map(Buddy::note).toList());
+        assertEquals(List.of("", "Jadon", "Bob", ""), buddies.stream().map(Buddy::name).toList());
+        store.saveBuddyList(buddies);
+        assertEquals("N0CALL|\r\nKJ7RBS|Jadon\r\nN7ML|Bob|QSL  by mail\r\nW1AW||Bulletins\r\n",
+                Files.readString(store.buddiesFile()));
+    }
+
+    /** Saved as ANSI in an editor. Taken for an empty list, the next buddy would have wiped it. */
+    @Test
+    void aBuddyListThatCannotBeReadIsNotTakenForAnEmptyOne() throws IOException {
+        ConfigStore store = new ConfigStore(root, MODEMS);
+        Files.createDirectories(store.buddiesFile().getParent());
+        byte[] ansi = "N7ML|Ren\u00e9\r\nW1AW|\r\n".getBytes(StandardCharsets.ISO_8859_1);
+        Files.write(store.buddiesFile(), ansi);
+        assertThrows(IOException.class, store::loadBuddyList);
+        assertArrayEquals(ansi, Files.readAllBytes(store.buddiesFile()));
+    }
+
+    /** Whatever goes wrong while saving, the old file is still whole, and nothing is left behind. */
+    @Test
+    void aFailedSaveLeavesTheOldFile() throws IOException {
+        Path file = root.resolve("folder").resolve("list.txt");
+        SafeFile.write(file, "old");
+        SafeFile.write(file, "new \u00e9");
+        assertEquals("new \u00e9", Files.readString(file));
+        Path folder = root.resolve("folder").resolve("taken");
+        Files.createDirectories(folder.resolve("inside"));
+        assertThrows(IOException.class, () -> SafeFile.write(folder, "text"));
+        assertTrue(Files.isDirectory(folder.resolve("inside")));
+        try (Stream<Path> files = Files.list(root.resolve("folder"))) {
+            assertEquals(List.of("list.txt", "taken"), files.map(f -> f.getFileName().toString()).sorted().toList());
+        }
+    }
+
+    @Test
+    void theBuddyNameWidthStaysInItsRange() throws IOException {
+        JsonObject settings = complete();
+        assertEquals(16, read(settings).config().getBuddyNameWidth());
+        settings.addProperty("buddyNameWidth", 3);
+        assertEquals(5, read(settings).config().getBuddyNameWidth());
+        settings.addProperty("buddyNameWidth", 90);
+        assertEquals(40, read(settings).config().getBuddyNameWidth());
     }
 }

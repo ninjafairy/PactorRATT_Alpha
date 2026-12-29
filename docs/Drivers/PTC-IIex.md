@@ -12,7 +12,7 @@ What each button sends is in the PTC-II control map in [Modem_Driver_API.md](../
 
 | Action | Sent |
 |---|---|
-| Connect | At the prompt: return, `LOCK`, then `LOCK 0` if the modem is locked, 63 settings read. After a crash, first everything the last session left behind goes back. Then each of these that isn't right already is set and read back: `LISTEN 0` `MYCALL call` `MYLEVEL n` `PSKAMPL n` `FSKAMPL n` `BOX 0` `REMOTE 0` `CMSG 0` `HCR 0` `PDUPLEX 0`, then the lines of `init.ini`. Then `JHOST4`. In Hostmode: `%T` to check the channel, `PT`, `I` |
+| Connect | At the prompt: return, `LOCK`, then `LOCK 0` if the modem is locked, 63 settings read. After a crash, first everything the last session left behind goes back. Then each of these that isn't right already is set and read back: `LISTEN 0` `MYCALL call` `MYLEVEL n` `PSKAMPL n` `FSKAMPL n` `BOX 0` `REMOTE 0` `CMSG 0` `HCR 0` `PDUPLEX 0` `STATUS 2`, then the lines of `init.ini`. Then `JHOST4`. In Hostmode: `%T` to check the channel, `PT`, `I` |
 | Connect, when it is in Hostmode already | `#DD` if it is sending, `V`, `PT` if that says PTC-IIex, `JHOST0`, then as above |
 | Disconnect, program exit | `#DD` if it is sending, `%L 0` if it is listening, `JHOST0`. At the prompt, each changed setting is read, set back and read again |
 | A change in the settings editor | Nothing. It counts from the next connect |
@@ -28,7 +28,7 @@ What each button sends is in the PTC-II control map in [Modem_Driver_API.md](../
 | Goes on when no channel answers `%T` | `PTCHN` says where Pactor is too | 6.76 |
 | Warns when the modem has another callsign in Hostmode | It would be on the air | 10.4.5 |
 | Refuses `PR`, `@F1` and the like, `#OFF`, `#BAKUP`, `#VERIFY` | They take the modem away from Pactor or from the program | 10.4.13, 10.4.22, 6.67, 6.8, 6.104 |
-| `TONES` 3 to 5 have this manual's own text. The tip and the log say that Pactor-III needs one of them | The factory value is 0, so a new modem never links at Pactor-III, license or not | 6.96 |
+| `TONES` 3 to 5 have this manual's own text. The tip and the log say that Pactor-III needs one of them | The factory value is 0, and with that no link goes to Pactor-III, license or not. The driver sets 4 unless the user chose another | 6.96 |
 | Doesn't look at `ptc2-restore.txt` | That file is a PTC-II's | |
 
 The same, and checked: audio levels from 30 to 3000 mV, all other limits and factory values, the FEC modes 1 to 10 and 30 to 41, the status bytes, CRC-Hostmode, and the license (`#5:V` in `VERSION #`).
@@ -56,11 +56,12 @@ The log has the driver's notes in words, on lines with `--`. "Seen" means seen o
 | `#` changes settings in Hostmode | Only typed and macro commands use that | After step 8 below, `TXDELAY: TX-DELAY: 9` if it does |
 | While it calls, the status is `8F`. Seen, but not in the manual | The call is reported as failed after 6 s, and the modem goes on calling | `callFailed(the modem is in …)` 6 s after `call(…)` |
 | It says `CONNECTED to CALL` and `DISCONNECTED fm CALL`. Seen | The window doesn't show the link, or its end only 2 s later | `Link news: …` |
-| It stops within 8 s after a link, its CW ID included (6.27) | "Still busy" at the next call or FEC | How long the status goes on showing `A.` or `8F` |
+| It stops within 30 s after a call or link, its CW ID included (6.27). Eight characters at the slowest `CWSPEED` take 26 s | "Still busy" at the next call or FEC | How long the status goes on showing `A.` or `8F` |
 | A call heard while listening is never mentioned in Hostmode. Seen | The **Connect** list stays hidden though it could work | Text with `CONNECT` in it on the Pactor channel |
 | It hears Pactor-III while held at Pactor-II, as it is without a license | No text from Pactor-III stations | Can't be seen. Compare with a licensed one |
 | 9600 baud is enough. Seen. The manual recommends 19200 or more (10.8.7) | Slow, and packets sent again | `No good answer on channel …` |
 | An APRS beacon (9.6.1) doesn't take the processor away from Pactor. The manual doesn't say | Listening or a link is disturbed every few minutes | Can't be seen. Ask whether the beacon is on |
+| With `STATUS` 2, channel 255 lists channel 254 after each change of the status (10.6.1). Seen | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
 
 The firmware is taken to be 4.0 or 4.1. The log has it in `VERSION #`, after `#1:`.
 

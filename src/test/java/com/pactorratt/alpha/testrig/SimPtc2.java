@@ -23,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,6 +57,8 @@ final class SimPtc2 extends TestLink {
     private static final int CALL_TIMEOUT_MS = 6_000;
     /** The real one says that a call is over 2.2 s before it stops. */
     private static final int CALL_ENDING_MS = 2_200;
+    /** A call that began during the Morse ID, on a real PTC-II. */
+    private static final int CUT_SHORT_MS = 500;
     /** The same after a link. */
     private static final int LINK_ENDING_MS = 1_200;
     private static final int LINK_TIMEOUT_MS = 4_000;
@@ -111,6 +114,10 @@ final class SimPtc2 extends TestLink {
     /** No answer to this command arrives, however often it is sent again. */
     volatile String silentAbout;
     volatile int callTimeoutMs = CALL_TIMEOUT_MS;
+    /** {@code STATUS} 2 makes no difference in Hostmode. */
+    volatile boolean keepsItsStatusToItself;
+    /** How often it was asked for its status in Hostmode. */
+    final AtomicInteger statusAsked = new AtomicInteger();
 
     // ---- the modem
 
@@ -134,6 +141,8 @@ final class SimPtc2 extends TestLink {
     private int lastCounter = -1;
     private boolean silent;
     private byte[] lastReply = {};
+    /** What it last said its status was: the status byte and the speed level. */
+    private int saidStatus = -1;
     private final Deque<byte[]> news = new ArrayDeque<>();
 
     private int mode = STANDBY;
@@ -147,6 +156,8 @@ final class SimPtc2 extends TestLink {
     private boolean longPath;
     private long callEnds;
     private boolean callEnding;
+    /** {@code %L} came during a call or the Morse ID. A real one then says that it only listens. */
+    private boolean disguised;
     private String peer;
     private String lastPeer = "N0ZZZ";
     private boolean seize;
@@ -252,6 +263,11 @@ final class SimPtc2 extends TestLink {
 
     synchronized boolean isInHostmode() {
         return hostmode;
+    }
+
+    /** After a call or link has ended, and before it is quiet. */
+    synchronized boolean sendsItsId() {
+        return calling != null && callEnding || now() < linkEnds;
     }
 
     synchronized boolean onTheAir() {
@@ -616,7 +632,14 @@ final class SimPtc2 extends TestLink {
     // ---- Hostmode: what they do
 
     private int status() {
+        if (disguised && (calling != null || now() < linkEnds)) {
+            return 0x80 | (settings.get("LISTEN").equals("0") ? STANDBY : LISTEN) << 4 | NOTHING;
+        }
         return now() < linkEnds ? 0x80 | ARQ << 4 | 8 | TRAFFIC : calling != null ? 0x8F : 0x80 | mode << 4 | (sending ? 8 : 0) | activity;
+    }
+
+    private int speed() {
+        return level == 0 ? 1 : 0;
     }
 
     private byte[] text(int channel, byte[] data) {
@@ -633,11 +656,22 @@ final class SimPtc2 extends TestLink {
 
     private byte[] command(int channel, String command) {
         if (channel == 255) {
-            return reply(255, 1, news.isEmpty() ? new byte[0] : new byte[] {PACTOR + 1});
+            // As a real PTC-II and PTC-IIe do with STATUS 2: a change is on the list until the status is read.
+            boolean changed = "2".equals(settings.get("STATUS")) && !keepsItsStatusToItself
+                    && saidStatus >= 0 && saidStatus != (status() << 8 | speed());
+            ByteArrayOutputStream list = new ByteArrayOutputStream();
+            if (!news.isEmpty()) {
+                list.write(PACTOR + 1);
+            }
+            if (changed) {
+                list.write(254 + 1);
+            }
+            return reply(255, 1, list.toByteArray());
         }
         if (channel == 254) {
-            return reply(254, 7, new byte[] {(byte) status(), (byte) level,
-                    (byte) (level == 0 ? 1 : 0), (byte) 0x80});
+            statusAsked.incrementAndGet();
+            saidStatus = status() << 8 | speed();
+            return reply(254, 7, new byte[] {(byte) status(), (byte) level, (byte) speed(), (byte) 0x80});
         }
         if (command.equals("G")) {
             return channel == PACTOR && !news.isEmpty() ? news.poll() : ok(channel);
@@ -670,16 +704,18 @@ final class SimPtc2 extends TestLink {
                     return says(channel, 1, settings.get("LISTEN"));
                 }
                 settings.put("LISTEN", part[1]);
+                disguised = calling != null || now() < linkEnds;
                 rest();
             }
             case "C" -> {
-                if (calling != null) {
+                boolean cutShort = disguised && sendsItsId();
+                if (calling != null && !cutShort) {
                     // As the real one does. The first call goes on.
                     return says(channel, 1, calling);
                 }
                 longPath = part[1].startsWith("!");
                 calling = part[1].replace("!", "").toUpperCase(Locale.ROOT);
-                callEnds = now() + callTimeoutMs;
+                callEnds = now() + (cutShort ? CUT_SHORT_MS : callTimeoutMs);
                 callEnding = false;
                 lastPeer = calling;
                 begin(ARQ);
@@ -755,6 +791,7 @@ final class SimPtc2 extends TestLink {
     // ---- on the air
 
     private void begin(int next) {
+        disguised = false;
         mode = next;
         activity = IDLE;
         sending = true;

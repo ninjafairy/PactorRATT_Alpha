@@ -62,10 +62,9 @@ final class Parameters implements ModemParameters {
         String talk = "PactorRATT needs this one to talk to the TNC, so it sets it itself while connected.";
         String needed = "PactorRATT handles this itself, so the TNC has to have it like this while connected.";
         String character = "PactorRATT sends this character to the TNC, so it has to be the standard one while connected.";
-        String callsign = "Set your callsign under Settings → Program.";
         group = OURS;
-        fixed(group, Setting.CALLSIGN, "Callsign", callsign);
-        fixed(group, Setting.PACTOR_CALLSIGN, "Callsign for Pactor", callsign);
+        fixed(group, Setting.PACTOR_CALLSIGN, "Callsign for Pactor", "Set your callsign under Settings → Program. At most "
+                + PactorCall.MOST + " characters.");
         fixed(group, Setting.WRAP, "Wrap received text at", "Set the wrap columns under Settings → Modem.");
         fixed(group, "EAS", "Echo as sent", needed);
         fixed(group, "WORDOUT", "Send whole words only", needed);
@@ -141,7 +140,8 @@ final class Parameters implements ModemParameters {
     /** What the user sees for a setting. */
     static String name(String key) {
         ModemParameter known = known(key);
-        return known == null ? "" : known.name();
+        // Not in the editor, because PactorRATT leaves it alone. A backup has it.
+        return key.equals(Setting.CALLSIGN) ? "Callsign for packet" : known == null ? "" : known.name();
     }
 
     /** Whether the user can change it. The TNC confirms a change in Host Mode, so it then counts at once. */

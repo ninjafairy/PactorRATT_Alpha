@@ -162,7 +162,7 @@ The other files in `config\` do not yet follow the three rules in the proposal:
 
 - `config.ini` ignores unknown sections and is created only when missing. That part already fits.
 - `macros.ini` keeps the comment header and every `[section]`. A section this build does not treat specially is still a macro button. Say if that is "kept" enough.
-- `buddies.json` is `CALLSIGN|Name` lines. An old JSON array is read once and rewritten as those lines, which drops anything that is not a callsign string.
+- `buddies.json` is `CALLSIGN|Name|Note` lines, without the last part when there is no note. A build from before notes (0.0.120 and older) joins the note to the name, and saves it like that. An old JSON array is read once and rewritten as those lines, which drops anything that is not a callsign string.
 - `heard.json` and `mentioned.json` are flat JSON arrays of strings. `saveMonitorList` rewrites them and drops any other content. The connect list is not a file.
 
 Say whether those rewrites are in scope for the first launcher build, or whether "keep unrecognized content" applies to `settings.json` only until a later build.

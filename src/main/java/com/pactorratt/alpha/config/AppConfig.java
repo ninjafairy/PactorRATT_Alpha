@@ -25,6 +25,8 @@ public final class AppConfig {
     public static final int DEFAULT_TEXT_SIZE = 13;
     public static final int MIN_TEXT_SIZE = 8;
     public static final int MAX_TEXT_SIZE = 28;
+    public static final int DEFAULT_BUDDY_NAME_WIDTH = 16;
+    public static final int MIN_BUDDY_NAME_WIDTH = 5;
     /** No timestamp on transcript lines. */
     public static final int TIMESTAMP_OFF = 0;
     /** {@code [HH:mm] } at the start of each new transcript line. */
@@ -80,6 +82,7 @@ public final class AppConfig {
     private Color incomingText = DEFAULT_INCOMING_TEXT;
     /** Monospaced size for transcript, compose, and App TX buffer. */
     private int textSize = DEFAULT_TEXT_SIZE;
+    private int buddyNameWidth = DEFAULT_BUDDY_NAME_WIDTH;
 
     /** Last dial frequency, or null when none was ever entered. */
     private Frequency frequency;
@@ -313,6 +316,15 @@ public final class AppConfig {
 
     public void setIncomingText(Color incomingText) {
         this.incomingText = incomingText == null ? DEFAULT_INCOMING_TEXT : incomingText;
+    }
+
+    /** Characters of a buddy's name that the main window shows. */
+    public int getBuddyNameWidth() {
+        return buddyNameWidth;
+    }
+
+    public void setBuddyNameWidth(int width) {
+        buddyNameWidth = Math.clamp(width, MIN_BUDDY_NAME_WIDTH, Buddy.NAME_MAX);
     }
 
     public int getTextSize() {

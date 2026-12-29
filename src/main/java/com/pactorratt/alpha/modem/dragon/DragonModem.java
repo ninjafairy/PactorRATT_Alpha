@@ -48,7 +48,7 @@ public final class DragonModem implements ModemType {
     public static final ModemOption<String> HIGHEST_LEVEL =
             ModemOption.choice("highestLevel", "Highest Pactor level", LEVELS, LEVELS.getLast())
                     .withTip("A link starts at Pactor-I and goes as high as both stations can. For Pactor-III and "
-                            + "Pactor-4, the modem's TONES must be 3 or more, as in a new P4dragon.");
+                            + "Pactor-4, TONES must be 3 or more. PactorRATT sets 4, unless you choose another.");
 
     private static final int LEAST_MILLIVOLTS = 10;
     private static final int MOST_MILLIVOLTS = 9_000;
@@ -187,6 +187,12 @@ public final class DragonModem implements ModemType {
     @Override
     public int noAnswerSeconds() {
         return (int) Math.ceil(callTries * CYCLE_SECONDS);
+    }
+
+    /** Its Morse ID. */
+    @Override
+    public int signOffSeconds() {
+        return (int) (LinkTracker.MORSE_ID_MS / 1_000);
     }
 
     @Override

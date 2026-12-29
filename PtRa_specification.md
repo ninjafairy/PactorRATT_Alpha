@@ -42,7 +42,7 @@ Station A and Station B each run PactorRATT_Alpha on a supported PK-232. A confi
 | Host protocol | Whatever the modem's driver uses. PK-232: Host Mode framing and commands |
 | UI | Swing, AIM 3.x spirit, main + connection windows |
 | Chat | ARQ App TX + Send + Flush ISS (Line/Message commit); Listen App TX + FEC; combined transcript |
-| Identity | One configured callsign written to both `MYCALL` and `MYPTCALL` |
+| Identity | One configured callsign written to `MYPTCALL` |
 | Compat | Fingerprint check at `$0006..$0009` per `docs/Compat_Memory_Map.md` |
 | Packaging | Maven uberjar in a portable folder |
 | License | AGPL-3.0 |
@@ -93,9 +93,7 @@ Licensed amateur radio operators using PK-232 Pactor over HF (or compatible RF s
 ### 3.3 Callsign rules
 
 - **Local callsign:** single persistent Program/config setting (no SSID required in Alpha config UI).
-- On TNC init, write that value to:
-  - `MYCALL` — Host mnemonic `ML`
-  - `MYPTCALL` — Host mnemonic `Mf`
+- On TNC init, write that value to `MYPTCALL` — Host mnemonic `Mf`. `MYCALL` is left alone.
 - **Remote callsign:** typed in main window field, or chosen from Buddy / Heard / Mentioned lists; used with `PTConn` (`PG`).
 - Long path: main-window **LP:** (right of Listen; session-only). When checked, Connect reads **Connect Longpath** and outbound `PG` is prefixed with `!` unless the call already starts with `!`. The callsign field is not rewritten. Typing `!CALL` still works with LP off.
 
@@ -122,7 +120,7 @@ Portable root is the folder that **contains the running jar** (`PactorRattAlphaA
   PactorRATT_Alpha.jar
   config/                              created on demand; all program I/O
     settings.json                      COM, callsign, listen-on-start, FEC, OPPOLL, canned text, debug toggle
-    buddies.json                       CRLF JSON array; defaults N0CALL, KJ7RBS if missing
+    buddies.json                       CALLSIGN|Name|Note lines, CRLF; defaults N0CALL, KJ7RBS if missing
     heard.json                         Listen inbound; cap 12; most recent first
     mentioned.json                     Listen inbound; cap 12; most recent first
     config.ini                         Host-command groups; [INIT] after coded init (hand-edit)
@@ -484,7 +482,7 @@ Program settings store reusable strings for “with text” actions (handover wi
 | PTHUFF | `PH` | OFF |
 | WORDOUT | `WO` | OFF |
 | Mode | `Pt` | Pactor standby |
-| MYCALL / MYPTCALL | `ML` / `Mf` | From config |
+| MYPTCALL | `Mf` | From config |
 | ACRDisp / wrap | `AA` | Mirror configured wrap |
 
 Large “dump all TNC params on connect” UI is **not** Alpha; coded init only.
@@ -592,9 +590,9 @@ Alpha performs **coded** compat + init on open, then hand-edited `{jarDir}/confi
 
 ### 12.4 Buddies file
 
-- `{jarDir}/config/buddies.json` (CRLF JSON array).
+- `{jarDir}/config/buddies.json` (`CALLSIGN|Name|Note` lines, CRLF).
 - Created with defaults `N0CALL`, `KJ7RBS` if missing; existing file is never overwritten.
-- Store callsign (+ optional display note later).
+- Store callsign, an optional name of up to 40 characters and an optional note of up to 200.
 - Editable via Stations-tree right-click (Move to top / Remove; Heard/Mentioned Add buddy).
 
 ---

@@ -22,6 +22,8 @@ public record Frequency(BigDecimal khz) {
 
     /** Digits with at most one period. No sign, comma, or exponent. */
     private static final Pattern TYPED = Pattern.compile("[0-9]+(\\.[0-9]*)?");
+    /** MHz the way many radios show it, with a second period: {@code 14.088.37}. */
+    private static final Pattern GROUPED_MHZ = Pattern.compile("([0-9]+\\.[0-9]+)\\.([0-9]*)");
 
     /** Rounds to 1 Hz. */
     public Frequency {
@@ -43,9 +45,15 @@ public record Frequency(BigDecimal khz) {
         return new Frequency(khz);
     }
 
-    /** Reads what the operator typed, or null when it can't be used. */
+    /**
+     * Reads what the operator typed, or null when it can't be used. In MHz a second period is left out, so
+     * {@code 14.088.37} is 14.08837.
+     */
     public static Frequency parse(String typed, FrequencyUnit unit) {
         String text = typed == null ? "" : typed.trim();
+        if (unit == FrequencyUnit.MHZ) {
+            text = GROUPED_MHZ.matcher(text).replaceFirst("$1$2");
+        }
         if (!TYPED.matcher(text).matches()) {
             return null;
         }

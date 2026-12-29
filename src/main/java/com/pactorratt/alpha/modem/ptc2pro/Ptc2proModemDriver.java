@@ -59,6 +59,8 @@ final class Ptc2proModemDriver implements ModemDriver {
     private static final int[] USUAL_CHANNELS = {31, 4};
 
     private static final long POLL_MS = 100;
+    /** How often it is asked for its status when it hasn't said that it changed. It doesn't say so for the Pactor level. */
+    private static final long STATUS_MS = 1_000;
     /** What one channel may have to say before the others get their turn. */
     private static final int MOST_NEWS = 20;
 
@@ -66,8 +68,8 @@ final class Ptc2proModemDriver implements ModemDriver {
     private static final long FEC_START_MS = 4_000;
     private static final long FEC_CHECK_MS = 100;
 
-    /** How long something may take to finish before the next can start. After a call it took 2.2 s. */
-    private static final long FINISH_MS = 8_000;
+    /** How long something may take to finish before the next can start. After a call or link that is its Morse ID. */
+    private static final long FINISH_MS = LinkTracker.MORSE_ID_MS;
 
     private static final int ABORT_TRIES = 8;
     /** Of a stop that isn't the user's Abort. */
@@ -104,7 +106,10 @@ final class Ptc2proModemDriver implements ModemDriver {
     /** Set once connected. */
     private volatile LinkTracker tracker;
     private volatile ModemListener listener;
+    private volatile ModemPrompts prompts;
     private volatile Thread poller;
+    /** What Listen has to be changed to, once the modem has stopped sending. Null when there is nothing to change. */
+    private volatile String listenLater;
     /** Guarded by {@link #action} once connected. */
     private final OwnSettings settings;
     /** What the modem has now, as far as is known, by command. Guarded like {@link #settings}. */
@@ -126,6 +131,7 @@ final class Ptc2proModemDriver implements ModemDriver {
     public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
         this.listener = listener;
+        this.prompts = prompts;
         try {
             return connect(callsign.strip().toUpperCase(Locale.ROOT), options, prompts);
         } catch (InterruptedException e) {
@@ -331,6 +337,9 @@ final class Ptc2proModemDriver implements ModemDriver {
             }
         } catch (IOException e) {
             debugLog.info("The PTC-IIpro's settings weren't all put back; the next connect will: " + reason(e));
+            if (stopping != null && !programExit && host.known() != null && host.known().busy()) {
+                warnStillSending();
+            }
         } catch (InterruptedException e) {
             interrupted = true;
         } finally {
@@ -342,6 +351,21 @@ final class Ptc2proModemDriver implements ModemDriver {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /** Doesn't wait until it is read. */
+    private void warnStillSending() {
+        ModemPrompts asked = prompts;
+        Thread warning = new Thread(() -> {
+            try {
+                asked.warn("The modem may still be transmitting", "The PTC-IIpro didn't confirm that it has stopped.\n"
+                        + "Look at the radio. If it is still transmitting, switch the modem off.");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "ptc2pro-warning");
+        warning.setDaemon(true);
+        warning.start();
     }
 
     private void lost(IOException e) {
@@ -383,6 +407,7 @@ final class Ptc2proModemDriver implements ModemDriver {
         wanted.put(Setting.CHANGEOVER_ON_EMPTY_LINE, "0");
         wanted.put(Setting.AUTO_CHANGEOVER, "0");
         wanted.put(Setting.LISTEN, "0");
+        wanted.put(Setting.STATUS_NEWS, "2");
         return wanted;
     }
 
@@ -398,7 +423,7 @@ final class Ptc2proModemDriver implements ModemDriver {
             wanted.remove(ours.command);
         }
         wanted.keySet().removeAll(ModemSettings.ONLY_SHOWN);
-        wanted.replaceAll((name, own) -> init.getOrDefault(name, own));
+        wanted.replaceAll((name, own) -> init.getOrDefault(name, Parameters.usual(name, own)));
         wanted.forEach(settings::change);
         boolean any = wanted.entrySet().stream().anyMatch(want -> !want.getValue().equals(now.get(want.getKey())));
         if (any && isLocked()) {
@@ -412,8 +437,14 @@ final class Ptc2proModemDriver implements ModemDriver {
         for (Map.Entry<String, String> want : wanted.entrySet()) {
             String name = want.getKey();
             if (!want.getValue().equals(now.get(name)) && !setAtPrompt(name, want.getValue())) {
-                problems.add(name + " = " + want.getValue() + ": the PTC-IIpro didn't take it, and has "
-                        + now.get(name) + ".");
+                String problem = name + " = " + want.getValue() + ": the PTC-IIpro didn't take it, and has "
+                        + now.get(name) + ".";
+                if (init.containsKey(name)) {
+                    problems.add(problem);
+                } else {
+                    // Not the user's wish. An older firmware may not have it.
+                    debugLog.info(problem);
+                }
                 settings.change(name, now.get(name));
             }
         }
@@ -550,7 +581,7 @@ final class Ptc2proModemDriver implements ModemDriver {
         if (!Parameters.atOnce(key) || settings.own(key) == null) {
             return false;
         }
-        String wanted = value == null ? settings.own(key) : Parameters.tidy(key, value);
+        String wanted = value == null ? Parameters.usual(key, settings.own(key)) : Parameters.tidy(key, value);
         begin();
         try {
             if (connected().busy() || host.status().busy()) {
@@ -682,14 +713,29 @@ final class Ptc2proModemDriver implements ModemDriver {
     // ---- the modem's news
 
     private void poll() {
+        // Until it has said once that its status changed, it is asked every time. It may not know STATUS 2.
+        boolean says = false;
+        long asked = 0;
         try {
             while (!closed.get()) {
+                boolean changed = false;
                 for (int from : host.news()) {
-                    if (from >= 0 && from <= LAST_CHANNEL) {
+                    if (from == HostLink.STATUS_CHANNEL) {
+                        changed = true;
+                    } else if (from >= 0 && from <= LAST_CHANNEL) {
                         fetch(from);
                     }
                 }
-                tracker.status(host.status(), false);
+                if (changed && !says) {
+                    says = true;
+                    debugLog.info("The modem says when its status changes, so it is only asked then and once a second");
+                }
+                if (changed || !says || System.nanoTime() - asked >= STATUS_MS * 1_000_000) {
+                    host.status();
+                    asked = System.nanoTime();
+                }
+                // Also when it is the same, because the tracker counts the time too. Another thread may have asked.
+                catchUpOnListen(tracker.status(host.known(), false));
                 Thread.sleep(POLL_MS);
             }
         } catch (InterruptedException e) {
@@ -727,7 +773,11 @@ final class Ptc2proModemDriver implements ModemDriver {
 
     // ---- listening
 
-    /** The modem keeps this itself: it listens whenever nothing else is going on. */
+    /**
+     * The modem keeps this itself: it listens whenever nothing else is going on. Told so during a call or the Morse ID
+     * after one, a real PTC-II says that it only listens, though it is still sending, and the next call lasts 4 s. So
+     * then this waits until it is quiet.
+     */
     @Override
     public void setListen(boolean on) throws IOException, InterruptedException {
         begin();
@@ -737,10 +787,48 @@ final class Ptc2proModemDriver implements ModemDriver {
                 throw new IOException("The PTC-IIpro is not in Pactor standby.\nCurrent mode: " + found.modeName());
             }
             String value = on ? "1" : "0";
-            command(Setting.LISTEN.set(value));
-            now.put(Setting.LISTEN.command, value);
-            settings.change(Setting.LISTEN.command, value);
-            settings.save();
+            if (mustWait(found)) {
+                listenLater = value;
+                debugLog.info("Listen " + (on ? "on" : "off") + " waits until the modem has stopped sending");
+            } else {
+                changeListen(value);
+            }
+        } finally {
+            action.unlock();
+        }
+    }
+
+    private boolean mustWait(LinkState state) {
+        LinkTracker current = tracker;
+        return current.isCalling() || state.mode() == Mode.ARQ && !current.linked();
+    }
+
+    /** Caller holds the action lock. */
+    private void changeListen(String value) throws IOException, InterruptedException {
+        command(Setting.LISTEN.set(value));
+        now.put(Setting.LISTEN.command, value);
+        settings.change(Setting.LISTEN.command, value);
+        settings.save();
+        listenLater = null;
+    }
+
+    /** The change of Listen that waited, once it can be made. Runs on the poll thread, so it never waits itself. */
+    private void catchUpOnListen(LinkState state) throws InterruptedException {
+        if (listenLater == null || mustWait(state) || !action.tryLock()) {
+            return;
+        }
+        try {
+            String value = listenLater;
+            // An action may have begun a call since.
+            if (value != null && !mustWait(state)) {
+                changeListen(value);
+            }
+        } catch (IOException e) {
+            // If the connection is lost, the next poll says so.
+            debugLog.info("Listen not changed: " + reason(e));
+            if (!aborting) {
+                listenLater = null;
+            }
         } finally {
             action.unlock();
         }

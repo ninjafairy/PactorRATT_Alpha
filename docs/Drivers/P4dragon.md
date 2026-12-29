@@ -71,6 +71,7 @@ The log is `config\modems\P4dragon\log-….txt`. `TX` and `RX` lines are bytes, 
 | `SAP` keeps the settings | A restored backup is lost when the modem is switched off | `SAP: …` |
 | Others calling aren't reported in Hostmode, as on a PTC-II | They would show as received text | `[CONNECT-FRAME` in the text |
 | The CW speed has no function | It can't be set in the editor | The user hears it |
+| With `STATUS` 2, channel 255 lists channel 254 after each change of the status (Auto status in Hostmode), as on a PTC-II and PTC-IIe | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
 
 ## A first test for a volunteer
 

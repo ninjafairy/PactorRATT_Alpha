@@ -16,7 +16,8 @@ final class HostLink {
 
     /** Lists the channels that have something new. */
     private static final int NEWS_CHANNEL = 255;
-    private static final int STATUS_CHANNEL = 254;
+    /** With {@code STATUS} 2, the modem lists it too after each change, until somebody has asked for the status. */
+    static final int STATUS_CHANNEL = 254;
     /**
      * Not in the manual. Another program's author found that newer P4dragon firmware has a log of its own here, and
      * that it can come instead of the list when that is asked for. Taken for a wrong answer, it would end the
@@ -36,6 +37,7 @@ final class HostLink {
     private final byte[] buffer = new byte[1024];
     private int counter;
     private boolean first = true;
+    private volatile Status known;
     /** An answer to an earlier try may still be on its way. */
     private boolean late;
 
@@ -102,7 +104,14 @@ final class HostLink {
     }
 
     Status status() throws IOException, InterruptedException {
-        return Status.of(ask(STATUS_CHANNEL, CrcPacket.COMMAND, ascii("G3")).data());
+        Status now = Status.of(ask(STATUS_CHANNEL, CrcPacket.COMMAND, ascii("G3")).data());
+        known = now;
+        return now;
+    }
+
+    /** The last answer to that, whoever asked, or null. */
+    Status known() {
+        return known;
     }
 
     private Received ask(int channel, int code, byte[] data) throws IOException, InterruptedException {

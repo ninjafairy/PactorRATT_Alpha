@@ -63,6 +63,11 @@ class Ptc2eDriverTest {
     Path folder;
     private final SimAir[] air = SimAir.pair();
     private final SimPtc2 modem = new SimPtc2(air[0]).model("C");
+
+    {
+        // What the driver would set, and what both real ones here have. ScsTonesTest is about the others.
+        modem.set("TONES", "4");
+    }
     private final Ptc2eModem type = new Ptc2eModem();
     private final OptionValues options = new OptionValues();
     private final RecordingListener heard = new RecordingListener();

@@ -105,7 +105,7 @@ Hostmode's own commands that matter for Pactor:
 | `%E` | LED brightness | `3` |
 | `C`, `D` | Connect, disconnect. `C` during a call shows who is being called | Action |
 | `%O`, `%Q`, `%I`, `%C` | Changeover, changeover only while sending, break-in, clear the buffer | Action |
-| `G` | Poll for news. Channel 255 lists the channels with news, 254 is the status | Used all the time |
+| `G` | Poll for news. Channel 255 lists the channels with news, 254 is the status. With `STATUS` 2, 255 also lists 254 after a change, but nothing is ever sent unasked (tried on 2026-12-28 with 8 s of silence after each change). At the `cmd:` prompt it is. `#STATUS 2` works from Hostmode too, and a change is then listed within 0.02 s (PTC-IIe) | Used all the time. The driver sets `STATUS` 2, and reads 254 when it is listed and once a second |
 | `JHOST0` | Leave Hostmode | Action |
 
 The rest are for Packet (`F`, `N`, `O`, `P`, `T`, `U`, `W`, `Y`, `@D`, `@T2`, `@T3`, `%B`, `%F`, `%P`), the Packet monitor (`M`), time stamps (`K`, which gave no value), GPS (`PS`), fax (`@F`, `@S`), KISS (`@K`) and outside scanners (`%W`). The driver leaves them alone.
@@ -164,7 +164,7 @@ It takes about 4 minutes. Without `-NoRadio` it leaves out FEC and calls, and ne
 | After a crash, does the next connect find and restore the modem's own values? | Yes |
 | Are all 63 settings the same afterwards? | Yes |
 | Does FEC work, and an abort? | Yes. Tried at P-I 100 x2, P-I 200 x3, P-II 100 short x1 and P-II 800 long x1. An abort takes 0.15 s |
-| How does the modem say that nobody answered a call? | `(31) DISCONNECTED fm CALL` after 44 s (MAXErr is 35), and it goes on sending for 2.2 s after that. The driver reports it once the modem has stopped |
+| How does the modem say that nobody answered a call? | `(31) DISCONNECTED fm CALL` after 44 s (MAXErr is 35), and it goes on sending for 2.2 s after that. That is its Morse ID (`CWID`), so it depends on the callsign and `CWSPEED`: 2.2 s for N0AAA at 160, 3.4 s at 100, and nothing with `CWID` 0. The driver reports it once the modem has stopped |
 | Is a call ended before Hostmode is left? | Yes, with `#DD`, in 0.13 s |
 
 ## 4. Links, Listen and CQ

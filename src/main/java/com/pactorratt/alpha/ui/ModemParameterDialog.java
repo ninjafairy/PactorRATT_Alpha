@@ -46,6 +46,7 @@ final class ModemParameterDialog extends JDialog {
         this.parameter = parameter;
         String modems = parameters.modems(parameter);
         String chosen = parameters.chosen(parameter);
+        String usual = parameters.usual(parameter);
 
         JTextArea manual = new JTextArea(parameter.manual());
         manual.setEditable(false);
@@ -70,7 +71,11 @@ final class ModemParameterDialog extends JDialog {
                 new JLabel(ModemParametersDialog.shown(parameter, parameter.factory(), "")));
         addRow(form, row++, "Allowed", new JLabel(parameter.allowed()));
 
-        String first = chosen != null ? chosen : modems != null ? modems : parameter.factory();
+        if (usual != null) {
+            addRow(form, row++, "PactorRATT sets", new JLabel(ModemParametersDialog.shown(parameter, usual, "")));
+        }
+
+        String first = chosen != null ? chosen : usual != null ? usual : modems != null ? modems : parameter.factory();
         JComponent control;
         if (parameter.choices().isEmpty()) {
             JTextField field = new JTextField(first, 10);
@@ -99,8 +104,10 @@ final class ModemParameterDialog extends JDialog {
         wide.anchor = GridBagConstraints.LINE_START;
         form.add(problem, wide);
 
-        JButton leave = new JButton(parameters.modemShowsThem() ? "Use the modem's own" : "Use the standard");
-        leave.setToolTipText(parameters.modemShowsThem() ? "PactorRATT then leaves this setting as it is on the modem." : null);
+        JButton leave = new JButton(usual != null ? "Use PactorRATT's" : parameters.modemShowsThem() ? "Use the modem's own"
+                : "Use the standard");
+        leave.setToolTipText(usual == null && parameters.modemShowsThem()
+                ? "PactorRATT then leaves this setting as it is on the modem." : null);
         leave.setEnabled(chosen != null);
         leave.addActionListener(e -> {
             dispose();

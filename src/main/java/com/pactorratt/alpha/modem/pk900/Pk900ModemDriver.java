@@ -131,6 +131,10 @@ final class Pk900ModemDriver implements ModemDriver {
     private volatile Pk900Link link;
     private volatile boolean listenWanted;
     private volatile boolean fecActive;
+    /** Text or a control character went to the TNC for this link, and no {@code TC} since. */
+    private volatile boolean gaveText;
+    /** The link it was for is over. What the TNC hasn't sent of it, it would send to the next station. */
+    private volatile boolean textLeft;
     /** Of the connected TNC, as in {@link CompatResult#hexFingerprint}. */
     private volatile String fingerprint;
     private volatile FecAbility fec = FEC_WITH_PD_BUG;
@@ -194,8 +198,22 @@ final class Pk900ModemDriver implements ModemDriver {
     public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
         this.listener = listener;
+        String own = PactorCall.single(callsign);
         try {
-            TncInitializer.InitResult result = reach(callsign, options, prompts, false);
+            if (PactorCall.tooLong(own)) {
+                prompts.warn("Callsign too long", "The PK-900 takes at most " + PactorCall.MOST + " characters as your "
+                        + "callsign for Pactor, and " + own + " has " + own.length() + ".\n"
+                        + "Change Local callsign under Settings → Program, then connect again.");
+                return OpenResult.cancelled();
+            }
+            if (callsign != null && !own.equalsIgnoreCase(callsign.strip())) {
+                debugLog.info("Callsign " + callsign.strip() + " trimmed to " + own);
+                prompts.warn("Callsign trimmed", "The PK-900 only supports Pactor on port 1, and MYPTCALL does not "
+                        + "accept the dual-port callsign format.\n"
+                        + "Using " + own + " instead of " + callsign.strip() + ".\n\n"
+                        + "To stop this message, change Local callsign under Settings → Program.");
+            }
+            TncInitializer.InitResult result = reach(own, options, prompts, false);
             if (result == null) {
                 return OpenResult.cancelled();
             }
@@ -234,7 +252,7 @@ final class Pk900ModemDriver implements ModemDriver {
         type.calls(initializer.settings().now().get(Setting.CALL_SECONDS));
         learnOnAir(initializer.settings().now());
         HostSession connected = session;
-        link = new Pk900Link(listener, this::linkState, this::restoreListenSoon, debugLog, monitorNote);
+        link = new Pk900Link(listener, this::linkState, this::linkOver, debugLog, monitorNote);
         connected.addListener(link::hostEvent);
         String callsign = readCallsign(connected);
         fingerprint = result.compat.hexFingerprint();
@@ -256,18 +274,26 @@ final class Pk900ModemDriver implements ModemDriver {
                         + "Continue connecting?");
     }
 
-    /** {@code ML} query. Empty when it can't be read, which doesn't stop the connect. */
+    /**
+     * The callsign the TNC uses for Pactor. Without a {@code MYPTCALL} that is {@code MYCALL}. Empty when it can't be
+     * read, which doesn't stop the connect.
+     */
     private String readCallsign(HostSession from) throws InterruptedException {
+        String pactor = askCallsign(from, "Mf", Setting.PACTOR_CALLSIGN);
+        return pactor.isEmpty() ? Setting.first(askCallsign(from, "ML", Setting.CALLSIGN)) : pactor;
+    }
+
+    private String askCallsign(HostSession from, String command, String name) throws InterruptedException {
         try {
-            String value = from.sendCommand("ML", COMMAND_TIMEOUT_MS).text();
-            if (value.toLowerCase(Locale.ROOT).startsWith("mycall")) {
-                value = value.substring("mycall".length()).trim();
+            String value = from.sendCommand(command, COMMAND_TIMEOUT_MS).text().strip();
+            if (value.regionMatches(true, 0, name, 0, name.length())) {
+                value = value.substring(name.length()).strip();
             }
-            debugLog.info("ML query: " + (value.isEmpty() ? "(empty)" : value));
-            // Radio port 2 has its own.
-            return Setting.first(value);
+            value = Setting.named(name).saved(value);
+            debugLog.info(name + " query: " + (value.isEmpty() ? "(empty)" : value));
+            return value;
         } catch (IOException e) {
-            debugLog.info("ML query failed: " + (e.getMessage() == null ? "failed" : e.getMessage()));
+            debugLog.info(name + " query failed: " + reason(e));
             return "";
         }
     }
@@ -396,6 +422,30 @@ final class Pk900ModemDriver implements ModemDriver {
         return found;
     }
 
+    /** After a call or a link, on the session's reader thread. */
+    private void linkOver() {
+        if (gaveText) {
+            textLeft = true;
+        }
+        restoreListenSoon();
+    }
+
+    /**
+     * A real TNC keeps what it hasn't sent when a link ends, says {@code Transmit data remaining}, and sends it to the
+     * next station it is linked with, or in the next FEC. So this empties it first. Caller holds the action lock.
+     */
+    private void dropTextLeft() throws IOException, InterruptedException {
+        if (textLeft) {
+            command("TC");
+            debugLog.info("Emptied the TNC, in case it still had text for the last station");
+        }
+    }
+
+    private void emptied() {
+        gaveText = false;
+        textLeft = false;
+    }
+
     /** After a call, a link or an FEC send. Not on the caller's thread, which may be the reader's. */
     private void restoreListenSoon() {
         try {
@@ -409,6 +459,12 @@ final class Pk900ModemDriver implements ModemDriver {
         try {
             begin();
             try {
+                try {
+                    dropTextLeft();
+                } catch (IOException e) {
+                    // The next call, FEC send or text tries again.
+                    debugLog.info("The TNC wasn't emptied: " + reason(e));
+                }
                 if (!busy()) {
                     applyListen();
                 }
@@ -431,8 +487,13 @@ final class Pk900ModemDriver implements ModemDriver {
 
     @Override
     public void call(String callsign, boolean longPath) throws IOException, InterruptedException {
+        if (PactorCall.tooLong(callsign)) {
+            throw new IOException("The PK-900 can call a callsign of at most " + PactorCall.MOST + " characters, and "
+                    + callsign + " has " + callsign.length() + ". Nothing was sent.");
+        }
         begin();
         try {
+            dropTextLeft();
             // Before the command, so an answer can't come first.
             Pk900Link current = linkOrFail();
             current.calling();
@@ -495,7 +556,7 @@ final class Pk900ModemDriver implements ModemDriver {
         byte[] data = data(text);
         begin();
         try {
-            send(data);
+            sendInLink(data);
         } finally {
             action.unlock();
         }
@@ -518,7 +579,7 @@ final class Pk900ModemDriver implements ModemDriver {
     private void sendWith(String text, byte control) throws IOException, InterruptedException {
         begin();
         try {
-            send(data(text, control));
+            sendInLink(data(text, control));
         } finally {
             action.unlock();
         }
@@ -537,7 +598,7 @@ final class Pk900ModemDriver implements ModemDriver {
                 command("AG");
             }
             command("TC");
-            send(data(farewell, CTRL_D));
+            sendInLink(data(farewell, CTRL_D));
             return (take ? "AG, TC, then " : farewell.isEmpty() ? "TC then " : "TC, then ")
                     + (farewell.isEmpty() ? "" : farewell + " + ") + "CTRL-D ($04)";
         } finally {
@@ -550,7 +611,7 @@ final class Pk900ModemDriver implements ModemDriver {
         begin();
         try {
             command("TC");
-            send(new byte[] {CTRL_Z});
+            sendInLink(new byte[] {CTRL_Z});
         } finally {
             action.unlock();
         }
@@ -612,6 +673,7 @@ final class Pk900ModemDriver implements ModemDriver {
         begin();
         try {
             Pk900Link current = linkOrFail();
+            dropTextLeft();
             fecActive = true;
             startFec(current, command, data);
         } catch (IOException | InterruptedException | RuntimeException e) {
@@ -978,6 +1040,8 @@ final class Pk900ModemDriver implements ModemDriver {
             HostSession.CommandResponse response = open().sendCommand(command, COMMAND_TIMEOUT_MS);
             if (!response.ok()) {
                 debugLog.info("Stop: " + refused(command, response).getMessage());
+            } else if (command.equals("TC")) {
+                emptied();
             }
             return true;
         } catch (IOException e) {
@@ -1115,9 +1179,8 @@ final class Pk900ModemDriver implements ModemDriver {
             List<Difference> found = new ArrayList<>();
             for (Setting setting : Setting.ALL) {
                 String has = now.get(setting.key());
-                String before = backup.values().get(setting.key());
-                boolean empty = setting.kind() == Setting.Kind.CALLSIGN && "".equals(before);
-                if (has != null && before != null && !empty && !before.equals(has)) {
+                String before = setting.saved(backup.values().get(setting.key()));
+                if (has != null && before != null && !before.equals(has)) {
                     found.add(new Difference(setting.key(), Parameters.name(setting.key()), has, before));
                 }
             }
@@ -1255,10 +1318,23 @@ final class Pk900ModemDriver implements ModemDriver {
         if (!response.ok()) {
             throw refused(command, response);
         }
+        if (command.equals("TC")) {
+            emptied();
+        }
     }
 
     private static IOException refused(String command, HostSession.CommandResponse response) {
         return new IOException(command + " failed, status=0x" + Integer.toHexString(response.statusCode));
+    }
+
+    /** To the other station. Without a link, the TNC would keep it for the next one. Caller holds the action lock. */
+    private void sendInLink(byte[] data) throws IOException, InterruptedException {
+        if (!linkOrFail().linked()) {
+            throw new IOException("The link is over, so nothing was sent.");
+        }
+        dropTextLeft();
+        gaveText = true;
+        send(data);
     }
 
     private void send(byte[] data) throws IOException, InterruptedException {

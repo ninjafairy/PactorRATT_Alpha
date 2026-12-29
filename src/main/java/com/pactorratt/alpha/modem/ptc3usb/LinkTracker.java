@@ -25,8 +25,11 @@ final class LinkTracker {
     static final long CALL_START_MS = 6_000;
     /** How long the status may show no link before that counts. The words about it can come a moment later. */
     static final long NOT_LINKED_MS = 2_000;
-    /** How long a call may still show after the modem said that it is over. It took 2.2 s. */
-    private static final long CALL_END_MS = 8_000;
+    /**
+     * How long a call may still show after the modem said that it is over. It sends its callsign in Morse then
+     * ({@code CWID}): 3.4 s for five characters at 100 a minute, and 26 s for eight at 40, the slowest.
+     */
+    static final long MORSE_ID_MS = 30_000;
 
     private final ModemListener listener;
     private final DebugLog debugLog;
@@ -185,7 +188,7 @@ final class LinkTracker {
         }
         last = now;
         if (calling && callEnd != null
-                && (state.mode() != Mode.ARQ || System.nanoTime() - callEndSince > CALL_END_MS * 1_000_000)) {
+                && (state.mode() != Mode.ARQ || System.nanoTime() - callEndSince > MORSE_ID_MS * 1_000_000)) {
             calling = false;
             listener.callFailed(callEnd);
         }

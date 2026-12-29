@@ -103,7 +103,7 @@ The two delays, as an example. Clicking a row opens a popup with the manual's te
 
 **Shown in grey, because PactorRATT needs them as they are:** `LOCK`, `BOX`, `REMOTE`, `CMSG`, `HCR`, `PDUPLEX`, `PTCHN`, `STATUS`, `TERM`, `TNC`, `SERBAUD`, `ESCCHR`.
 
-**Manual text:** in `manual.txt` in each driver's resources, from that model's own manual, credited to SCS. It can be replaced without touching code. For `TONES` it also has the PTC-IIpro's text, because 3 to 5 are only in that manual. The PTC-II's firmware 4.1 has them too, and Pactor-III needs one of them.
+**Manual text:** in `manual.txt` in each driver's resources, from that model's own manual, credited to SCS. It can be replaced without touching code. For `TONES` it also has the PTC-IIpro's text, because 3 to 5 are only in that manual. The PTC-II's firmware 4.1 has them too, and Pactor-III needs one of them. Since 2026-12-28 PactorRATT sets 4 when the user hasn't chosen anything.
 
 ## Restoring a backup
 

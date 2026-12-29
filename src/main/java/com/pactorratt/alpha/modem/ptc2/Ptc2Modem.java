@@ -179,6 +179,12 @@ public final class Ptc2Modem implements ModemType {
         return (int) Math.ceil(callTries * CYCLE_SECONDS);
     }
 
+    /** Its Morse ID. */
+    @Override
+    public int signOffSeconds() {
+        return (int) (LinkTracker.MORSE_ID_MS / 1_000);
+    }
+
     @Override
     public String how(ModemAction action) {
         return switch (action) {

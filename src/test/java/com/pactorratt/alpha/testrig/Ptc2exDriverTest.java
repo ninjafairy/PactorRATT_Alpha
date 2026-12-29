@@ -67,6 +67,11 @@ class Ptc2exDriverTest {
     Path folder;
     private final SimAir[] air = SimAir.pair();
     private final SimPtc2 modem = new SimPtc2(air[0]).model("D");
+
+    {
+        // What the driver would set, and what both real ones here have. ScsTonesTest is about the others.
+        modem.set("TONES", "4");
+    }
     private final Ptc2exModem type = new Ptc2exModem();
     private final OptionValues options = new OptionValues();
     private final RecordingListener heard = new RecordingListener();
@@ -432,19 +437,19 @@ class Ptc2exDriverTest {
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
     }
 
-    /** A new modem has {@code TONES} at 0, and never links at Pactor-III like that (manual, 6.96). */
+    /** With {@code TONES} at 0, as in a new modem, it never links at Pactor-III (manual, 6.96). The user can choose that. */
     @Test
     void theLogSaysWhyNoLinkGetsToPactorThree() throws Exception {
         modem.licensed();
         for (String tones : List.of("0", "2", "3", "4")) {
             notes.clear();
-            modem.set("TONES", tones);
+            init("TONES = " + tones);
             assertTrue(open().connected());
             driver.close(false);
             assertEquals(Integer.parseInt(tones) < 3, notes.stream().anyMatch(note -> note.startsWith("TONES is")), tones);
         }
         notes.clear();
-        modem.set("TONES", "0");
+        init("TONES = 0");
         options.set(Ptc2exModem.HIGHEST_LEVEL, "Pactor-II");
         assertTrue(open().connected());
         assertTrue(notes.stream().noneMatch(note -> note.startsWith("TONES is")), notes.toString());

@@ -461,19 +461,23 @@ public final class AppController {
         if (u.isEmpty()) {
             return null;
         }
-        for (Buddy buddy : configStore.loadBuddyList()) {
-            if (u.equals(buddy.callsign())) {
-                return buddy;
+        try {
+            for (Buddy buddy : configStore.loadBuddyList()) {
+                if (u.equals(buddy.callsign())) {
+                    return buddy;
+                }
             }
+        } catch (IOException e) {
+            debugLog.info("Could not read the buddies: " + e);
         }
         return null;
     }
 
     /**
-     * Insert a new buddy at the top, or update an existing callsign's name in place.
+     * Insert a new buddy at the top, or update an existing callsign's name and note in place.
      * @return a warning to keep the dialog open, or null when saved
      */
-    public String saveBuddy(String call, String name) {
+    public String saveBuddy(String call, String name, String note) {
         if (call != null && call.indexOf('|') >= 0) {
             return "Callsign cannot contain |.";
         }
@@ -488,7 +492,12 @@ public final class AppController {
         if (nameError != null) {
             return nameError;
         }
+        String noteError = Buddy.noteError(note);
+        if (noteError != null) {
+            return noteError;
+        }
         String cleanName = name == null ? "" : name.trim();
+        String cleanNote = note == null ? "" : note.trim();
         try {
             configStore.ensureBuddiesFile();
             List<Buddy> buddies = configStore.loadBuddyList();
@@ -499,7 +508,7 @@ public final class AppController {
                     break;
                 }
             }
-            Buddy saved = new Buddy(u, cleanName);
+            Buddy saved = new Buddy(u, cleanName, cleanNote);
             if (index >= 0) {
                 buddies.set(index, saved);
             } else {
@@ -511,8 +520,8 @@ public final class AppController {
             }
             return null;
         } catch (IOException e) {
-            debugLog.info("Could not save buddy: " + e.getMessage());
-            return "Could not save buddy.";
+            debugLog.info("Could not save buddy: " + e);
+            return "Not saved: buddies.json can't be read or written. The file was left as it is.";
         }
     }
 
@@ -572,9 +581,14 @@ public final class AppController {
         return call == null ? "" : call.trim().toUpperCase(Locale.ROOT);
     }
 
+    /** The saved callsign, or while connected what the modem made of it. Empty when none is saved. */
     private String ownCallsign() {
         String own = config.getCallsign();
-        return own == null ? "" : own.trim().toUpperCase(Locale.ROOT);
+        if (own == null || own.isBlank()) {
+            return "";
+        }
+        String used = tncMycall;
+        return (used == null || used.isBlank() ? own : used).trim().toUpperCase(Locale.ROOT);
     }
 
     private DebugSettingsDialog debugSettingsDialog;
@@ -955,7 +969,7 @@ public final class AppController {
         });
     }
 
-    /** Program callsign, or the TNC {@code MYCALL} when Program is blank. */
+    /** Program callsign, or the modem's own when Program is blank. */
     private String closeSignoffText() {
         String call = ownCallsign();
         if (call.isEmpty() && tncMycall != null) {
@@ -2635,6 +2649,13 @@ public final class AppController {
         }
     }
 
+    /** Redraws the buddies after the name width changes in Program settings. */
+    public void refreshBuddies() {
+        if (mainWindow != null) {
+            mainWindow.refreshBuddies();
+        }
+    }
+
     /** Redraws the frequency after its unit changes in Program settings. */
     public void refreshFrequencyUnit() {
         if (mainWindow != null) {
@@ -2905,7 +2926,8 @@ public final class AppController {
             return;
         }
 
-        int epoch = beginCalling((longPath ? "!" : "") + call, modemType().noAnswerSeconds());
+        int epoch = beginCalling((longPath ? "!" : "") + call,
+                modemType().noAnswerSeconds() + modemType().signOffSeconds());
         if (listenWindow != null && listenWindow.isDisplayable()) {
             listenWindow.uncheckAway();
         }

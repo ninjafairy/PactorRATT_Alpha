@@ -173,6 +173,7 @@ The field is a row of its own on the main window, `FrequencyRow` in `ui`. The ru
 - The range is 1 to 500 MHz. A number typed in the wrong unit is then always out of range, so it is refused.
 - The band shows beside the field (`20M`), or a dash outside the ham bands.
 - Only a period is accepted as the decimal point. Commas are refused.
+- In MHz a second period is left out, here and in Log QSO: `14.088.37` is 14.08837. In kHz it is refused.
 - The last value is remembered between runs.
 - It is the radio's dial frequency, with no offset for the TNC's audio tones.
 

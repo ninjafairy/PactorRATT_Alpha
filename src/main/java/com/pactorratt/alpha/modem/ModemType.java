@@ -63,6 +63,14 @@ public interface ModemType {
     int noAnswerSeconds();
 
     /**
+     * How long it can go on sending after that at most, such as its callsign in Morse. The driver says when the call is
+     * really over ({@link ModemListener#callFailed}), and the program only says so itself after both times.
+     */
+    default int signOffSeconds() {
+        return 0;
+    }
+
+    /**
      * How the modem does it, such as the commands it is sent. The program puts this after its own
      * explanation in a button's tip. Empty when there is nothing to add.
      */

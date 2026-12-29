@@ -19,7 +19,7 @@ The PTC-II's and PTC-IIe's drivers put the settings back before they leave Hostm
 | What | How | Manual |
 |---|---|---|
 | Model | The letter B. Any other SCS modem is named, or asked about | 6.107 |
-| `TONES` | 0 to 5 are all in this manual, so the editor quotes only this one, and marks 4 as recommended. The tip for the highest Pactor level says that Pactor-III needs 3, 4 or 5 | 6.97 |
+| `TONES` | 0 to 5 are all in this manual, so the editor quotes only this one, and marks 4 as recommended. The driver sets 4 unless the user chose another, because Pactor-III needs 3, 4 or 5 | 6.97 |
 | `REMOTE` | Can also be 2, which lets a linked station tune the radio. It is 0 while connected, and gets its 2 back | 6.82 |
 | Commands the user writes | `OFF` switches the modem off, and `@F1` starts to receive FAX, which blocks Pactor. Both are refused in macros and the Debug Monitor. `@F0`, which ends FAX, isn't | 6.68, 10.4.21 |
 | Settings editor | A change while connected counts from the next connect, where it is checked at the prompt. It can count at once when a log has shown that this modem changes its settings in Hostmode: `SHOWN_IN_HOSTMODE` in `Parameters` | |
@@ -54,10 +54,11 @@ Compared, and the same in both manuals: the limits, choices and factory values o
 | It finds the speed itself (`SERBAUD` is auto), and wasn't switched off with `OFF` | No answer. After `OFF`, the first try may only wake it | TX lines without RX |
 | Its firmware is 4.0 or later | Settings that it doesn't have are left out | `ERROR` in the answer to a setting |
 | Disconnecting takes less than the 6 s that the program waits when it closes. At 9600 baud it should be 1 to 3 s, but about 6 s after a typed command or a macro, because all settings are read then | The rest is put back at the next connect | The end is missing |
+| With `STATUS` 2, channel 255 lists channel 254 after each change of the status (10.6.1). The other two do | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
 
 A P4dragon in its PTC compatibility mode 2 may call itself a PTC-IIpro, and then gets this driver.
 
-**Pactor-III** isn't in the table because the manual is clear: with a license but `TONES` at 0, as in a new modem, links stop at Pactor-II (6.97). Look at `TONES` first when someone says that Pactor-III doesn't work.
+**Pactor-III** isn't in the table because the manual is clear: with a license but `TONES` at 0, as in a new modem, links stop at Pactor-II (6.97). The driver sets 4. Look at `TONES` first when someone says that Pactor-III doesn't work.
 
 **Left out:** commands for the radio (`TRX`) from macros. They are refused, as in the other drivers, though this modem would take `TRX F 14079.0` without leaving Pactor (6.99).
 

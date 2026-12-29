@@ -310,7 +310,7 @@ final class TncInitializer {
                 "CANLINE", "$18"));
         String callsign = config.callsign() == null ? "" : config.callsign().strip().toUpperCase(Locale.ROOT);
         if (!callsign.isEmpty()) {
-            needed.put(Setting.CALLSIGN, callsign);
+            // MYCALL is for packet and the Morse ID. The firmware only looks at it for Pactor when MYPTCALL is empty.
             needed.put(Setting.PACTOR_CALLSIGN, callsign);
         }
         return needed;
