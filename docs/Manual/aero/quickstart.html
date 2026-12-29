@@ -1,0 +1,231 @@
+<!-- One source for both guides. [[pk]] … [[/pk]] is only in the PK one, [[scs]] … [[/scs]] only in the SCS one.
+     {{art:cover}} and the like are drawn by build_aero_quickstarts.py. {{version}} comes from version.properties. -->
+
+<section class="page cover">{{art:cover}}
+  <div class="title">
+    <div class="name">Pactor<b>RATT</b></div>
+    <div class="sub">Quick start: from the box to the air</div>
+    <div class="pill">[[pk]]PK-232 and PK-900[[/pk]][[scs]]SCS PTC and P4dragon[[/scs]]</div>
+  </div>
+  <div class="low"><div>Keyboard to keyboard on HF</div><div>For version {{version}}</div></div>
+</section>
+
+<section class="page">{{art:sky1}}
+  <div class="sheet">
+    <h1>How it works</h1>
+    <div class="glass">
+      <p class="lead">You type in PactorRATT. Your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] turns the text into tones, keys the radio, and turns the tones it hears back into text.</p>
+      {{art:path}}
+      <p class="soft">The [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] does all the radio work. PactorRATT tells it what to do and shows you what it says.</p>
+    </div>
+    <div class="two">
+      <div class="glass"><h2>FEC: talking to everyone</h2>
+        <p>Like a notice on a board. You send, and anyone who listens can read it. Nobody confirms it, so your text goes out more than once.</p>
+        <p><b>Use it for</b> CQ, and to listen around.</p></div>
+      <div class="glass"><h2>ARQ: talking to one station</h2>
+        <p>Like a phone call. Your two stations link up, and every block is checked. One that arrives damaged is sent again, so the text comes through right.</p>
+        <p><b>Use it for</b> a real chat.</p></div>
+    </div>
+    <div class="glass"><h2>Taking turns</h2>
+      <p>In an ARQ link only one station sends at a time. The window always tells you which one you are:</p>
+      {{art:turns}}
+      <p>Hand over the turn when you are done, like saying “over”. In PactorRATT that is a <b>changeover</b>, or CHO.</p>
+    </div>
+    <div class="glass warn"><h2>You are on the air</h2>
+      <p>Your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] keys a real transmitter. Stay at the radio while the program is connected, use a clear frequency, and follow the rules of your license.</p>
+    </div>
+  </div>
+  <div class="foot"><span>PactorRATT quick start</span><span>2</span></div>
+</section>
+
+<section class="page">{{art:sky2}}
+  <div class="sheet">
+    <h1>Set it up once</h1>
+    <div class="glass">
+      <ol class="steps">
+        <li><b>Cables.</b> [[pk]]Connect the TNC to a COM port or a USB serial adapter, and to the radio: receive audio, transmit audio, push-to-talk and ground. On a <b>PK-900</b> the radio goes on <b>port 1</b>. Pactor only works there.[[/pk]][[scs]]Connect the modem to a COM port, a USB serial adapter or by its own USB, and to the radio: receive audio, transmit audio, push-to-talk and ground.[[/scs]]</li>
+        <li><b>Radio.</b> Use SSB, normally upper sideband. Turn speech processing off, and keep the transmit audio low enough that the ALC hardly moves.</li>
+        <li><b>Start the program.</b> The easiest way is the PactorRATT Launcher, because it takes care of Java. Or put the jar in a folder of its own, and with Java 21 or newer:
+<pre>java --enable-native-access=ALL-UNNAMED -jar "C:\Radio\PactorRATT_Alpha.jar"</pre></li>
+        <li><b>The warning.</b> <span class="ui">Risk it for the Biscuit</span> goes on. <span class="ui">Dont break my stuff</span> closes the program.</li>
+      </ol>
+    </div>
+    <div class="wide-l">
+      <div class="glass">
+        <ol class="steps" style="counter-reset: n 4">
+          <li><b>Pick your modem.</b> <span class="ui">Settings → Modem…</span> Choose the [[pk]]PK-232 or PK-900[[/pk]][[scs]]SCS model you have[[/scs]] and its <b>COM port</b>. Leave the rest as it is, then <span class="ui">Save</span>.</li>
+          <li><b>Your callsign.</b> <span class="ui">Settings → Program…</span> Type it in <b>Local callsign</b>, then <span class="ui">Save</span>. [[pk]]A PK TNC takes 8 characters at most, so <code>N0AAA/ZL</code> just fits.[[/pk]]</li>
+        </ol>
+        [[scs]]<p class="soft">The baud rate is already right for the model you pick. A PTC finds the speed once, when it is switched on. So if you change the baud rate, switch the modem off and on.</p>[[/scs]]
+      </div>
+      <div class="win" data-title="Settings — Modem"><img src="pictures/{{kind}}-settings-modem.png" alt="The Modem settings window"></div>
+    </div>
+    <div class="glass tip"><h2>[[pk]]Which TNCs work[[/pk]][[scs]]Which modems work[[/scs]]</h2>
+      [[pk]]<p>Any PK-232 with Pactor: firmware 7.0 of March 1993 or later. An “N” after the date in its start-up text means it came without Pactor. The PK-900 has a driver of its own, marked <b>(untested)</b>, because we have no PK-900 to try it on.</p>[[/pk]]
+      [[scs]]<p>The <b>PTC-II</b> and <b>PTC-IIe</b> are tested on real ones. The PTC-IIex, IIpro, IIusb, IIIusb and the P4dragon are marked <b>(untested)</b>: their drivers were written from SCS’s manuals. If you have one, please try it and send us the log.</p>[[/scs]]
+    </div>
+  </div>
+  <div class="foot"><span>PactorRATT quick start</span><span>3</span></div>
+</section>
+
+<section class="page">{{art:sky3}}
+  <div class="sheet">
+    <h1>Connect</h1>
+    <div class="wide-l">
+      <div class="glass">
+        <p class="lead"><span class="ui">TNC → Connect</span> joins the program and the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]]. Nothing goes on the air yet.</p>
+        <ol class="steps">
+          <li>Switch the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] on.</li>
+          <li>Choose <span class="ui">TNC → Connect</span>. It takes [[pk]]about 10 seconds[[/pk]][[scs]]5 to 10 seconds at 9600 baud[[/scs]].</li>
+          <li>Wait for <b style="color:#008a00">TNC: connected</b>, and look at <b>MYCall:</b>. It should be your callsign.</li>
+        </ol>
+        [[pk]]<p>The first time, PactorRATT checks how your TNC sends FEC. That takes up to 15 seconds and nothing is transmitted, but the TNC makes sound. <b>If VOX keys your radio, turn VOX off first.</b></p>[[/pk]]
+        [[scs]]<p>If the modem is linked or sending when you connect, the program leaves it alone and tells you so.</p>[[/scs]]
+      </div>
+      <div class="win" data-title="PactorRATT_Alpha"><img src="pictures/{{kind}}-main.png" alt="The main window, connected"></div>
+    </div>
+    <div class="glass"><h2>What happens at connect</h2>
+      {{art:connect}}
+      <p>Your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] gets its own settings back when you disconnect or close the program. After a crash that happens at the next connect. So always leave with <span class="ui">File → Exit</span>.</p>
+    </div>
+    <div class="glass"><h2>If it doesn’t connect</h2>
+      <table><tr><th style="width:38%">You see</th><th>Try this</th></tr>
+        <tr><td>Select a COM port…</td><td>Pick the port under <span class="ui">Settings → Modem…</span></td></tr>
+        <tr><td>[[pk]]Could not enter Host Mode[[/pk]][[scs]]No answer from a PTC…[[/scs]]</td><td>Is it switched on, and is it the right COM port? Switch it off and on again, then connect.</td></tr>
+        <tr><td>Failed to open COM port</td><td>Another program has the port. Close it.</td></tr>
+        <tr><td>MYCall: is wrong</td><td>Set your callsign, then <span class="ui">TNC → Disconnect</span> and connect again.</td></tr>
+        [[pk]]<tr><td>This is a PK-900… or PK-232…</td><td>Pick the other one under <span class="ui">Settings → Modem…</span></td></tr>[[/pk]]
+        [[scs]]<tr><td>This is a PTC-IIe… or another model</td><td>Pick that model under <span class="ui">Settings → Modem…</span></td></tr>[[/scs]]
+      </table>
+    </div>
+  </div>
+  <div class="foot"><span>PactorRATT quick start</span><span>4</span></div>
+</section>
+
+<section class="page">{{art:sky1}}
+  <div class="sheet">
+    <h1>Listen, and call CQ</h1>
+    <div class="glass">
+      <p class="lead">The FEC window opens by itself after you connect. If you close it, <span class="ui">FEC/Monitor</span> on the main window brings it back. Any Pactor your radio hears shows up here.</p>
+    </div>
+    <div class="win mid" data-title="PtR FEC"><div class="shot"><img src="pictures/{{kind}}-fec.png" alt="The FEC window">{{pins:fec}}</div></div>
+    <div class="wide-l">
+      <div class="glass">
+        <ol class="pins">
+          <li><b>Transcript.</b> Everything heard, and what you sent.</li>
+          <li><b>Compose.</b> Type here and press <b>Enter</b>. That puts the text in the buffer. It isn’t sent yet.</li>
+          <li><b>Buffer.</b> What waits to be sent.</li>
+          <li><b>Send FEC</b> sends the buffer and then stops.</li>
+          <li><b>CQ</b> sends your CQ text. Right-click it to write that text.</li>
+          <li><b>FEC mode.</b> [[pk]]<b>Normal</b> is right to start with. <b>Fast</b> repeats less, and <b>200 baud</b> needs a good signal.[[/pk]][[scs]]<b>Normal</b> is right to start with, and every Pactor station can read it. <b>Custom</b> offers more speed or more repeats.[[/scs]]</li>
+        </ol>
+      </div>
+      <div class="glass tip"><h2>Who is out there?</h2>
+        <p>The <b>Stations</b> list on the main window fills by itself while you listen.</p>
+        <ul class="dots"><li><b>Heard:</b> sent the line you received.</li><li><b>Mentioned:</b> named in it.</li>[[pk]]<li><b>Connect:</b> being called by someone.</li>[[/pk]]<li><b>Buddies:</b> yours to keep, with a name and a note.</li></ul>
+        <p><b>Careful:</b> a double-click on a callsign calls that station at once.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>PactorRATT quick start</span><span>5</span></div>
+</section>
+
+<section class="page">{{art:sky2}}
+  <div class="sheet">
+    <h1>Your first contact</h1>
+    <div class="glass">
+      <ol class="steps">
+        <li>Type the other station’s callsign in <b>Callsign:</b> on the main window, and press <span class="ui">Begin ARQ</span>. Your radio calls until it answers, for up to [[pk]]a minute[[/pk]][[scs]]a minute and a half[[/scs]]. <span class="ui">Cancel</span> stops it.</li>
+        <li>When you are linked, the ARQ window opens. You called, so you send first. Type, and press <b>Enter</b>.</li>
+        <li>Done? <span class="ui">CHO after traffic</span> hands over the turn. Now the other station types.</li>
+        <li>What you type while you receive waits in the buffer, and goes out on your next turn.</li>
+        <li>Say 73, then <span class="ui">Disc. when finished</span> sends the rest and ends the link.</li>
+      </ol>
+    </div>
+    <div class="win mid" data-title="PtR ARQ – N0BBB"><div class="shot"><img src="pictures/{{kind}}-arq-iss.png" alt="The ARQ window during a link">{{pins:arq}}</div></div>
+    <div class="two">
+      <div class="glass">
+        <ol class="pins">
+          <li><b>ISS</b> you send, <b>IRS</b> you receive.</li>
+          <li><b>The chip</b> shows how the link is doing.</li>
+          <li><b>Changeover:</b> hand over the turn.</li>
+          <li><b>Disconnect:</b> end the link.</li>
+          <li><b>Emergency:</b> when nothing else works.</li>
+        </ol>
+      </div>
+      <div class="glass tip"><h2>When someone calls you</h2>
+        <p>The ARQ window opens by itself, and you are the one receiving. Wait for your turn, or press <span class="ui">Seize</span> to take it.</p>
+        [[scs]]<p>After a call or a link, the modem sends your callsign in Morse. That is its ID, and it takes a few seconds.</p>[[/scs]]
+        [[pk]]<p>No answer? Check the frequency and try again. <b>Longpath?</b> is for a station on the far side of the world.</p>[[/pk]]
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>PactorRATT quick start</span><span>6</span></div>
+</section>
+
+<section class="page">{{art:sky3}}
+  <div class="sheet">
+    <h1>Read the link at a glance</h1>
+    <div class="glass">
+      <table><tr><th style="width:1.35in">The chip</th><th>What it means</th></tr>
+        [[scs]]<tr><td><span class="chip" style="background:#4fc3f7">LISTENING</span></td><td>Waiting for a signal. Nothing is being sent.</td></tr>
+        <tr><td><span class="chip" style="background:#4fc3f7">PHASING</span></td><td>Calling, or two stations finding each other’s rhythm.</td></tr>[[/scs]]
+        [[pk]]<tr><td><span class="chip" style="background:#4fc3f7">PHASING</span></td><td>In the FEC window: listening, and waiting for a signal. In a call: two stations finding each other’s rhythm.</td></tr>[[/pk]]
+        <tr><td><span class="chip" style="background:#66bb6a">TRAFFIC</span></td><td>Text is going through. All is well.</td></tr>
+        <tr><td><span class="chip" style="background:#8ecae6">IDLE</span></td><td>Linked, but nobody is sending text right now.</td></tr>
+        <tr><td><span class="chip" style="background:#ffee58">CHO</span></td><td>The turn is being handed over.</td></tr>
+        <tr><td><span class="chip" style="background:#ffa726">RQ</span></td><td>A block is being repeated. Now and then is normal.</td></tr>
+        <tr><td><span class="chip" style="background:#ff6b6b">ERROR</span></td><td>A block arrived damaged. If it stays, the signal is too weak or disturbed.</td></tr>
+      </table>
+    </div>
+    <div class="glass warn"><h2>Getting off the air</h2>
+      <table style="font-size:10pt"><tr><th style="width:33%">Button</th><th>What it does</th></tr>
+        <tr><td><b>Disc. when finished</b></td><td>Sends what is left, then ends the link. The polite way.</td></tr>
+        <tr><td><b>Disconnect now</b></td><td>Drops unsent text and ends the link.</td></tr>
+        <tr><td><b>Abort</b>, pressed twice</td><td>Cuts the link or FEC without a goodbye. The first press only arms it.</td></tr>
+        [[pk]]<tr><td><b>TNC → XMIT Inhibit</b></td><td>Keeps the TNC from keying the radio at all, until you turn it off.</td></tr>[[/pk]]
+      </table>
+      <p><b>If the radio keeps transmitting whatever you press, switch the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] off.</b></p>
+    </div>
+    <div class="two">
+      [[pk]]<div class="glass"><h2>Speed</h2><p>Pactor-I runs at 100 or 200 baud. Your TNC picks the speed by itself and drops back when the signal gets worse. Compression is on, so plain text goes faster still.</p></div>[[/pk]]
+      [[scs]]<div class="glass"><h2>Speed</h2><p>Every link starts in Pactor-I. If both modems can, it goes up to Pactor-II by itself after about a second, and to Pactor-III if yours has a license.</p></div>[[/scs]]
+      <div class="glass"><h2>Your text</h2><p>Use plain letters, digits and signs. Accents and emoji can’t be sent, and arrive as “?”. <span class="ui">Save transcript</span> keeps a chat. The program doesn’t save it by itself.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>PactorRATT quick start</span><span>7</span></div>
+</section>
+
+<section class="page">{{art:sky1}}
+  <div class="sheet">
+    <h1>Good to know</h1>
+    <div class="glass"><h2>[[pk]]Talking to a station with an SCS modem[[/pk]][[scs]]Talking to a station with a PK-232[[/scs]]</h2>
+      [[pk]]<p>The two put their signal in a different place above the dial. A PK TNC is centered on 2,210 Hz, and an SCS modem goes by its <code>TONES</code> setting. So with both dials on the same number, you usually miss each other. On upper sideband, set your dial like this:</p>
+      <table><tr><th style="width:46%">Their TONES</th><th style="width:22%">Their center</th><th>Your dial</th></tr>
+        <tr><td><b>4</b>. PactorRATT sets this</td><td>1,500 Hz</td><td><b>710 Hz lower</b> than theirs</td></tr>
+        <tr><td><b>0</b> or 3. A new PTC has 0</td><td>1,300 Hz</td><td><b>910 Hz lower</b> than theirs</td></tr>
+        <tr><td><b>1</b></td><td>2,200 Hz</td><td>The same as theirs</td></tr></table>[[/pk]]
+      [[scs]]<p>The two put their signal in a different place above the dial. A PK-232 is centered on 2,210 Hz, and your modem goes by its <code>TONES</code> setting. So with both dials on the same number, you usually miss each other. On upper sideband, set your dial like this:</p>
+      <table><tr><th style="width:46%">Your TONES</th><th style="width:22%">Your center</th><th>Your dial</th></tr>
+        <tr><td><b>4</b>. PactorRATT sets this</td><td>1,500 Hz</td><td><b>710 Hz higher</b> than theirs</td></tr>
+        <tr><td><b>0</b> or 3</td><td>1,300 Hz</td><td><b>910 Hz higher</b> than theirs</td></tr>
+        <tr><td><b>1</b></td><td>2,200 Hz</td><td>The same as theirs</td></tr></table>
+      <p>Pactor-III needs 3, 4 or 5. You can change it under <span class="ui">Settings → Modem… → Edit modem settings…</span></p>[[/scs]]
+    </div>
+    <div class="two">
+      [[pk]]<div class="glass"><h2>Portable callsigns</h2><p><code>N0AAA/P</code> and <code>ZL/N0AAA</code> work, up to 8 characters in all. If you type the same call twice, as in <code>N0AAA/N0AAA</code>, one is used and a message tells you.</p></div>
+      <div class="glass"><h2>Your TNC’s mailbox</h2><p>If the TNC’s own MailDrop is on, it can answer callers for you. The ARQ window then shows a button to turn it off.</p></div>[[/pk]]
+      [[scs]]<div class="glass"><h2>Audio level</h2><p>An SCS modem has two transmit levels: <b>FSK</b> for Pactor-I and <b>PSK</b> for Pactor-II and III. Both are under <span class="ui">Settings → Modem…</span> Leave them empty to use the modem’s own.</p></div>
+      <div class="glass"><h2>Calls never link?</h2><p>If only long path calls work, the modem’s delays are too long. Under <span class="ui">Edit modem settings…</span> set <code>TXDELAY</code> to 4 and <code>CSDELAY</code> to 5.</p></div>[[/scs]]
+    </div>
+    <div class="glass"><h2>Where things are kept</h2>
+      <p>Everything is in the <code>config</code> folder next to the program: your settings, buddies, macros, and a backup of your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]]’s settings from each of the last five connects. To move to another PC, copy the whole folder.</p>
+    </div>
+    <div class="glass tip"><h2>On the air in one minute</h2>
+      {{art:minute}}
+      <p>There is much more in the operator manual: macros, logging to DXKeeper, on-air reports and every setting. Questions, or something broke? <span class="ui">Help → About</span> shows where to write.</p>
+    </div>
+    <div style="flex:1"></div>
+  </div>
+  <div class="foot"><span>PactorRATT quick start</span><span>8</span></div>
+</section>

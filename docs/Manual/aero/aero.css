@@ -1,0 +1,70 @@
+/* The look of the two quick start guides: glass, sky and grass, in PactorRATT's blue, with the colours its status chip has. */
+@page { size: 8.5in 11in; margin: 0; }
+:root {
+  --navy: #0b2f7a; --blue: #0a5bd3; --sky: #16a5ea; --aqua: #3fd0ee; --mist: #e9f8ff;
+  --leaf: #3f9b2f; --lime: #a6dc3c; --alpha: #d8202b; --ink: #12314f; --soft: #45627d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font: 10.6pt/1.46 "Segoe UI", Corbel, "Trebuchet MS", sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { position: relative; width: 8.5in; height: 11in; overflow: hidden; break-after: page; }
+.page:last-child { break-after: auto; }
+.art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sheet { position: absolute; left: .62in; right: .62in; top: .5in; bottom: .72in; display: flex; flex-direction: column; gap: .15in; }
+
+/* A pane of glass: light on top, a bright edge, and a soft shadow below. */
+.glass { position: relative; border-radius: 16px; padding: .16in .22in .17in; border: 1.4px solid #ffffff;
+  background: linear-gradient(180deg, rgba(255,255,255,.97) 0%, rgba(246,252,255,.94) 46%, rgba(228,245,254,.92) 100%);
+  outline: 1px solid rgba(10,91,211,.20); }
+.glass > :first-child { margin-top: 0; } .glass > :last-child { margin-bottom: 0; }
+
+/* Headings on a gel bar, with the highlight in its upper half. */
+h1 { margin: 0; padding: .085in .26in .1in; border-radius: 999px; color: #fff; font-weight: 600; font-size: 19.5pt; line-height: 1.2; letter-spacing: .1px;
+  border: 1.4px solid rgba(255,255,255,.95); outline: 1px solid #07419b;
+  background: linear-gradient(180deg, #7fd3f7 0%, #38ace9 48%, #0b7dd6 50%, #0a63c4 78%, #2fa7e8 100%); }
+h1 small { font-weight: 400; font-size: 11pt; margin-left: .1in; opacity: .96; }
+h2 { margin: .1in 0 .03in; font-size: 13pt; font-weight: 600; color: var(--navy); line-height: 1.25; }
+p { margin: .05in 0; } b { color: #0a3d8f; } .soft { color: var(--soft); }
+.lead { font-size: 11.6pt; }
+code { font: 9.4pt Consolas, monospace; background: #e4f1fb; border-radius: 4px; padding: 0 4px; color: #0b2f7a; }
+pre { margin: .06in 0; font: 8.9pt/1.4 Consolas, monospace; background: #0d2c57; color: #e8f6ff; border-radius: 9px; padding: .08in .13in; white-space: pre-wrap; }
+.ui { font-weight: 600; color: #07419b; white-space: nowrap; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: .16in; } .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: .13in; }
+.wide-l { display: grid; grid-template-columns: 1.2fr 1fr; gap: .18in; align-items: start; }
+
+ol.steps { list-style: none; margin: .05in 0; padding: 0; counter-reset: n; }
+ol.steps > li { position: relative; padding: .025in 0 .065in .44in; counter-increment: n; min-height: .34in; }
+ol.steps > li::before { content: counter(n); position: absolute; left: 0; top: .015in; width: .3in; height: .3in; border-radius: 50%; color: #fff; font-weight: 700; font-size: 11pt; line-height: .285in; text-align: center;
+  border: 1px solid #fff; outline: 1px solid #2f7a22; background: radial-gradient(circle at 35% 25%, #f1ffd6 0%, #b5e55a 26%, #62b82f 62%, #35851f 100%); text-shadow: 0 1px 1px #2a6a19; }
+ul.dots { margin: .04in 0; padding-left: .2in; } ul.dots li { margin: .028in 0; } ul.dots li::marker { color: var(--sky); }
+
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 9.9pt; line-height: 1.38; }
+th { text-align: left; font-weight: 600; color: #fff; padding: .05in .1in; background: linear-gradient(180deg, #55b9ee, #1382d8 52%, #0a6bca); }
+th:first-child { border-radius: 9px 0 0 0; } th:last-child { border-radius: 0 9px 0 0; }
+td { padding: .05in .1in; vertical-align: top; border-bottom: 1px solid #cfe6f5; background: rgba(255,255,255,.72); }
+
+.warn { border-color: #fff; outline-color: #d79a00; background: linear-gradient(180deg, #fffdf0, #fff2bf); } .warn h2 { color: #8a4b00; margin-top: 0; }
+.tip { background: linear-gradient(180deg, #fbfff2, #e6f7c9); outline-color: #7cb342; } .tip h2 { color: #2f6f1f; margin-top: 0; }
+
+/* The real windows, in a frame of Aero glass. */
+.win { position: relative; border-radius: 9px 9px 6px 6px; padding: 24px 6px 6px; border: 1px solid #2b5d8c; background: linear-gradient(180deg, #d9effc 0, #a9d5f2 11px, #86bfe6 12px, #b9dcf3 24px, #a7d1ee 100%); }
+.win::before { content: attr(data-title); position: absolute; left: 11px; top: 4px; font-size: 8.4pt; color: #06264d; }
+.win::after { content: "\2013\2003\25A1\2003\2715"; position: absolute; right: 8px; top: 3px; font-size: 7.6pt; line-height: 15px; color: #fff; background: linear-gradient(180deg, #e99a86, #c94b2e 50%, #b5361a); border: 1px solid #7a2414; border-radius: 0 0 4px 4px; padding: 0 7px; }
+.win.mid { width: 5.75in; align-self: center; } .shot { position: relative; }
+.win img { display: block; width: 100%; border: 1px solid #5d86aa; }
+.pin { position: absolute; width: .235in; height: .235in; margin: -.117in 0 0 -.117in; border-radius: 50%; color: #fff; font-weight: 700; font-size: 9.4pt; line-height: .22in; text-align: center; border: 1px solid #fff; outline: 1px solid #8e1118; background: radial-gradient(circle at 35% 25%, #ffd9d3 0%, #f4695f 32%, #d8202b 68%, #9c0f18 100%); z-index: 3; }
+ol.pins { list-style: none; margin: .03in 0; padding: 0; counter-reset: p; } ol.pins li { position: relative; padding: .012in 0 .04in .34in; counter-increment: p; }
+ol.pins li::before { content: counter(p); position: absolute; left: 0; top: .02in; width: .21in; height: .21in; border-radius: 50%; color: #fff; font-weight: 700; font-size: 8.8pt; line-height: .2in; text-align: center; background: radial-gradient(circle at 35% 25%, #ffd9d3 0%, #f4695f 32%, #d8202b 68%, #9c0f18 100%); }
+
+/* The status chip, as the program colours it. */
+.chip { display: inline-block; min-width: 1.02in; text-align: center; font-weight: 700; font-size: 9pt; padding: 2px 8px; border-radius: 6px; color: #10233a; border: 1px solid rgba(0,0,0,.28); }
+.foot { position: absolute; left: .68in; right: .68in; bottom: .3in; display: flex; justify-content: space-between; font-size: 8.8pt; color: #fff; font-weight: 600; }
+.foot span { background: rgba(8,58,120,.72); border-radius: 999px; padding: 2px 12px; }
+
+.cover h1 { all: unset; }
+.cover .title { position: absolute; left: .75in; right: .75in; top: .82in; color: #fff; }
+.cover .name { font-size: 55pt; line-height: 1; font-weight: 300; letter-spacing: -1.2px; } .cover .name b { font-weight: 600; color: #fff; }
+.cover .sub { font-size: 22pt; font-weight: 300; margin-top: .09in; }
+.cover .pill { display: inline-block; margin-top: .2in; padding: .07in .28in .085in; border-radius: 999px; font-size: 15.5pt; font-weight: 600; color: #0b2f7a; border: 1.4px solid #fff; background: linear-gradient(180deg, #ffffff 0%, #e2f6ff 49%, #b8e6fb 51%, #e6f9ff 100%); }
+.cover .low { position: absolute; left: .75in; right: .75in; bottom: .48in; display: flex; justify-content: space-between; align-items: flex-end; color: #fff; font-size: 10.6pt; font-weight: 600; }
+.cover .low div { background: rgba(10,60,20,.62); border-radius: 12px; padding: .06in .16in; }

@@ -28,3 +28,7 @@ python build_quickstart.py
 ```
 
 The script writes `PactorRATT_Quickstart.pdf` and the quickstart figures in `assets\`. It does not change the operator manual, `cover-mark.png`, or `signal-path.png`.
+
+## Quick starts for the PK and the SCS modems
+
+These two are made from the files in `aero`, in another way. See [aero/README.md](aero/README.md).
