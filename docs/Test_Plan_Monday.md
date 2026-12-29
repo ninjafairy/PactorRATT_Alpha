@@ -149,5 +149,6 @@ Measured on the PTC-II: with `CWID` on, the second call 40 and 41 s after the fi
 ## Not covered
 
 - The real server, until PtR-Launcher takes the reports.
+- The status check every 15 seconds in the PK-232 and PK-900 drivers, which is newer than these tests. To try it: switch a connected TNC off while it listens. Within half a minute the program should say that the connection was lost. The longer scenarios should pass as before.
 - Pactor-III, and every modem but these four.
 - A radio. All of this is over a cable.

@@ -90,6 +90,18 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 **Events.** The program doesn't decode anything or poll for anything. The driver tells it what happened, whether the modem said so or had to be asked. In the PK-232 driver that is `Pk232Link`. It polls `OP` after each UBIT 10 push, and once a Pactor cycle while this end is IRS and idle, because the TNC doesn't announce a changeover then.
 
+**The status check** (since 2026-12-29, PK-232 and PK-900). The TNC says each thing once, and one that is switched off says nothing. So every 15 seconds the driver asks with `OP`, between actions, and compares:
+
+| The program thinks | `OP` shows | What happens |
+|---|---|---|
+| Calling | Not calling any more | After a second look 2 s later the call ends as if `Timeout` had come, and Listen comes back |
+| Linked | No link | After a second look 2 s later the link ends |
+| Listening | Standby | After a second look 2 s later `PN` |
+| Nothing is going on, or still calling | A call, a link or FEC that the program knows nothing of | After a second look 15 s later one warning. Nothing is stopped, because it can be a link that the user wants |
+| Anything | No answer, three times in about 12 s | The connection counts as lost. During a call, a link or FEC, `TC` and `RC` go out first, in case the TNC still hears |
+
+The second and third try begin with a double `SOH` and `GG`, in case the TNC is stuck in the middle of a block. The Debug Monitor shows `status check` before each one. The SCS and DXP38 drivers ask their modems all the time anyway.
+
 **Connect frames** (`>CALL <C>`) come as their own event, not as text, so the program never has to know what one looks like. The TNC sends each in one piece: all 26 on record did. Other monitor text is split anywhere.
 
 **Actions.** Each button asks for what the user wants, and the driver knows the steps.
@@ -233,3 +245,4 @@ What the program sends, taken from the recordings in `src/test/resources/pk232-b
 | After a link or FEC, Listen on | `PN` if the TNC is in standby. A station that was called while listening goes back by itself |
 | XMIT Inhibit on / off | `XON` / `XOY` |
 | Mailbox check / turn off | `TL` when an ARQ window opens / `TLN` |
+| Every 15 seconds while connected | `OP`. After no answer also `GG` |

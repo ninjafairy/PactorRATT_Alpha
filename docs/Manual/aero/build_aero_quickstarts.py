@@ -192,6 +192,9 @@ def page_for(kind: str) -> str:
            "path": lambda: path(kind), "turns": turns, "connect": lambda: connect(kind), "minute": lambda: minute(kind)}
     text = re.sub(r"\{\{art:(\w+)}}", lambda m: art[m[1]](), text)
     text = re.sub(r"\{\{pins:(\w+)}}", lambda m: pins(m[1], kind), text)
+    # The cover has no number. A page can be in only one of the guides.
+    numbers = iter(range(2, 100))
+    text = re.sub(r"\{\{page}}", lambda m: str(next(numbers)), text)
     text = text.replace("{{version}}", version()).replace("{{kind}}", kind)
     if left := re.search(r"\{\{.*?}}|\[\[.*?]]", text):
         sys.exit(f"Not filled in: {left[0]}")

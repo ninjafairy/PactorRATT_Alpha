@@ -118,6 +118,19 @@ final class Pk900Link {
         watchIdleIrs();
     }
 
+    /** The TNC has stopped calling, and what it said about that was missed. */
+    synchronized void callOver() {
+        if (calling) {
+            calling = false;
+            listener.callFailed("The TNC has stopped calling (no $50 Timeout)");
+            freed.run();
+        }
+    }
+
+    synchronized boolean isCalling() {
+        return calling;
+    }
+
     synchronized boolean busy() {
         return calling || linked;
     }

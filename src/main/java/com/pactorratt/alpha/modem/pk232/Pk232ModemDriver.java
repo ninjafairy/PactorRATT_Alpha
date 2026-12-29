@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
@@ -101,6 +102,13 @@ final class Pk232ModemDriver implements ModemDriver {
     private static final long CLOSE_WAIT_MS = 3000;
     private static final int LONG_FEC_NOTICE_SECONDS = 60;
 
+    /** How often the TNC is asked what it is doing, whatever it says by itself. */
+    private static final long CHECK_MS = 15_000;
+    /** After an answer that doesn't fit, or none. */
+    private static final long CHECK_AGAIN_MS = 2000;
+    /** So many checks in a row without an answer, and the TNC is switched off or unplugged. */
+    private static final int UNANSWERED_MOST = 3;
+
     private final Pk232Modem type;
     private final Path configDir;
     private final DebugLog debugLog;
@@ -109,6 +117,11 @@ final class Pk232ModemDriver implements ModemDriver {
     private final Consumer<String> monitorNote;
     private final ExecutorService listenWorker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "pk232-listen");
+        t.setDaemon(true);
+        return t;
+    });
+    private final ScheduledExecutorService checker = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "pk232-check");
         t.setDaemon(true);
         return t;
     });
@@ -130,6 +143,14 @@ final class Pk232ModemDriver implements ModemDriver {
     private volatile boolean gaveText;
     /** The link it was for is over. What the TNC hasn't sent of it, it would send to the next station. */
     private volatile boolean textLeft;
+    /** The PD bug check runs, and sends FEC. */
+    private volatile boolean timingFec;
+    /** The TNC has said something, whatever it was. */
+    private volatile boolean heard;
+    // Of the status check, and only used by it.
+    private Doubt doubt;
+    private int unanswered;
+    private boolean toldOnAir;
     /** Of the connected TNC, as in {@link CompatResult#hexFingerprint}. */
     private volatile String fingerprint;
     private volatile FecAbility fec = FEC_WITH_PD_BUG;
@@ -247,9 +268,11 @@ final class Pk232ModemDriver implements ModemDriver {
         HostSession connected = session;
         link = new Pk232Link(listener, this::linkState, this::linkOver, debugLog, monitorNote);
         connected.addListener(link::hostEvent);
+        connected.addListener(event -> heard = true);
         String callsign = readCallsign(connected);
         fingerprint = result.compat.hexFingerprint();
         learnFec();
+        checkIn(CHECK_MS);
         return connected.isOpen()
                 ? OpenResult.connected(result.firmwareLabel, callsign)
                 : OpenResult.failed("The COM port was lost during setup.");
@@ -302,6 +325,8 @@ final class Pk232ModemDriver implements ModemDriver {
         boolean sending = busy();
         Pk232Link stopping = link;
         link = null;
+        // First, so that a check that waits for an answer lets go of the action lock.
+        checker.shutdownNow();
         if (stopping != null) {
             closing = true;
             stopping.stop();
@@ -362,6 +387,145 @@ final class Pk232ModemDriver implements ModemDriver {
         }, "pk232-warning");
         warning.setDaemon(true);
         warning.start();
+    }
+
+    // ---- the status check
+
+    /** What doesn't fit between the TNC and the program. */
+    private enum Doubt {
+        /** The program waits for an answer to a call, and the TNC has stopped calling. */
+        CALL_OVER,
+        LINK_OVER,
+        /** The TNC calls, is linked or sends FEC, and the program knows nothing of it. */
+        ON_AIR,
+        LISTEN_OFF
+    }
+
+    private void checkIn(long ms) {
+        try {
+            checker.schedule(this::check, ms, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException closed) {
+            // Nothing to check any more.
+        }
+    }
+
+    /**
+     * The TNC says each thing once. If that gets lost, or the TNC is switched off, nothing else would show it. So this
+     * asks now and then what the TNC is doing, and puts right what the program has wrong.
+     */
+    private void check() {
+        long next = CHECK_AGAIN_MS;
+        try {
+            // During an action, that asks the TNC itself.
+            if (action.tryLock()) {
+                try {
+                    if (closing || !isOpen()) {
+                        return;
+                    }
+                    next = timingFec ? CHECK_MS : checkNow();
+                } finally {
+                    action.unlock();
+                }
+            }
+        } catch (InterruptedException closed) {
+            Thread.currentThread().interrupt();
+            return;
+        } catch (IOException | RuntimeException e) {
+            debugLog.info("Status check failed: " + e.getMessage());
+        }
+        checkIn(next);
+    }
+
+    /** Caller holds the action lock. @return when to check again, in milliseconds */
+    private long checkNow() throws IOException, InterruptedException {
+        heard = false;
+        monitorNote.accept("status check");
+        if (unanswered > 0) {
+            // In case the TNC is stuck in the middle of a block.
+            heard |= open().probeOggResync(COMMAND_TIMEOUT_MS);
+        }
+        LinkState found = LinkState.UNKNOWN;
+        try {
+            found = linkState();
+            // The listener can be a moment later.
+            heard = true;
+        } catch (IOException e) {
+            debugLog.info("Status check: " + reason(e));
+        }
+        if (!heard) {
+            if (++unanswered >= UNANSWERED_MOST) {
+                stoppedAnswering();
+            }
+            return CHECK_AGAIN_MS;
+        }
+        unanswered = 0;
+        Doubt before = doubt;
+        doubt = doubt(found);
+        if (doubt != Doubt.ON_AIR) {
+            toldOnAir = false;
+        }
+        if (doubt == null) {
+            return CHECK_MS;
+        }
+        if (doubt != before) {
+            // It may just have changed, and its message is on the way. FEC can take a while to end.
+            return doubt == Doubt.ON_AIR ? CHECK_MS : CHECK_AGAIN_MS;
+        }
+        debugLog.info("Status check: " + doubt + ", the TNC is in " + found.modeName());
+        switch (doubt) {
+            case CALL_OVER -> linkOrFail().callOver();
+            case LINK_OVER -> {
+                // The link looks at every answer itself, and ends after two like this.
+            }
+            case LISTEN_OFF -> applyListen();
+            case ON_AIR -> {
+                if (!toldOnAir) {
+                    toldOnAir = true;
+                    warnLater("The TNC may be transmitting", (found.mode() == Mode.FEC ? "The TNC is sending FEC"
+                            : "The TNC is calling or linked") + ", and PactorRATT doesn't know why.\n"
+                            + "It may have missed a message from the TNC.\n"
+                            + "To stop it, use TNC → Disconnect, and look at the radio until it has stopped.");
+                }
+            }
+        }
+        return CHECK_MS;
+    }
+
+    /** @return null when all is as the program thinks, or when something else looks after it */
+    private Doubt doubt(LinkState found) throws IOException {
+        Pk232Link current = linkOrFail();
+        if (found.mode() == null || fecActive) {
+            // FEC has a watch of its own.
+            return null;
+        }
+        if (current.linked()) {
+            return found.mode() == Mode.ARQ ? null : Doubt.LINK_OVER;
+        }
+        if (current.isCalling()) {
+            // A TNC that calls is always phasing.
+            return found.mode() != Mode.ARQ ? Doubt.CALL_OVER
+                    : found.activity() == null || found.activity() == LinkState.Activity.PHASING ? null : Doubt.ON_AIR;
+        }
+        return ON_AIR.contains(found.mode()) ? Doubt.ON_AIR
+                : listenWanted && found.mode() == Mode.STANDBY ? Doubt.LISTEN_OFF : null;
+    }
+
+    /** Ends the connection as if the cable had been pulled. Caller holds the action lock. */
+    private void stoppedAnswering() {
+        boolean sending = busy();
+        // It may still hear, and only the way back is broken.
+        boolean mayStillSend = sending && stop(ON_AIR, false, this::mustGiveWay) != Stopped.YES;
+        Pk232Link current = link;
+        HostSession gone = session;
+        if (closing || current == null || gone == null) {
+            return;
+        }
+        debugLog.info("The TNC has stopped answering");
+        current.stop();
+        gone.close();
+        listener.connectionLost("it stopped answering." + (mayStillSend
+                ? "\nIt may still be transmitting. Look at the radio, and if it is, switch the TNC off."
+                : "\nIs it switched on, and is the cable in?"));
     }
 
     /** {@code OP} query. Its reply is the state itself, not an OK. */
@@ -812,6 +976,7 @@ final class Pk232ModemDriver implements ModemDriver {
         PdBug.Stopwatch watch = new PdBug.Stopwatch();
         Consumer<HostEvent> heard = watch::heard;
         timed.addListener(heard);
+        timingFec = true;
         try {
             begin();
             try {
@@ -841,6 +1006,7 @@ final class Pk232ModemDriver implements ModemDriver {
             }
             throw e;
         } finally {
+            timingFec = false;
             timed.removeListener(heard);
             compressAgain(compression);
         }
