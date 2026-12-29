@@ -237,7 +237,7 @@ def generate_assets() -> None:
     width, height = 2200, 520
     fig = PILImage.new("RGB", (width, height), paper)
     pen = ImageDraw.Draw(fig)
-    titles = ["Operator", "PactorRATT", "PK-232", "Radio"]
+    titles = ["Operator", "PactorRATT", "Modem", "Radio"]
     subtitles = ["Types and reads", "The terminal", "Host Mode", "On the air"]
     arrows = ["operates", "COM port", "keys"]
     margin = 56
@@ -661,9 +661,9 @@ class ManualDoc(BaseDocTemplate):
 def set_meta(c):
     c.setTitle("PactorRATT Operator Manual")
     c.setAuthor("PactorRATT")
-    c.setSubject("Operator manual for PactorRATT_Alpha 0.0.121, December 2026")
+    c.setSubject("Operator manual for PactorRATT_Alpha")
     c.setCreator("PactorRATT operator manual")
-    c.setKeywords("PactorRATT, PK-232, Pactor, Host Mode")
+    c.setKeywords("PactorRATT, Pactor, PK-232, PK-900, SCS PTC, P4dragon, DXP38, Host Mode")
     try:
         c.setViewerPreference("DisplayDocTitle", "true")
     except Exception:
@@ -689,19 +689,19 @@ def draw_cover(c, doc, meta):
     c.drawString(220, 672, "Operator Manual")
     c.setFillColor(HexColor("#E4EBF0"))
     c.setFont(F["sans"], 11.5)
-    c.drawString(220, 648, "PK-232 Host Mode Pactor chat")
+    c.drawString(220, 648, "Pactor chat with AEA, SCS and HAL modems")
     c.setFillColor(HexColor("#E7B56A"))
     c.setFont(F["sans_b"], 12)
-    c.drawString(220, 616, "Version  " + meta.get("version", "0.0.121"))
+    c.drawString(220, 616, "Version  " + meta.get("version", ""))
     c.setFillColor(white)
     c.setFont(F["sans"], 11)
     c.drawString(220, 598, meta.get("date", "December 2026"))
 
     styles = doc.cover_styles
     intro = Paragraph(
-        "For the licensed amateur who installs PactorRATT, connects one PK-232, "
+        "For the licensed amateur who installs PactorRATT, connects a modem, "
         "and uses it for Pactor chat. This manual covers setup, the screens, "
-        "and the limits. It is not a programmer's guide, and it is not a PK-232 command manual.",
+        "and the limits. It is not a programmer's guide, and it does not replace the modem's own manual.",
         styles["cover_intro"],
     )
     iw, ih = intro.wrap(FRAME_W, 140)
@@ -715,7 +715,7 @@ def draw_cover(c, doc, meta):
 
     rows_src = [
         ("Document", "Operator Manual"),
-        ("Software version", meta.get("version_note", "0.0.121")),
+        ("Software version", meta.get("version_note", "")),
         ("Date", meta.get("date", "December 2026")),
         ("Audience", meta.get("audience", "Licensed amateur operator")),
         ("License", meta.get("license", "AGPL-3.0")),
@@ -1271,7 +1271,7 @@ def check_text(path: Path) -> None:
         "Dont break my stuff",
         "Risk it for the Biscuit",
         "Disc. when finished",
-        "0.0.121",
+        "Version",
         "Longpath?",
         "MYCall:",
         "Contents",

@@ -1,8 +1,8 @@
 ---
 title: PactorRATT Operator Manual
 product: PactorRATT_Alpha
-version: 0.0.121
-version_note: 0.0.121, or dev when the program is not running from a packaged jar
+version: 0.0.122
+version_note: 0.0.122, or dev when the program is not running from a packaged jar
 date: December 2026
 audience: Licensed amateur operator, day to day
 license: GNU Affero General Public License, version 3 (AGPL-3.0)
@@ -10,7 +10,7 @@ license: GNU Affero General Public License, version 3 (AGPL-3.0)
 
 # Before you start
 
-Read this chapter before you connect a radio. PactorRATT is a chat terminal. The PK-232 is what keys the transmitter. After you pass the startup dialog, the program can open the TNC and enter listen with no further click, and an incoming link opens a chat window with no extra confirm. Stay at the station.
+Read this chapter before you connect a radio. PactorRATT is a chat terminal. The modem is what keys the transmitter. The screens call it the TNC, whichever modem you have, and so does this manual. After you pass the startup dialog, the program can open the TNC and enter listen with no further click, and an incoming link opens a chat window with no extra confirm. Stay at the station.
 
 ## The radio can transmit
 
@@ -24,18 +24,19 @@ Chat text on the screen is memory only. It is written to a file only when you us
 
 ## The startup warning
 
-The first window is titled `PactorRATT_Alpha — Warning`. It shows a flashing `!!WARNING!!`, the Java version that is actually running, and a Build line. On a packaged jar that Build line is `0.0.121`. If the program was not started from a packaged jar, the same line reads `dev`.
+The first window is titled `PactorRATT_Alpha — Warning`. It shows a flashing `!!WARNING!!`, the Java version that is actually running, and a Build line. On a packaged jar that Build line is `0.0.122`. If the program was not started from a packaged jar, the same line reads `dev`.
 
 :::dialog Text of the startup dialog
 PactorRATT_Alpha is in active development.
-It WILL: Wipe all your settings on your PK-232
+It WILL: Change some settings on your PK-232 while it is connected
 It MAY:  Leave your radio in transmit, dont use unattended
 it probly WONT: Do anything terrible.
 
-The program should properly exit host mode when closed normally.
+The program should put them back and exit host mode when closed normally.
+After a crash, it does that at the next connect.
 :::
 
-Those spellings are the program's. Two buttons sit under the text:
+Those spellings are the program's. The text names the modem that is picked under **Settings → Modem…**, so with another modem some of it is different. Two buttons sit under the text:
 
 1. **Dont break my stuff** is the default. Pressing it, or pressing Enter while that button is the default, exits. The TNC is not opened. No settings file is created.
 2. **Risk it for the Biscuit** continues into the main window.
@@ -44,34 +45,68 @@ The warning window's close box does nothing. You have to press one of the two bu
 
 If the saved callsign is AA6DW, KI7QI, or KJ7RBS, the dialog adds one personal line. That line does not change the buttons or anything sent to the TNC.
 
-:::note What "wipe all your settings" means in this build
-The dialog says the program will wipe all settings on the PK-232. Connect does not send Host `RESET`. It sends a fixed setup list, then the `[INIT]` lines in `config\config.ini`. The file created for a new folder also sends `UB 10 Y`. `RESTART` is sent only when the first Host Mode probe fails. The command list, and what it changes, is in Connecting the TNC.
+:::note What happens to your modem's settings
+At each connect the program reads the modem's own settings and keeps a backup of them. It then changes only what it needs, and what you have chosen. The modem gets its own settings back when you disconnect or exit. After a crash or a power cut, the next connect does that. The HAL DXP38 is the exception: it cannot show its settings, and it forgets changed ones when it is switched off. The details are in Connecting the TNC.
 :::
 
-A normal exit is **File → Exit** or the main window's close box. That path is what leaves Host Mode. **TNC → Disconnect** also leaves Host Mode and keeps the program open. Ending the process from the operating system does not send that leave-Host sequence.
+A normal exit is **File → Exit** or the main window's close box. That path stops the TNC, puts its settings back, and leaves Host Mode. **TNC → Disconnect** does the same and keeps the program open. Ending the process from the operating system does none of it.
 
 ## What you are responsible for
 
 | You | The program |
 | --- | --- |
-| License, band privileges, frequency, power, and station identification | Writes the callsign you saved, with no format check |
+| License, band privileges, frequency, power, and station identification | Writes the callsign you saved. It checks only that the modem can take it |
 | Staying at the radio while the TNC is connected | Can connect and listen at startup if those options are on |
 | Saving a QSO you want to keep | Keeps the transcript on screen until you save it or the window is gone |
-| Leaving Host Mode before you walk away | Sends the leave-Host sequence on **File → Exit**, the main-window close box, and **TNC → Disconnect** |
+| Disconnecting before you walk away | Stops the TNC, puts its settings back, and leaves Host Mode on **File → Exit**, the main-window close box, and **TNC → Disconnect** |
 
 One folder runs one copy. A second start from that same folder shows `PactorRATT is already running from this folder.` and exits. A second folder is a separate setup. Nothing in the program stops two folders from being aimed at one COM port; the second open fails.
 
 # What PactorRATT is
 
-PactorRATT_Alpha is a portable Java program for one licensed operator and one PK-232. It is a Pactor chat terminal in Host Mode. The TNC performs the link, the retries, and the on-air framing. The program shows the text, the link state, and the controls.
+PactorRATT_Alpha is a portable Java program for one licensed operator and one modem at a time. It is a Pactor chat terminal in Host Mode. The TNC performs the link, the retries, and the on-air framing. The program shows the text, the link state, and the controls.
 
-**Help → About** describes it as `Portable Pactor chat (Alpha) for PK-232`.
+**Help → About** describes it as `Portable Pactor chat (Alpha) for`, and lists the modems.
+
+## The modems
+
+You pick yours under **Settings → Modem…**.
+
+{cols: 34,26,18,22}
+| Modem | Connection | Pactor levels | Tried on a real one |
+| --- | --- | --- | --- |
+| PK-232 | COM port, 9600 baud | I | Yes |
+| PK-900 | COM port, 9600 baud. The radio goes on port 1 | I | Not yet |
+| SCS PTC-II and PTC-IIe | COM port, 9600 baud | I and II, III with a license | Yes |
+| SCS PTC-IIex and PTC-IIpro | COM port, 9600 baud | I and II, III with a license | Not yet |
+| SCS PTC-IIusb | USB as a COM port, 115200 baud | I and II, III with a license | Not yet |
+| SCS PTC-IIIusb | USB as a COM port, 115200 baud | I to III | Not yet |
+| SCS P4dragon | USB as a COM port, 829440 baud | I to 4 | Not yet |
+| HAL DXP38 | COM port, 9600 baud, `RTS_CTS` | I | Not yet |
+
+A modem that nobody has tried is marked `(untested)` in the list. Its driver was written from the manual. The first time you connect it in a run of the program, a question titled `Untested modem` says so. Everything that connection sends and receives goes into a log in the modem's folder, your callsign and chats included. Please send that log to `KJ7RBS@gmail.com`, whether it worked or not. **TNC → Dev Tools → Open modem log folder** shows where it is.
+
+The program hides what your modem does not have:
+
+{cols: 31,24,23,22}
+| | PK-232, PK-900 | SCS modems | DXP38 |
+| --- | --- | --- | --- |
+| **FEC mode** choices | **Fast**, **Normal**, **200 baud**, or **Normal** and **Custom** | **Normal**, **Custom** | **Normal**, **Custom** |
+| **TNC → XMIT Inhibit** | Yes | No | Yes |
+| **Connect** list of stations being called | Yes | No | No |
+| Mailbox notice | Yes | No | No |
+| Listen | Yes | Yes | If its firmware has it |
+| Editing the modem's settings | Yes | Yes | Yes |
+| Backups of the modem's settings | Yes | Yes | No |
+| Host commands in macros | Yes | Yes | No |
+
+Where this manual names a command, it is the one a PK-232 or PK-900 gets. What the others get is at the end of Daily operation. The tooltip on each button shows the commands for the modem you have picked.
 
 ## The job it does
 
 You use it to:
 
-1. Open a serial session to the PK-232 with **TNC → Connect**, which enters Host Mode and runs the setup list.
+1. Open a session with the modem with **TNC → Connect**, which sets it up and enters Host Mode.
 2. Monitor and send unproto traffic from the window titled `PtR FEC`, opened with **FEC/Monitor**.
 3. Call a station with **Begin ARQ**, or accept a station that calls you, in a window titled `PtR ARQ`.
 4. Keep a Stations list of buddies, stations you have heard, stations mentioned in what you hear, and connect beacons seen this session.
@@ -87,11 +122,11 @@ The main window separates those jobs. **TNC → Connect** is the serial and Host
 | BBS, MailDrop, or Winlink | TMail is only a notice that can turn the mailbox off |
 | Encryption | Text goes out as the TNC sends it |
 | A network client | It connects to DXKeeper on the same PC when you press **Log** in the Log QSO window. It sends nothing to the internet unless you turn on **Enable on-air reports**, described under Report that you are on the air |
-| Other TNC types as a supported product | PK-900 appears only in the compatibility check |
+| Any other modem | Only the ones listed above |
 | More than one live ARQ link | A second call is refused while a link is up |
 | Radio control | Frequency and power stay on the radio. The frequency on the main window is one you enter. It does not tune the radio |
 
-Station identification on the air is yours. The program uppercases and trims the local callsign and, on the next connect, writes it to the TNC. It does not add an SSID, and it does not check that the text is a real callsign.
+Station identification on the air is yours. The program uppercases and trims the local callsign and, on the next connect, writes it to the modem. It does not add an SSID, and it does not check that the text is a real callsign. One that the modem cannot take stops the connect with a message.
 
 ## The version on the screen
 
@@ -99,11 +134,11 @@ Trust the version the running program shows.
 
 | Where you look | What it shows |
 | --- | --- |
-| **Help → About**, the line `Version` | `0.0.121`, or `dev` |
+| **Help → About**, the line `Version` | `0.0.122`, or `dev` |
 | Window titles | `PactorRATT_Alpha`, `PtR FEC`, or `PtR ARQ`, then a space and that same tag |
 | The startup dialog, the Build line | The same tag, plus a build time |
 
-`0.0.121` is the operator-facing version of a packaged jar. `dev` means this run did not come from a packaged jar. Other numbers that appear in project files are not the version on the screen. That includes a Maven version of `0.1.0-SNAPSHOT`, older notes that say Build 46, and older notes that say `b105`.
+`0.0.122` is the operator-facing version of a packaged jar. `dev` means this run did not come from a packaged jar. Other numbers that appear in project files are not the version on the screen. That includes a Maven version of `0.1.0-SNAPSHOT`, older notes that say Build 46, and older notes that say `b105`.
 
 ## Help shown in the program
 
@@ -116,23 +151,23 @@ Trust the version the running program shows.
 | Support | `support contact: KJ7RBS@gmail.com` |
 | Website | `https://pactorratt.weebly.com/` |
 | Discord | `http://discord.gg/TkTw2ZBWcc` |
-| Issues | `https://github.com/ninjafairy/PactorRATT_Alpha/issues` |
+| Github | `https://github.com/ninjafairy/PactorRATT_Alpha/issues` |
 
 The license named in the product is the GNU Affero General Public License, version 3. The license text ships with the program. This manual does not restate it.
 
-Compatibility warnings that the program does not recognize use the same support address, `KJ7RBS@gmail.com`.
+The warning about firmware the program does not know, and the question about an untested modem, name the same support address.
 
 # How the pieces fit
 
-You type and read. PactorRATT talks to one PK-232. The PK-232 keys the radio and runs Pactor. The program never addresses the radio itself.
+You type and read. PactorRATT talks to one modem. The modem keys the radio and runs Pactor. The program never addresses the radio itself.
 
 ## From you to the radio
 
-![Operator to PactorRATT to PK-232 to the radio. The PK-232 keys the radio. PactorRATT does not set frequency or power.](assets/signal-path.png)
+![Operator to PactorRATT to the modem to the radio. The modem keys the radio. PactorRATT does not set frequency or power.](assets/signal-path.png)
 
-The COM port is the only device the program opens. The default serial setting is 9600 8N1, no flow control. Host Mode is the TNC's machine protocol: framed blocks, used instead of the human `cmd:` prompt. The program enters it during **TNC → Connect** and leaves it on a normal disconnect or exit.
+The COM port is the only device the program opens. A USB modem has one too. The default serial setting is the one that suits the modem you pick, for most of them 9600 8N1 with no flow control. Host Mode is the modem's machine protocol: framed blocks, used instead of the human `cmd:` prompt. The program enters it during **TNC → Connect** and leaves it on a normal disconnect or exit.
 
-One program process draws the windows and owns one serial port. Setup commands and chat blocks are sent one at a time. The TNC is expected to accept each one before the next goes out. A setup command that is not accepted in about a quarter of a second fails the connect. A chat block is given about two seconds to be accepted. That acceptance means the TNC took the block. It does not mean the other station has displayed it.
+One program process draws the windows and owns one serial port. Commands and chat blocks are sent one at a time. The TNC is expected to accept each one before the next goes out. A chat block is given about two seconds to be accepted. A long text goes to a PK-232 in blocks of at most 330 characters. That acceptance means the TNC took the block. It does not mean the other station has displayed it.
 
 Text you sent is gray by default. Text from the other station is black by default. You can change both colors.
 
@@ -141,7 +176,7 @@ Text you sent is gray by default. Text from the other station is black by defaul
 | Word on the screen | Meaning for the operator |
 | --- | --- |
 | Host Mode | The session **TNC → Connect** opens. **File → Exit** and **TNC → Disconnect** leave it |
-| Idle | No listen window and no link. The usual TNC posture after setup is Pactor standby, Host `Pt` |
+| Idle | No listen window and no link. After setup the TNC is in Pactor standby, Host `Pt` |
 | Listen | **FEC/Monitor** is on. The TNC was told to listen with Host `PN` when it was in standby |
 | FEC | Unproto send in progress. The FEC command is Host `PD` |
 | ARQ | A linked two-station QSO. The call command is Host `PG` |
@@ -149,10 +184,10 @@ Text you sent is gray by default. Text from the other station is black by defaul
 | IRS | You are the receiving station. Committed text waits on screen |
 | Changeover, CHO | Hand the link to the other station. The control character is CTRL-Z |
 | App TX buffer | Text this program is holding. It is separate from the TNC's own transmit buffer |
-| Longpath? | Prefixes `!` on the outbound call. Session only |
+| Longpath? | Calls over the long path. Session only |
 | MYCall: | The callsign read back from the TNC after connect, or `connect to tnc` while offline |
 
-Host commands are case-sensitive. `Pt` and a different case are not the same command. This manual names a command only where a button sends it.
+Host commands are case-sensitive. `Pt` and a different case are not the same command.
 
 # Install
 
@@ -165,7 +200,7 @@ There is no installer. You place a jar in a folder you can write to, and you sta
 | Java | Java 21 or newer. The build is Java 21. The warning dialog shows the version that is running. The program does not itself refuse an older Java |
 | A jar | `PactorRATT_Alpha.jar`. There is no bundled runtime in this tree |
 | A writable folder | The folder that contains the jar. The lock file is created there |
-| One PK-232 | Pactor firmware, on a serial port you select. The main window still opens with no TNC |
+| A modem | One of those in What PactorRATT is, with Pactor firmware. The main window still opens with none connected |
 | Your license | Assumed. There is no login, license key, or radio-control program |
 
 No audio device is used. No network port is opened. **Log QSO** connects to DXKeeper's port 52001 on the same PC. On-air reports, off by default, need an internet connection.
@@ -177,7 +212,7 @@ The documented launch scripts in this tree are Windows commands. The program doe
 ## Place the jar and start it
 
 1. Install Java 21 or newer so that `java` runs from a command prompt.
-2. Put `PactorRATT_Alpha.jar` in a folder you can write to. The file name may end in the build number, such as `PactorRATT_Alpha_0.0.121.jar`. That folder is the program's home. A second copy of the jar in another folder is a different home, with its own `config`.
+2. Put `PactorRATT_Alpha.jar` in a folder you can write to. The file name may end in the build number, such as `PactorRATT_Alpha_0.0.122.jar`. That folder is the program's home. A second copy of the jar in another folder is a different home, with its own `config`.
 3. Start it with this command, using the real path of your jar:
 
 ```
@@ -200,6 +235,9 @@ folder that contains the jar
     PactorRATT.lock
     PactorRATT.status
     config\
+        settings.json, buddies.json, and other lists
+        modems\
+            a folder for each modem you have used
 ```
 
 `config\settings.json` is not created by the act of showing the warning. It is created the first time the program saves: a settings save, a CQ save, a change to the debug checkbox, **Reset window locations**, the check-settings **OK** button, or a normal exit. Cancelling the warning writes nothing.
@@ -284,33 +322,41 @@ They apply to the next launch after you change them. They do not connect by them
 
 Before you rely on autoconnect, set two things:
 
-1. **Settings → Modem…** — the port, normally 9600 8N1, flow control `NONE`. **Save**.
+1. **Settings → Modem…** — your modem and its COM port. The rest is already right for the modem you pick. **Save**.
 2. **Settings → Program…** — **Local callsign**, then **Save**.
 
-The callsign and the wrap value are stored when you save. They are sent to the TNC on the next **TNC → Connect**, not at the moment you press **Save**.
+The callsign is stored when you save. It is sent to the modem on the next **TNC → Connect**, not at the moment you press **Save**.
 
 # Connecting the TNC
 
-**TNC → Connect** opens the port, enters Host Mode, checks the firmware, and sends the setup list. **Begin ARQ** does none of that. It places a call on a TNC that is already connected.
+**TNC → Connect** opens the port, checks what is there, backs up its settings, sets it up, and enters Host Mode. **Begin ARQ** does none of that. It places a call on a TNC that is already connected.
 
-## Choose the COM port
+## Choose the modem and the COM port
 
-**Settings → Modem…** is titled `Settings — Modem`. **Modem** at the top is which modem you have. The PK-232 is the only one in this version. The box **Connection** below it holds the COM port:
+**Settings → Modem…** is titled `Settings — Modem`. **Modem** at the top is which modem you have. Another one can only be picked while disconnected. Each modem keeps its own port and options. The box **Connection** below it holds the COM port:
 
 | Control | Choices | Default |
 | --- | --- | --- |
 | **COM port** | Detected names, or a name you type | Empty |
-| **Baud** | 300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 | 9600 |
+| **Baud** | 300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, and 829440 for the P4dragon | 9600. 115200 for the PTC-IIusb and PTC-IIIusb, 829440 for the P4dragon |
 | **Data bits** | 7 or 8 | 8 |
 | **Stop bits** | 1 or 2 | 1 |
 | **Parity** | `NONE`, `EVEN`, `ODD` | `NONE` |
-| **Flow control** | `NONE`, `RTS_CTS`, `XON_XOFF` | `NONE` |
+| **Flow control** | `NONE`, `RTS_CTS`, `XON_XOFF` | `NONE`. `RTS_CTS` for the DXP38 |
 
-The box **Options** holds **Wrap columns**, **XMIT enable on launch**, and **Display Startup**. They are described in Settings, and take effect at the next connect.
+The box **Options** is different for each modem:
 
-**Save** writes the settings. If you changed anything under **Connection** while the TNC is connected or still connecting, **Save** disconnects it. A change under **Options** does not. **Cancel** closes without writing. Another modem can only be picked while disconnected.
+| Modem | Options |
+| --- | --- |
+| PK-232 and PK-900 | **Wrap columns**, **XMIT enable on launch**, and **Display Startup** |
+| SCS modems | **Highest Pactor level**, **PSK audio level (mV)**, and **FSK audio level (mV)**. An empty level leaves the modem's own |
+| DXP38 | None |
 
-Use 9600 8N1 unless you already know the TNC is set otherwise. The connect sequence's own notes describe autobaud from 110 through 9600. The dialog still lets you save the higher rates. The program does not document what the serial library does with a baud you type outside that list.
+They are described in Settings, and take effect at the next connect. **Edit modem settings…** is described below.
+
+**Save** writes the settings. If you changed anything under **Connection** while the TNC is connected or still connecting, **Save** disconnects it, and asks first during a link. A change under **Options** does not. **Cancel** closes without writing.
+
+Use the defaults unless you already know the modem is set otherwise. A PK-232 finds a speed from 110 through 9600 by itself. A PTC finds the speed once, when it is switched on, so switch it off and on after you change the baud rate. The DXP38 always uses 9600 8N1.
 
 If the port list cannot be read, you can still type a name, for example `COM3`.
 
@@ -318,83 +364,124 @@ If the port list cannot be read, you can still type a name, for example `COM3`.
 
 1. Confirm the radio is on the frequency you intend, at the power you intend, and that you are at the station.
 2. **TNC → Connect**. The menu item is enabled when the TNC is not already connected and the program is not busy connecting.
-3. The status line becomes `TNC: connecting…`, then `TNC: connected`.
-4. `MYCall:` is filled from the TNC. A failure of that read does not fail the connect.
+3. The status line becomes `TNC: connecting…`, then `TNC: connected`. That takes about 10 seconds with a PK-232, and 5 to 10 with a PTC at 9600 baud.
+4. `MYCall:` is filled from the modem.
 5. If listen was armed, or **FEC/Monitor** is already checked, the program opens listen when the mode allows it.
 
-An empty port produces `Select a COM port under Settings → Modem before connecting.` A second connect while one is up produces `TNC is already connected.`
+An empty port produces `Select a COM port under Settings → Modem before connecting.` A second connect while one is up produces `TNC is already connected.` A connect right after a disconnect waits until the modem has its settings back.
 
-What the connect sequence does:
+What happens with a PK-232 or PK-900:
 
 1. Opens the COM port with the saved baud, data bits, parity, stop bits, and flow control.
-2. Sends one asterisk, with no Enter, and waits for a quiet line. It gives up after 15 seconds. The PK-232 sign-on text is shown only when **Display Startup** is on. That option is off by default and is in **Settings → Modem…**.
-3. Probes for Host Mode. If the probe fails, it sends `AWLEN 8`, `PARITY 0`, `8BITCONV ON`, `RESTART`, another asterisk, and `HOST ON`, then probes again. `RESTART` is not sent when the TNC is already in Host Mode. The command notes shipped with this program describe `RESTART` as a reinitialization like power-off and power-on that keeps bbRAM settings. `AWLEN 8` and `PARITY 0` on this path are the TNC's character format, not a rewrite of the COM settings you saved.
+2. Sends one asterisk, with no Enter, and waits for a quiet line. It gives up after 15 seconds. The sign-on text is shown only when **Display Startup** is on. That option is off by default.
+3. Probes for Host Mode. If the probe fails, it sends `AWLEN 8`, `PARITY 0`, `8BITCONV ON`, `RESTART`, another asterisk, and `HOST ON`, then probes again. `RESTART` is not sent when the TNC is already in Host Mode.
 4. Reads the firmware fingerprint and applies the compatibility rules below.
-5. Sends the setup list, then every line under `[INIT]` in `config\config.ini`.
-6. On success, sets `TNC: connected` and reads MYPTCALL (`Mf`) for the `MYCall:` label, or MYCALL (`ML`) if that is empty, and `XO` for **TNC → XMIT Inhibit**. If XMITOK is OFF, the status reads `TNC: XMIT inhib` instead.
+5. Reads the TNC's own settings, the ones that matter for Pactor, and saves them as a backup. If the last session ended without a disconnect, what it left changed goes back first.
+6. Sets what the program needs and what you have chosen, but only where the TNC has something else. Each setting is read back.
+7. Sends `XOY` if **XMIT enable on launch** is on, and then the Host commands of your own, if you have any.
+8. On success, sets `TNC: connected` and reads MYPTCALL (`Mf`) for the `MYCall:` label, or MYCALL (`ML`) if that is empty, and `XO` for **TNC → XMIT Inhibit**. If XMITOK is OFF, the status reads `TNC: XMIT inhib` instead.
 
 If **Display Startup** is on, a `TNC Firmware / Hardware` window also appears and closes after about 4 seconds, or when you press **OK**.
 
-## What connect changes on the PK-232
+An SCS modem goes the same way, but its settings are read and set at its own prompt before it enters Host Mode. If it is in a call, a link, or a transmission that PactorRATT did not start, the program leaves it alone and says so. A DXP38 has no backup, because it cannot show its settings. It gets the program's settings at each connect.
 
-This is the list behind the startup dialog's wipe sentence. Each command is sent only after the previous one is acknowledged. There is no Host `RESET` in the list.
+## What connect changes on the modem
 
-| Command | What it sets |
+Only for the time of the connection. A PK-232 or PK-900 gets these where it has something else:
+
+| Setting | While connected |
 | --- | --- |
-| `HPN` | HPOLL off |
-| `EAN` | EAS off |
-| `PBY` | PT200 on. With PT200 on, the TNC may move between 100 and 200 baud on its own |
-| `PH0` | Huffman off |
-| `WON` | Word-out off |
-| `Mf` | MYPTCALL, your callsign for Pactor, and only if **Local callsign** is not blank. MYCALL is for packet and is left alone |
-| `AA` plus the wrap number | Wrap columns. Default 80 |
-| `Pt` | Pactor standby |
-| `UB10 ON` | Link-state reports on |
-| `XOY` | XMITOK on, so the TNC may key the radio. Sent only if **XMIT enable on launch** is on |
-| `[INIT]` | Lines you put in `config\config.ini`. The new-file default sends `UB 10 Y`, which goes on the wire as `UB10 Y` |
+| `HPOLL`, `EAS`, `WORDOUT`, `TRACE`, `WIDESHFT`, `ARXTOR` | Off |
+| `UBIT 10`, `UBIT 11` | On, so that the TNC reports each change of its state |
+| `MYPTCALL` | Your callsign for Pactor, only if **Local callsign** is not blank. `MYCALL` is for packet and is left alone |
+| `ACRDISP` | **Wrap columns**. Default 80 |
+| `RECEIVE`, `PTOVER`, `CWID`, `HEREIS`, `TIME`, `CANLINE` | The standard characters, because the program sends them |
+| `PT200`, `PTHUFF` | 200 baud and compression, both on unless you change them |
+| `RADIO`, only on a PK-900 | Port 2 off, because Pactor only works on port 1 |
+| `MODEM`, only on a PK-900 | 4 on port 1, which its manual recommends for Pactor |
 
-A callsign can have 8 characters at most on a PK-232 or PK-900, including a slash as in `K6RFK/ZL`. A longer one stops the connect with a message. The dual-port format with the same call twice, such as `N7ML/N7ML`, is trimmed to one call, and a message says so.
+An SCS modem gets these where it has something else:
 
-A blank local callsign skips `Mf`. The TNC keeps whatever callsign it already had. Set the callsign and connect again before you identify on the air.
+| Setting | While connected |
+| --- | --- |
+| `MYCALL` | Your callsign, only if **Local callsign** is not blank |
+| `MYLEVEL` | **Highest Pactor level**. Without a license in the modem, no more than Pactor-II |
+| `PSKAMPL`, `FSKAMPL` | The audio levels, only if you have set them |
+| `TONES` | 4, because Pactor-III does not work with the factory value |
+| `BOX`, `REMOTE`, `CMSG`, `HCR`, `PDUPLEX` | Off |
+| `LISTEN`, `STATUS` | As the program needs them |
 
-`config\config.ini` is re-read on every **TNC → Connect**. Only the `[INIT]` section runs, and it runs after the list above. The program's rules for those lines:
+Whatever you choose in the settings editor counts instead of `TONES` 4 and `MODEM` 4. A modem that does not take one of them keeps its own.
+
+**Your callsign** can have 8 characters at most on a PK-232 or PK-900, including a slash as in `K6RFK/ZL`. A longer one stops the connect with a message. The dual-port format with the same call twice, such as `N7ML/N7ML`, is trimmed to one call, and a message says so. An SCS modem takes 2 to 8 characters, and a DXP38 up to 8.
+
+With a blank local callsign the modem keeps whatever callsign it already had. Set the callsign and connect again before you identify on the air.
+
+## Edit the modem's settings
+
+**Settings → Modem… → Edit modem settings…** lists the settings that matter for Pactor. You do not have to change any to get on the air.
+
+| Column | What it shows |
+| --- | --- |
+| **Setting**, **Modem's name** | What it is, and what the modem's manual calls it |
+| **On the modem** | What the modem itself had at the last connect. Empty before the first one |
+| **For PactorRATT** | What is used while connected. `the modem's own` means that it is left alone. `set by PactorRATT` cannot be changed |
+| **Factory** | What the modem had when it was new |
+
+Click a setting to change it. The window that opens has the text of the modem's manual, what is allowed, and a box for the new value. **Enter** keeps it. **Use the modem's own**, or **Use PactorRATT's** for a setting the program sets by itself, takes your choice back. The line at the bottom says whether the modem has it now, or gets it at the next connect.
+
+**Restore a backup…** is for a modem that has lost its settings, for example because its battery ran out. Disconnect first. PactorRATT keeps what the modem had at the last five connects. Pick one, press **Compare with the modem**, untick what should stay, and press **Restore**. This changes the modem's own settings for good. What it has at that moment is backed up first.
+
+The DXP38 has no column **On the modem** and no backups.
+
+Your choices are in `init.ini` in the modem's folder, one on a line under `[INIT]`, such as `ADELAY = 4`. You can also write them there by hand. A line that cannot be used is named in a message titled `TNC settings not used` or `Modem settings not used`, and the connect goes on.
+
+### Host commands of your own
+
+Only for a PK-232 or PK-900. Under `[COMMANDS]` in the same `init.ini` you can write Host commands that are sent at the end of every connect.
 
 | In the file | On the wire |
 | --- | --- |
-| Two-character command, then one space, then a payload | The first space is removed. `UB 10 Y` is sent as `UB10 Y`. `ML N7ML` is sent as `MLN7ML` |
+| Two-character command, then one space, then a payload | The first space is removed. `MP 25` is sent as `MP25` |
 | A command with no payload | The two characters only. `Pt` stays `Pt` |
 | Extra spaces | A warning, then the collapsed command is sent |
 | `OP`, `MM`, or `AE` | Skipped, with a warning. They are not sent |
 | A line shorter than two characters | Skipped, with a warning |
-| A section other than `[INIT]` | Ignored |
-| A command the TNC does not acknowledge | Connect stops. Commands already acknowledged have already changed the TNC |
+| A command the TNC refuses | The connect stops, with a message that begins `Your command failed:` |
 
-The program cannot restore the parameter set from before that connect. The next successful connect applies this same list again.
+What such a command changes is put back at a disconnect only if it is one of the settings in the editor.
 
-A later `UB 10 N` in `[INIT]` would run after `UB10 ON` and turn the link-state reports off. Leave the default `UB 10 Y` in place unless you know you want that.
-
-There is no editor for these parameters. **Settings → Modem…** has the two you can choose, **Wrap columns** and **XMIT enable on launch**. Anything else goes in `[INIT]`.
+Versions before 0.0.122 had these lines in `config\config.ini`. They are copied to `init.ini` once, when that file is made. After that `config.ini` is not used any more, and it is not deleted.
 
 ## If the TNC is not recognized
 
-The fingerprint is four bytes read from the TNC. You do not type it.
+The fingerprint of a PK-232 or PK-900 is four bytes read from the TNC. You do not type it.
 
 | Result | What you see | What connect does |
 | --- | --- | --- |
-| Supported PK-232 v7.0, v7.0a, v7.1, or v7.2, or PK-900 v7.0 | Connect continues. With **Display Startup** on, the firmware window is shown | Sends the setup list |
-| In-testing PK-900 | A notice titled `TNC compatibility` that includes `Bugs may be present`. **OK** counts down and the notice closes | Continues, and still sends the setup list |
-| Listed older firmware | `Unsupported TNC`. The text says Pactor mode is not available on this firmware or TNC type, and it shows the fingerprint | Stops. The setup list is not sent |
-| HK-232, UDC-232, or any fingerprint the program does not list | `TNC compatibility warning`. The fingerprint is shown. The dialog says `You may continue at your own risk.` and asks you to email the fingerprint to `KJ7RBS@gmail.com` | **Yes** sends the setup list. **No**, or closing the dialog, cancels. The log line is `TNC connection cancelled by user` |
+| Known firmware: PK-232 v7.0, v7.0a, v7.1, or v7.2, or PK-900 v7.0, v7.1, or of March 1996 | With **Display Startup** on, the firmware window | Continues |
+| The other TNC, for example a PK-900 while PK-232 is picked | `Unsupported TNC`, and `Pick PK-900 under Settings → Modem, then connect.` | Stops. Nothing is changed |
+| Older firmware, or firmware without Pactor | `Unsupported TNC`. The text says that Pactor is not available, and shows the fingerprint. Some firmware of 1993 has an `N` after its date and came without Pactor | Stops. Nothing is changed |
+| Any fingerprint the program does not list | `TNC compatibility warning`. The dialog says `You may continue at your own risk.` and asks you to email the fingerprint | **Yes** continues. **No**, or closing the dialog, cancels |
 
-**Yes** and **No** on that warning are the standard dialog buttons.
+An SCS modem says which model it is. If it is another one than you picked, the message names it: pick that one under **Settings → Modem…**.
 
-If Host Mode cannot be entered, the dialog is titled `TNC connection failed` and the message is `Could not enter Host Mode.` Check that the TNC is on, that the cable is the right port, and that the baud matches. Start from 9600 8N1. If **Debug Monitor** or **Status Monitor** is open, the port can stay open after this failure. Close those windows, or use **TNC → Disconnect**, before you try again.
-
-A setup command or an `[INIT]` line that gets a bad acknowledgement also fails the connect, under titles such as `INIT command failed`. Anything earlier in the list has already been applied.
+If a PK-232 or PK-900 does not get into Host Mode, the dialog is titled `TNC connection failed` and the message is `Could not enter Host Mode.` Check that the TNC is on, that the port is the right one, and that the baud matches. If **Debug Monitor** or **Status Monitor** is open, the port can stay open after this failure. Close those windows, or use **TNC → Disconnect**, before you try again. An SCS modem or a DXP38 that does not answer gives a message that begins `No answer from a`, with what to check.
 
 After a successful connect, if listen turns on, the program queries the mode. From Pactor standby (`Pt`) it sends `PN`. If the TNC is already in Pactor listen (`PN`), it leaves it. Any other mode closes the FEC window and reports `Listen was not turned on.` and `The TNC is not in Pactor standby.` together with `Current mode:` and the mode name.
 
-While **FEC/Monitor** is on, the program puts the TNC back in listen after each FEC send, link, and unanswered call.
+While **FEC/Monitor** is on, the TNC goes back to listen after each FEC send, link, and unanswered call.
+
+## While it is connected
+
+The program notices when the modem no longer does what the screen says. It asks an SCS modem and a DXP38 all the time. It asks a PK-232 and PK-900 every 15 seconds:
+
+| What the program finds | What it does |
+| --- | --- |
+| A call or link is over, and the TNC's message about it was lost | Ends it on the screen, and turns Listen back on |
+| Listen is on, but the TNC is in standby | Turns Listen back on |
+| The TNC is in a call, a link, or FEC that the program knows nothing of | One warning titled `The TNC may be transmitting`. Nothing is stopped. This can also be a call you started with a macro of your own |
+| No answer, three times in a row | The connection counts as lost. During a call, a link, or FEC it first tells the TNC to stop, in case it still hears |
 
 # Daily operation
 
@@ -402,13 +489,13 @@ This is the normal loop: connect, listen or call, talk, hand the link over, disc
 
 ## The check for new TNC firmware
 
-The first time you connect a TNC whose firmware this copy of the program has not seen, a message titled `New TNC firmware` appears near the end of the connect. The program is about to find out how that TNC sends FEC. Most PK-232s have a fault: they ignore how many times you ask them to repeat each packet. The choices on the FEC window depend on it.
+Only a PK-232 or PK-900 needs this check. The first time you connect a TNC whose firmware this copy of the program has not seen, a message titled `New TNC firmware` appears near the end of the connect. The program is about to find out how that TNC sends FEC. Most PK-232s have a fault: they ignore how many times you ask them to repeat each packet. The choices on the FEC window depend on it.
 
-1. If your radio is keyed by VOX, turn the radio off. The program turns **XMIT Inhibit** on for the check, so the TNC does not key the PTT line, but it still makes sound.
+1. If your radio is keyed by VOX, turn VOX or the radio off. The program turns **XMIT Inhibit** on for the check, so the TNC does not key the PTT line, but it still makes sound.
 2. Click **OK**. The TNC sends 32 random characters. That takes about 4 seconds with the fault and 12 without.
 3. **XMIT Inhibit** goes back to what it was, and a notice titled `TNC firmware checked` says what was found.
 
-The result is kept in `config\pk232-pd-check.txt`, by firmware date and hardware byte, so this happens once for each firmware. If the answer was not clear, nothing is kept and the check runs again at the next connect. To have a firmware checked again, delete its line. If you fit a chip with changed firmware that still carries the old date, the program cannot tell it from the old chip and uses the old result. Run **TNC → Dev Tools → PD bug check…** once, with no radio on the air. **TNC → Disconnect** during the check stops the TNC and puts **XMIT Inhibit** back.
+The result is kept in `config\pk232-pd-check.txt`, or in `pd-check.txt` in the PK-900's folder, by firmware date and hardware byte, so this happens once for each firmware. If the answer was not clear, nothing is kept and the check runs again at the next connect. To have a firmware checked again, delete its line. If you fit a chip with changed firmware that still carries the old date, the program cannot tell it from the old chip and uses the old result. Run **TNC → Dev Tools → PD bug check…** once, with no radio on the air. **TNC → Disconnect** during the check stops the TNC and puts **XMIT Inhibit** back.
 
 ## Monitor and send FEC
 
@@ -443,9 +530,18 @@ A PK-232 whose firmware uses the repeat count gets these two:
 | **Normal** | 100 baud, each packet twice | `PD` |
 | **Custom** | What you chose with **Change…** | `PD1,1` to `PD2,5` |
 
-**Change…** opens `Custom FEC`, with **Speed**, 100 or 200 baud, and **Send each packet**, once to 5 times. **OK** saves it, selects **Custom**, and shows it beside the button, such as `Custom: P-I 200, x3`. P-I is Pactor-I, which every Pactor station can read.
+An SCS modem and a DXP38 have **Normal** and **Custom** too.
 
-Your custom FEC is saved. Which button is selected is not: **Normal** is selected each time the window opens. Until a TNC has connected, the window shows the three choices.
+**Change…** opens `Custom FEC`. **OK** saves it, selects **Custom**, and shows it beside the button, such as `Custom: P-I 200, x3`. The window only offers what your modem can do, and says who can read it. P-I is Pactor-I, which every Pactor station can read.
+
+| In Custom FEC | PK-232, PK-900 | SCS modems | DXP38 |
+| --- | --- | --- | --- |
+| **Level** | Pactor-I | From Pactor-I up to what the modem has | Pactor-I |
+| **Speed** | 100 or 200 baud | 100 to 800 baud, or a speed level from Pactor-III on | 100 or 200 baud |
+| **Cycle** | | Short or long, from Pactor-II on | |
+| **Send each packet** | Once to 5 times | Once to 5 times | 2 to 5 times |
+
+Your custom FEC is saved for each modem. Which button is selected is not: **Normal** is selected each time the window opens.
 
 While the FEC window is open, pressing **FEC/Monitor** again does not turn listen off. It minimizes or restores the window and leaves the button checked. Close the FEC window to leave listen. If the TNC is in `PN`, closing the window sends `Pt`. The program does not send `PN` or `Pt` while a live ARQ link exists.
 
@@ -469,19 +565,31 @@ Right-click **CQ** opens a dialog titled `CQ` with **Canned CQ text**, **CQ Foot
 
 ## Call a station
 
-1. Type the other station's callsign in **Callsign:**, or double-click a call under **Buddies**, **Heard**, **Mentioned**, or **Connect**. A double-click in the tree fills the field and starts the call. A row whose text starts with `(` is not a call.
-2. For a long-path call, check **Longpath?**. The program puts `!` before the callsign it sends, which is how the PK-232 is told. Typing the `!` yourself does the same. The field is not rewritten. The checkbox is not saved, and it starts off each launch.
+1. Type the other station's callsign in **Callsign:**, or double-click a call in **Stations**. A double-click in the tree fills the field and starts the call. A row whose text starts with `(` is not a call.
+2. For a long-path call, check **Longpath?**. Typing a `!` before the callsign does the same, and that is how the modem is told. The field is not rewritten. The checkbox is not saved, and it starts off each launch.
 3. Press **Begin ARQ**.
 
 The program sends Host `PG` plus the callsign. The ARQ window does not open when `PG` is accepted. It opens when the TNC reports the link, a connected message. The window title is `PtR ARQ`, the build tag, then ` — ` and the station text from that message, which can include `via LONGPATH`.
 
 While the call is going out, the status strip shows `Calling` and the callsign, with a **Cancel** button, and a dialog titled `Calling` shows **Abort**. Cancel, Abort, and closing that dialog all do the same thing: Host `TC`, then `RC`. The buttons read **Stopping…** until the TNC reports that it has stopped. If it does not, a message says so, and you can press **Cancel** again. The tooltip says `Stop calling (TC, then RC)`.
 
-The strip changes to the callsign plus `no answer` when the TNC reports a timeout, or after 60 seconds if that report does not arrive. Cancel is then gone. Neither of those paths sends an abort. If **FEC/Monitor** is on, the TNC goes back to listen once it has given up. Watch the radio. If it is still transmitting, use **TNC → Disconnect** and stay with it.
+The strip changes to the callsign plus `no answer` when the modem gives up. A PK-232 calls for 60 seconds and an SCS modem for about a minute and a half, unless you change that in its settings. If the modem never says that it gave up, the strip changes by itself once that time has passed. Cancel is then gone. Neither of those paths sends an abort. If **FEC/Monitor** is on, the TNC goes back to listen once it has given up. Watch the radio. If it is still transmitting, use **TNC → Disconnect** and stay with it.
 
 A blank callsign produces `Enter a remote callsign.` A call while a link is already up produces `An ARQ link is already active.` The **Callsign:** field has no Enter-to-call key. The call starts from **Begin ARQ** or from a double-click in the tree.
 
 There is no keyboard shortcut on the menus.
+
+### A station with another kind of modem
+
+The PK modems and the SCS modems put their signal in a different place above the dial. With both dials on the same number they usually miss each other. On upper sideband:
+
+| Modem | Middle of its signal |
+| --- | --- |
+| PK-232, PK-900, DXP38 | 2,210 Hz above the dial, 2,200 for the DXP38 |
+| SCS modem with PactorRATT, or with `TONES` 4 | 1,500 Hz above the dial |
+| SCS modem with another program and `TONES` 0, as it comes from the factory | 1,300 Hz above the dial |
+
+So with a PK-232, set the dial 710 Hz lower than a station whose SCS modem has `TONES` 4. With the SCS modem, set it 710 Hz higher than the PK-232's. The tones of a PK-232 cannot be moved.
 
 ## Answer a call
 
@@ -500,11 +608,11 @@ The status prefix is `IRS` or `ISS`. On a new link it reads `checking` until the
 
 While you are IRS, or a handover lock is on, the changeover and disconnect buttons are disabled except **Abort**, **Seize**, the Emergency **Disconnect**, **Save transcript**, and **Log QSO**.
 
-Gray text has been handed to the TNC. Black text, by default, is the other station. Gray does not mean the other station has displayed the line. Outbound text is sent as US-ASCII, with newlines as carriage returns. Control characters the TNC would act on, such as CTRL-D and CTRL-Z, are left out, so pasted text cannot disconnect you or hand the link over.
+Gray text has been handed to the TNC. Black text, by default, is the other station. Gray does not mean the other station has displayed the line. Outbound text is sent as plain ASCII, with newlines as carriage returns, so accents and emoji arrive as `?`. Control characters the TNC would act on, such as CTRL-D and CTRL-Z, are left out, so pasted text cannot disconnect you or hand the link over.
 
 `$08` from the TNC backspaces the current inbound line. It does not delete timestamps or text this program painted locally.
 
-A block the TNC does not accept stops that send. There is no automatic resend. A FEC send that fails puts its text back in the App TX buffer and does not paint it. The program also stops the TNC. If the TNC does not confirm that, the notice says it may still be sending, and **Abort** stays enabled.
+A block the TNC does not accept stops that send. There is no automatic resend. Text that you send when the link is already over is refused with a message. What a PK-232 had not sent yet when a link ended is emptied, so the next station does not get it. A FEC send that fails puts its text back in the App TX buffer and does not paint it. The program also stops the TNC. If the TNC does not confirm that, the notice says it may still be sending, and **Abort** stays enabled.
 
 ## Change over
 
@@ -543,7 +651,9 @@ Closing the ARQ window is a different disconnect from those buttons. The dialog 
 
 That sign-off uses the TNC callsign if the program has one, otherwise the local callsign you saved. The window is not removed at the instant you press **Disconnect**. It closes when the link ends.
 
-**TNC → Disconnect** stops a call, link, or FEC send with `TC` and `RC`, leaves Host Mode, and closes the port without exiting the program. During a link it asks first, and the ARQ window is then marked dead. If the TNC does not confirm that it has stopped, a warning says so. It does not send the UBIT 10 off command. The status returns to `TNC: offline`, and **Begin ARQ** and **FEC/Monitor** disable again.
+After a call or a link, an SCS modem sends your callsign in Morse, unless its `CWID` setting is off. That takes a few seconds.
+
+**TNC → Disconnect** stops a call, link, or FEC send with `TC` and `RC`, gives the modem its own settings back, leaves Host Mode, and closes the port without exiting the program. During a link it asks first, and the ARQ window is then marked dead. If the TNC does not confirm that it has stopped, a warning says so. The status returns to `TNC: offline`, and **Begin ARQ** and **FEC/Monitor** disable again.
 
 ## Abort
 
@@ -557,7 +667,7 @@ Abort is the stop control. It is not the same as disconnect.
 
 FEC **Abort** is enabled only while this program is in a FEC send, and not during a live ARQ link.
 
-When the sequence works, the transcript shows `[Abort successful]` and then `[Abort sequence complete, unsent data cleared]`. That line does not empty Compose or the App TX buffer. `TC` is aimed at the TNC's transmit buffer, which is the buffer on the PK-232, not those two boxes.
+When the sequence works, the transcript shows `[Abort successful]` and then `[Abort sequence complete, unsent data cleared]`. That line does not empty Compose or the App TX buffer. `TC` is aimed at the transmit buffer in the TNC, not at those two boxes.
 
 If all 10 tries fail, the transcript shows `[Abort Failure]` in red and the link is left up. The window stays live. See When something goes wrong.
 
@@ -631,13 +741,30 @@ To quit:
 5. **Disconnect** changes to `Disconnecting...` and a count from 30 down to 0. The program sends `AG` if you are IRS, then `TC`, then CTRL-D. It does not send the `de CALL SK` sign-off that the close-window disconnect sends. If the link is still up at 0, it runs abort.
 6. After the link is clear, the program saves window placement and the Stations expand state, leaves Host Mode, and exits.
 
-On a full exit the leave-Host path sends `UB10 N`, then the Host leave command `HON`. If `HON` is not acknowledged, it sends three Ctrl-C bytes and closes the port. It waits up to about 6 seconds for that close. **TNC → Disconnect** uses the leave-Host command and does not send `UB10 N`.
+An exit and **TNC → Disconnect** do the same with the modem: stop it if it is sending, put back every setting that was changed, and leave Host Mode, on a PK-232 with `HON`. If `HON` is not acknowledged, three Ctrl-C bytes follow. An exit waits up to about 6 seconds for all that. What was not put back is put back at the next connect.
 
 Do this exit, or **TNC → Disconnect**, before you leave the radio. Do not end the process from the task manager while the TNC may still be transmitting.
 
+## What the other modems are sent
+
+The commands in this chapter are those of a PK-232 and PK-900. The others get these:
+
+{cols: 34,33,33}
+| Button | SCS modems | DXP38 |
+| --- | --- | --- |
+| **FEC/Monitor** on, off | `%L 1`, `%L 0` | `$8058`, `$8048` |
+| **Begin ARQ** | `C` and the callsign | `$8019`, or `$801A` over the long path |
+| **Cancel**, **Abort** | `#DD` | `$8006` |
+| **CHO after traffic**, **Canned CHO** | The text if any, `%Q` | The text if any, `$800C` |
+| **Dump traffic & CHO NOW!** | `%C`, `%Q` | `$800C` |
+| **Seize** | `%I` | `$8087` |
+| **Disc. when finished**, **Canned text disc.** | The text if any, `D` | The text if any, `$8007` |
+| **Disconnect now**, Emergency **Disconnect** | `%I` if IRS, `%C`, `D` | `$8007`, or `$8088` if IRS |
+| **Send FEC**, **CQ** | `#U`, the text, `#D` | `$801C`, the text, `$8007` |
+
 # Settings
 
-Operator settings live in `config\settings.json` next to the running jar. The tables below are the settings this program reads. A key this build does not list is kept in the file and is not applied. Older files sometimes contain `fec200`, `fecRetries`, or `opPoll`. Those do nothing now. FEC speed is the **Fast**, **Normal**, and **200 baud** choice on the FEC window.
+Operator settings live in `config\settings.json` next to the running jar. The tables below are the settings this program reads. A key this build does not list is kept in the file and is not applied. Older files sometimes contain `fec200`, `fecRetries`, or `opPoll`. Those do nothing now. FEC speed is the **FEC mode** choice on the FEC window.
 
 ## How a file is applied
 
@@ -652,7 +779,7 @@ Operator settings live in `config\settings.json` next to the running jar. The ta
 
 **Ask?** in the tables means the check-settings dialog includes that key when the file already exists and the value is missing or unreadable. **On** and **Off** are the checkboxes. The file stores `true` and `false`.
 
-**Settings → Program…** is titled `Settings — Program`. **Save** writes the file and applies commit mode, colors, canned text, CQ, timestamps, the frequency unit, on-air reports, **Logging program**, **Suppress connect frames**, **Send all on CHO**, **Only 1 ARQ window**, and **Close FEC on ARQ** to the running session. **Text size** changes as you move the spinner. **Cancel** puts the previous size back if you did not save. **Local callsign** is stored at **Save** and is used on the next **TNC → Connect**. **Autoconnect** and **Listen on start** apply on the next launch.
+**Settings → Program…** is titled `Settings — Program`. **Save** writes the file and applies commit mode, colors, canned text, CQ, timestamps, the frequency unit, on-air reports, **Logging program**, **Suppress connect frames**, **Send all on CHO**, **Only 1 ARQ window**, and **Close FEC on ARQ** to the running session. **Text size** changes as you move the spinner. **Cancel** puts the previous size back if you did not save. **Local callsign** is stored at **Save** and is used for the modem on the next **TNC → Connect**. **Autoconnect** and **Listen on start** apply on the next launch.
 
 **Settings → Modem…** is titled `Settings — Modem`. Everything in it applies on the next connect. **Save** disconnects a TNC that is up only if you changed something under **Connection**.
 
@@ -663,14 +790,31 @@ Operator settings live in `config\settings.json` next to the running jar. The ta
 | --- | --- | --- | --- | --- |
 | Modem | `modem` | PK-232 (`pk232`) | See below | Next **TNC → Connect**. Can only be changed while disconnected |
 | COM port | `comPort` | (empty) | Yes | Next **TNC → Connect**. An empty port refuses connect. An unknown name fails the open |
-| Baud | `baudRate` | 9600 | Yes | Next connect. Choices are in Connecting the TNC |
+| Baud | `baudRate` | 9600, 115200, or 829440, by modem | Yes | Next connect. Choices are in Connecting the TNC |
 | Data bits | `dataBits` | 8 | Yes | Next connect. Choices 7 or 8 |
 | Stop bits | `stopBits` | 1 | Yes | Next connect. 1 or 2. Any other stored integer fails the open |
 | Parity | `parity` | `NONE` | Yes | Next connect. `NONE`, `EVEN`, or `ODD` |
-| Flow control | `flowControl` | `NONE` | Yes | Next connect. `NONE`, `RTS_CTS`, or `XON_XOFF` |
-| Wrap columns | `wrapColumns` | 80 | Yes | Next connect, as `AA` plus the number. A failed acknowledgement aborts connect. The program does not document the TNC's legal range. If you type something that is not a whole number, the old value is kept |
-| XMIT enable on launch | `xmitEnableOnLaunch` | Off | No | Every connect. On sends `XOY` before `[INIT]`, which clears an **XMIT Inhibit** left on in the TNC. An `XO N` line in `[INIT]` still wins. Off sends nothing. A failed acknowledgement aborts connect |
+| Flow control | `flowControl` | `NONE`, or `RTS_CTS` for the DXP38 | Yes | Next connect. `NONE`, `RTS_CTS`, or `XON_XOFF` |
+
+Only for a PK-232 or PK-900:
+
+{cols: 20,18,16,10,36}
+| Setting | Key | Default | Ask? | Takes effect |
+| --- | --- | --- | --- | --- |
+| Wrap columns | `wrapColumns` | 80 | Yes | Next connect. If you type something that is not a whole number, the old value is kept |
+| XMIT enable on launch | `xmitEnableOnLaunch` | Off | No | Every connect. On sends `XOY`, which clears an **XMIT Inhibit** left on in the TNC. An `XO N` line of your own in `init.ini` still wins. Off sends nothing |
 | Display Startup | `Display Startup` | Off | No | Next connect. Shows the TNC's sign-on text and its firmware. The stored name has a space. An older alias `displayStartup` is read and dropped on save |
+
+Only for an SCS modem:
+
+{cols: 20,18,16,10,36}
+| Setting | Key | Default | Ask? | Takes effect |
+| --- | --- | --- | --- | --- |
+| Highest Pactor level | `highestLevel` | The highest in the list | No | Next connect. A link starts at Pactor-I and goes as high as both stations can. Without a license in the modem, Pactor-II is the highest, except on a PTC-IIIusb or P4dragon |
+| PSK audio level (mV) | `pskLevel` | (empty), which is the modem's own | No | Next connect. The transmit level for Pactor-II and above |
+| FSK audio level (mV) | `fskLevel` | (empty), which is the modem's own | No | Next connect. The transmit level for Pactor-I |
+
+The PK-232's keys are at the top level of `settings.json`. Each other modem has its keys in a group of its own, such as `ptc2`, so every modem keeps its own port.
 
 A parity, flow, or stop value outside those names is unreadable and, because these keys are prompted, you are asked. A non-whole number for baud, data bits, or stop bits is unreadable the same way.
 
@@ -681,7 +825,7 @@ A file with no `modem` key is from an older version, so the PK-232 is used witho
 {cols: 20,24,13,8,35}
 | Setting | Key | Default | Ask? | Takes effect |
 | --- | --- | --- | --- | --- |
-| Local callsign | `callsign` | (empty) | Yes | Stored on **Save**. Sent as `Mf` (MYPTCALL) on the next connect if not blank. Also used in the close-window sign-off |
+| Local callsign | `callsign` | (empty) | Yes | Stored on **Save**. Sent to the modem on the next connect if not blank, to a PK-232 as MYPTCALL. Also used in the close-window sign-off |
 | Commit mode | `commitMode` | Line (`LINE`) | Yes | Program **Save**. The other value is Message (`MESSAGE`) |
 | Listen on start | `listenOnStart` | On | Yes | Next launch |
 | Autoconnect | `autoConnectTnc` | On | Yes | Next launch |
@@ -704,6 +848,8 @@ A file with no `modem` key is from an older version, so the PK-232 is used witho
 | Custom FEC for CQ | `cqFecCustom` | (empty), which is 100 baud twice | No | Next **CQ** sent as **Custom** |
 | Custom FEC | `fecCustom` | (empty), which is 100 baud twice | No | Next **Send FEC** with **Custom**. On the FEC window only |
 | Away message | `awayMsg` | (empty) | Yes | Placed in the next new ARQ window's App TX buffer when FEC **Away** is checked. Not sent by itself |
+
+The three FEC settings are kept for each modem.
 
 ## Appearance, log, and windows
 
@@ -748,7 +894,7 @@ Timestamp radios are **Off**, **Hour and minute**, and **Date and time**. Any st
 
 # Screens and controls
 
-The program is the main window plus a FEC window and an ARQ window. Menus have no accelerators and no underlined shortcuts. Titles include a space and the build tag, `0.0.121` or `dev`.
+The program is the main window plus a FEC window and an ARQ window. Menus have no accelerators and no underlined shortcuts. Titles include a space and the build tag, `0.0.122` or `dev`.
 
 ## Main window
 
@@ -763,7 +909,7 @@ The title is `PactorRATT_Alpha` plus the build tag.
 | **Stations** | The list described below. The border title is `Stations` |
 | **Callsign:** | The outbound call. Right-click **Add Buddy** is disabled when the field is blank or only `!` |
 | **Longpath?** | Calls over the long path. This session only |
-| **Begin ARQ** | Sends `PG`. Disabled until the TNC is online and the program is not busy, and while **TNC → XMIT Inhibit** is on |
+| **Begin ARQ** | Calls the station. Disabled until the TNC is online and the program is not busy, and while **TNC → XMIT Inhibit** is on |
 | **FEC/Monitor** | Opens, minimizes, or restores the FEC window. Disabled until the TNC is online |
 | Frequency | The large number under **Begin ARQ**, with the band and a menu of favorites. Described below |
 | **On-air status** | A text of your own for on-air reports. Only there while those are on. See Report that you are on the air |
@@ -792,26 +938,26 @@ The band is the amateur band that holds the frequency, by the widest limits used
 | **Settings** | **Modem…** | `Settings — Modem` |
 | **Settings** | **Program…** | `Settings — Program` |
 | **Settings** | **Reset window locations** | Clears saved bounds and restacks open windows |
-| **TNC** | **Connect** | Opens the port and runs setup. Enabled when not connected and not busy |
-| **TNC** | **Disconnect** | Leaves Host Mode. Enabled when connected or busy |
-| **TNC** | **XMIT Inhibit** | Checkbox. Checked sends Host `XON` (XMITOK OFF): the TNC stops keying the radio's PTT line, and the status line shows `TNC: XMIT inhib`. Unchecked sends `XOY`. While checked, **Begin ARQ**, **Send FEC**, and **CQ** are disabled, and a double-click in the station tree does not call. Enabled only when connected. Not saved. On connect the box is set from the TNC's own XMITOK, which the PK-232 keeps across power cycles. If **XMIT enable on launch** is on, connect sends `XOY` first. Disconnect and exit leave XMITOK as it is |
+| **TNC** | **Connect** | Opens the port and sets the modem up. Enabled when not connected and not busy |
+| **TNC** | **Disconnect** | Puts the modem's settings back and leaves Host Mode. Enabled when connected or busy |
+| **TNC** | **XMIT Inhibit** | Checkbox. Not on an SCS modem, which cannot do it. Checked sends Host `XON` (XMITOK OFF): the TNC stops keying the radio's PTT line, and the status line shows `TNC: XMIT inhib`. Unchecked sends `XOY`. While checked, **Begin ARQ**, **Send FEC**, and **CQ** are disabled, and a double-click in the station tree does not call. Enabled only when connected. Not saved. On connect the box is set from the TNC's own XMITOK, which the PK-232 keeps across power cycles. If **XMIT enable on launch** is on, connect sends `XOY` first. Disconnect and exit leave XMITOK as it is. It blocks the PTT line, but the modem still makes sound, so a radio keyed by VOX would transmit |
 | **TNC** | **Dev Tools** | The submenu in Dev Tools, later in this chapter. It opens on hover |
 | **Help** | **About** | `About PactorRATT_Alpha` |
 
 ## Stations
 
-The tree has four folders: **Buddies**, **Heard**, **Mentioned**, and **Connect**. Double-click a call to put it in **Callsign:** and start **Begin ARQ**. Expand and collapse of the first three folders is saved. **Connect** starts expanded and is not saved.
+The tree has the folders **Buddies**, **Heard**, **Mentioned**, and, with a PK-232 or PK-900, **Connect**. Double-click a call to put it in **Callsign:** and start **Begin ARQ**. Expand and collapse of the first three folders is saved. **Connect** starts expanded and is not saved.
 
 | Folder | What fills it |
 | --- | --- |
 | **Buddies** | `config\buddies.json`. A new file is `N0CALL` and `KJ7RBS` with no names. Remove any call you do not intend to use. A double-click calls that station |
 | **Heard** | Callsigns parsed from FEC lines. Cap 12, newest first. Your own callsign is skipped. Saved |
 | **Mentioned** | Callsigns mentioned in those lines, same cap and same save |
-| **Connect** | Lines shaped like a connect beacon ending in `<C>`. This session only |
+| **Connect** | Stations that someone is calling. A PK-232 prints such a call as a line ending in `<C>`. This session only |
 
 The parser that fills Heard and Mentioned accepts a token of one or two letters, one digit, and one to three letters. The local callsign setting is not checked against that pattern.
 
-Buddy rows show the callsign, the name, and the note, each in a column of its own. **Buddy name width** under **Settings → Program…** sets how much of the name shows. The note fills the rest of the line, so a wider window shows more of it. Text that is cut off ends in `…`. Hover shows all of it. An empty file shows `(no buddies yet)`. A file that cannot be read shows `(failed to read buddies.json)`. Neither row starts a call.
+Buddy rows show the callsign, the name, and the note, each in a column of its own. **Buddy name width** under **Settings → Program…** sets how much of the name shows. The note fills the rest of the line, so a wider window shows more of it. Text that is cut off ends in `…`. Hover shows all of it. An empty file shows `(no buddies yet)`. A file that cannot be read shows `(failed to read buddies.json)`, and is then not overwritten. Neither row starts a call.
 
 | Right-click | Items |
 | --- | --- |
@@ -838,14 +984,14 @@ The title is `PtR FEC` plus the build tag. The minimum size is 580 by 360. The w
 | **Compose** | The draft. Right-click **Clear**. **Send** commits the box |
 | **Macros** | One button per group in `config\macros.ini`, plus **+new** |
 | Notice line | One status sentence, or a blank |
-| Status row | `IRS` or `ISS`, the link chip, speed `100`, `200`, or `--`, the call area, and `TNC connected` or `TNC offline` |
+| Status row | `IRS` or `ISS`, the link chip, the speed, the call area, and `TNC connected` or `TNC offline`. The speed is `100` or `200` on a PK-232, and with the Pactor level on the others, such as `P-II 400` or `P-III SL3`. `--` means that the modem has not said |
 
 FEC does not flip between IRS and ISS for a send. Further commits stay in the buffer until the next **Send FEC**.
 
 | Control | Action |
 | --- | --- |
 | **Send** | Commits Compose into the buffer |
-| **Send FEC** | FEC command, then the buffer, then CTRL-D. Tooltip: `Send what is in App TX to anyone listening (PD, the text, CTRL-D)`. Disabled while **TNC → XMIT Inhibit** is on, and while FEC is being sent |
+| **Send FEC** | FEC command, then the buffer, then CTRL-D. Disabled while **TNC → XMIT Inhibit** is on, and while FEC is being sent |
 | **CQ** | Sends the canned CQ, the way **Send CQ as** says. Right-click edits both. Sending is disabled while **TNC → XMIT Inhibit** is on; right-click still edits |
 | **Fast**, **Normal**, **200 baud**, or **Normal**, **Custom**, **Change…** | Which you get depends on the TNC. See Daily operation. **Normal** starts selected |
 | **Away** | Tooltip: `When checked, the next new ARQ window loads Away Msg into its TX buffer.` |
@@ -859,7 +1005,7 @@ The title is `PtR ARQ`, the build tag, ` — `, and the other station. Transcrip
 
 While a handover is pending and the mode still says ISS, the buffer title becomes `App TX buffer (queued until next ISS)`. Otherwise it stays `App TX buffer (IRS hold)`.
 
-The status row shows `IRS`, `ISS`, or `checking`, the link chip, speed, your call (as the TNC has it, otherwise the program callsign, otherwise `----`), four chevrons stepping toward the receiving station, the other call or `----`, and `TNC connected` or `TNC offline`. The chevrons step left when you are IRS and right when you are ISS. At 200 baud they step twice as fast.
+The status row shows `IRS`, `ISS`, or `checking`, the link chip, speed, your call (as the TNC has it, otherwise the program callsign, otherwise `----`), four chevrons stepping toward the receiving station, the other call or `----`, and `TNC connected` or `TNC offline`. The chevrons step left when you are IRS and right when you are ISS. They step faster at a higher speed.
 
 | Box | Buttons |
 | --- | --- |
@@ -871,7 +1017,7 @@ What each button sends is in Daily operation, and in its tooltip: what it does, 
 
 ### TMail notice
 
-A new ARQ window asks the TNC whether TMail is on. Connect does not turn TMail off.
+Only for a PK-232 or PK-900. A new ARQ window asks the TNC whether TMail, its own mailbox, is on. Connect does not turn TMail off.
 
 | What you see | What a click does |
 | --- | --- |
@@ -889,11 +1035,11 @@ This is not a mailbox reader. The program does not list or send TMail messages.
 | --- | --- |
 | No prefix | Appended to Compose. Not sent |
 | Starts with `>` | Sent the same way as **Send** |
-| Starts with `\` and a Host command | That command. The first space after the two-character name is removed, same as `config.ini` |
+| Starts with `\` and a Host command | That command. On a PK-232 or PK-900 it is two characters, and the first space after them is removed. On an SCS modem `\#CWID 1` is a command from its main menu, and `\%O` one of Hostmode's own. A DXP38 takes none |
 | Starts with `>>` or `\\` | Literal Compose text. One prefix character is removed |
 | Blank line | A blank Compose line |
 
-`OP`, `MM`, and `AE` are refused. Any other two-character command that you put behind a backslash is sent. A command that is not acknowledged stops the rest of the macro. Do not put a Host command in a macro unless you know what it does to the TNC and to the radio. The program does not block mode changes on that line.
+On a PK-232 or PK-900 `OP`, `MM`, and `AE` are refused, and any other two-character command that you put behind a backslash is sent. On an SCS modem, commands that would leave Hostmode or Pactor, or restart the modem, are refused. A command that is not acknowledged stops the rest of the macro. Do not put a Host command in a macro unless you know what it does to the TNC and to the radio. The program does not block mode changes on that line.
 
 **+new** and right-click **Edit macro** open **New macro** or **Edit macro**. The fields are **Macro name:** and the body, with **Delete**, **Cancel**, and **Save**. **Delete** asks `Delete macro "<name>"?` with Yes and No. A name cannot contain `[`, `]`, or a line break, and it cannot duplicate another name. A body line that looks like a `[group]` header is rejected.
 
@@ -921,16 +1067,17 @@ The chip on the FEC and ARQ status rows is the TNC's link state.
 
 ## Dev Tools
 
-**TNC → Dev Tools** is not part of normal operating. The items are **Debug settings…**, **Debug Monitor…**, **Status Monitor…**, **UBIT 10…**, **PD bug check…**, **Display…**, **Preview in-testing notify**, **Preview ARQ window**, and **Preview FEC window**. From **Status Monitor…** to **Preview in-testing notify** they belong to the PK-232.
+**TNC → Dev Tools** is not part of normal operating. The items are **Debug settings…**, **Debug Monitor…**, the modem's own, **Preview ARQ window**, and **Preview FEC window**. A PK-232 has **Status Monitor…**, **UBIT 10…**, **PD bug check…**, **Display…**, and **Preview in-testing notify** of its own, and a PK-900 the first three of those. A modem marked `(untested)` has **Open modem log folder**.
 
 | Item | The only operator fact you need |
 | --- | --- |
 | **Debug settings…** | **Debug log** takes effect from here. **Window dimensions** is an overlay and is not saved |
-| **Debug Monitor…** | Can send any two-character Host command, including commands that `[INIT]` and macros refuse, and it does not wait for an answer. **Command** is the two characters and **Payload** is the rest. It is not an operating procedure |
+| **Debug Monitor…** | Shows everything that is sent and received. It can also send a command by hand, including Host commands that `init.ini` and macros refuse, and it does not wait for an answer. It is not an operating procedure |
 | **Status Monitor…** | A decoded mode line for diagnosis |
-| **UBIT 10…** | Connect already sends `UB10 ON`. This window can send `UB10 ON` or `UB10 OFF` itself. You do not need it to operate |
+| **UBIT 10…** | Connect already turns UBIT 10 on. This window can send `UB10 ON` or `UB10 OFF` itself. You do not need it to operate |
 | **PD bug check…** | The check for new TNC firmware, run by hand. This one does not turn **XMIT Inhibit** on, and it can transmit during a live link. A clear result replaces the saved one. The checkbox does not switch the radio port. Not a normal control. Do not use it on the air |
 | **Display…** | A lamp picture for diagnosis. The tuning bar and analog DCD are not controlled here |
+| **Open modem log folder** | The logs of a modem that nobody has tried yet, one for each connection |
 | Preview windows | Layout only. The notice says they are not linked |
 
 **PD bug check** is not a tune-up or a speed test. You rarely need it: the program runs the same check itself when it meets a firmware date it has not seen. Run it by hand after fitting a chip with changed firmware but the old date.
@@ -954,17 +1101,29 @@ Everything the operator can lose sits in the jar's folder. A different jar folde
 
 | File | Role |
 | --- | --- |
-| `settings.json` | The settings in the Settings chapter. Written in place |
+| `settings.json` | The settings in the Settings chapter |
 | `settings.bad.json` | A previous unreadable `settings.json`. Not live config |
-| `config.ini` | `[INIT]` commands run after the coded setup, on every connect. Created if missing, including an active `UB 10 Y`. An existing file is not reset |
+| `modems\` | A folder for each modem you have used, such as `modems\PK-232`. See below |
+| `config.ini` | From versions before 0.0.122. Its lines are copied once to the PK modem's `init.ini`, and it is not used after that |
 | `macros.ini` | Macro buttons. Created as comments if missing. An existing file is not reset |
-| `pk232-pd-check.txt` | What the check for new TNC firmware found, one line for each firmware. Created by the first check |
+| `pk232-pd-check.txt` | What the check for new TNC firmware found, one line for each firmware. Created by the first check. The PK-900 has `pd-check.txt` in its own folder |
 | `buddies.json` | `CALLSIGN\|Name\|Note` lines. Created only if missing, as `N0CALL` and `KJ7RBS` |
 | `frequencies.txt` | Favorite frequencies, as `14068.5\|Name` lines, always in kHz. Not created until you add one |
 | `heard.json` | Up to 12 callsigns. Not created until a list is saved |
 | `mentioned.json` | Same as heard |
 | `debug-YYYYMMDD-HHMMSS.log` | Written only while the debug log is on. One new file per process. The newest 10 are kept. Older debug files are deleted at startup |
 | `startup-error.log` | Replaces the previous one when a start fails before the window is ready. Not part of the debug-log cleanup |
+
+Most of these files are written to a new file first, which then takes the place of the old one. So a crash in the middle of a save leaves the old file.
+
+In the folder of a modem:
+
+| File | Role |
+| --- | --- |
+| `init.ini` | Settings that PactorRATT uses instead of the modem's own, under `[INIT]`. For a PK-232 or PK-900 also Host commands of your own, under `[COMMANDS]`. Created if missing. An existing file is not reset |
+| `settings-backup.1` to `settings-backup.5` | The modem's own settings at the last five connects, the newest first. Not for a DXP38 |
+| `settings-backup-restore` | What has to go back to the modem. It is there only while the modem has something that is not its own. Do not delete it: after a crash the next connect needs it. Not for a DXP38 |
+| `log-YYYYMMDD-HHMMSS.txt` | Only for a modem marked `(untested)`. Everything one connection sent and received. The newest 10 are kept |
 
 A transcript is not in this list. It goes to the path you pick in **Save transcript**. The suggested names are in Daily operation.
 
@@ -975,16 +1134,15 @@ A transcript is not in this list. It goes to the path you pick in **Save transcr
 | Lost or at risk | What survives |
 | --- | --- |
 | Transcript, Compose, App TX, **Longpath?**, the selected **FEC mode**, **Away**, and the **Connect** list | Nothing of those, unless you already used **Save transcript** |
-| A `settings.json` write that was in progress | The next start moves an unreadable file to `settings.bad.json` and uses defaults. If it cannot move the file, it will not overwrite it |
-| Host Mode and the transmitter state | Not cleaned up. The process is gone, so the leave-Host command is not sent |
+| A change to the settings that was just being saved | The settings from before it. If `settings.json` cannot be read for another reason, the next start moves it to `settings.bad.json` and uses defaults |
+| Host Mode and the transmitter state | Not cleaned up. The process is gone, so nothing stops the modem. Look at the radio |
+| The modem's own settings | They are in `settings-backup-restore`. The next connect puts them back first |
 | The check for new TNC firmware, if it was running | The TNC is left with **XMIT Inhibit** on. The next connect to that TNC turns it off and runs the check again |
 | Heard or Mentioned if that save failed | The previous file. The lists on screen had continued. The failure is a debug-log line only when the log is on |
-| `config.ini` and `macros.ini` | Left as they were. They are not rebuilt over an existing file |
+| `init.ini` and `macros.ini` | Left as they were. They are not rebuilt over an existing file |
 | Dead ARQ windows' text | Kept until you close them, in a normal run. A killed process loses them |
 
 **Only 1 ARQ window** closes leftover ARQ windows with no abort and no save. Save first if the text matters.
-
-There is no store of the TNC's previous parameters. The next successful connect applies the setup list again.
 
 # When something goes wrong
 
@@ -994,7 +1152,7 @@ The log is `config\debug-YYYYMMDD-HHMMSS.log`. Lines are time-stamped. Host traf
 
 ## How a failure shows up
 
-Setup commands wait about a quarter of a second for an acknowledgement. Chat and control blocks wait about two seconds. Nothing is retried automatically, except abort, which tries up to 10 times, and the Host Mode probe, which tries the `RESTART` path once.
+On a PK-232, commands and chat blocks wait up to about two seconds for an acknowledgement. Text is never sent again automatically. Abort tries up to 10 times, reading a setting up to 3 times, and the Host Mode probe tries the `RESTART` path once.
 
 The program asks the TNC one thing at a time. A hung connect is not a second copy of the program trying to help. Wait for the dialog, or use **TNC → Disconnect** if the session is up and you need to stop.
 
@@ -1010,23 +1168,28 @@ A FEC send is watched until the TNC reports that it is over. After five minutes 
 | Check-settings dialog you did not expect | A prompted key was missing or not a legal value | Read the filled-in defaults, especially callsign, port, and baud. **OK** saves them. **Exit** quits |
 | `Select a COM port under Settings → Modem before connecting.` | Autoconnect or **TNC → Connect** found an empty port | Set the port and connect again |
 | `Failed to open COM port` or `COM port not found` | The name is wrong, or another program already has the port. A second copy in another folder can cause the second open to fail | Free the port. Connect once |
-| `Could not enter Host Mode.` | The TNC did not answer the Host probe, including after one `RESTART` attempt | Power and cable, then 9600 8N1. Close Debug Monitor or Status Monitor if they are holding the port |
-| `Unsupported TNC` | This firmware is refused. Setup was not sent | Use a supported PK-232 v7 firmware. The dialog shows the fingerprint |
-| Compatibility warning, `You may continue at your own risk.` | The fingerprint is not in the supported list | **No** cancels before setup. **Yes** runs setup on hardware the program does not claim |
-| `INIT command failed` or `Host command failed` | A setup or `[INIT]` command was not acknowledged | Note which command. Commands above it have already changed the TNC. Fix `config.ini` if the line is yours, then connect again |
-| `The TNC is not in Pactor standby.` | Listen was not turned on because the mode was neither standby nor listen | Disconnect and connect again so setup can send `Pt`, then open **FEC/Monitor** |
-| `The connection to the TNC was lost` | The port dropped. The reader has closed it. An ARQ window is marked dead with `ARQ ended — the connection to the TNC was lost.` | The program cannot leave Host Mode on a port that is already closed. Reconnect the cable, **TNC → Connect**, then **TNC → Disconnect** or **File → Exit** |
-| Call strip shows `no answer` | The TNC reported a timeout, or 60 seconds passed. No abort was sent | Watch the radio. If it is still transmitting, **TNC → Disconnect** |
+| `Could not enter Host Mode.` | A PK-232 or PK-900 did not answer the Host probe, including after one `RESTART` attempt | Power and cable, then 9600 8N1. Switch it off and on. Close Debug Monitor or Status Monitor if they are holding the port |
+| `No answer from a` PTC, P4dragon, or DXP38 | Nothing answered on that port | Is it switched on, and is it the right port and modem? Switch it off and on, then connect |
+| `Unsupported TNC` | Another modem than the one that is picked, or firmware without Pactor. Nothing was changed | Pick the modem that the message names. Firmware without Pactor needs new chips |
+| Compatibility warning, `You may continue at your own risk.` | The program does not know this firmware | **No** cancels before anything is changed. **Yes** goes on, on hardware the program does not claim |
+| `Untested modem` | The driver was written from the manual, and nobody has tried it | **Yes** connects. Please send the log |
+| `Callsign too long` | The modem cannot take your callsign | Shorten **Local callsign** under **Settings → Program…**, then connect again |
+| `TNC settings not used` or `Modem settings not used` | Lines of `init.ini` cannot be used, or the modem did not take a value | The connect goes on, and the modem keeps its own for those. Fix the lines, or choose again under **Edit modem settings…** |
+| `Your command failed:` or `Host command failed:` | The TNC refused a Host command | If it is yours, fix it under `[COMMANDS]` in `init.ini`. Then connect again |
+| `The TNC is not in Pactor standby.` | Listen was not turned on because the mode was neither standby nor listen | Disconnect and connect again, then open **FEC/Monitor** |
+| `The connection to the TNC was lost` | The port is gone, for example because a USB cable was pulled, or the modem has stopped answering, for example because it was switched off. An ARQ window is marked dead with `ARQ ended — the connection to the TNC was lost.` | Look at the radio. Check power and cable, then **TNC → Connect**. That also puts back the modem's settings |
+| Call strip shows `no answer` | The modem gave up, or its usual time for that has passed. No abort was sent | Watch the radio. If it is still transmitting, **TNC → Disconnect** |
 | `[Abort Failure]` and the link stays up | Ten abort tries did not leave ARQ or FEC | Try the dialog **Disconnect**, or Emergency **Disconnect**. If you were exiting, the exit dialog stays. Do not kill the process while the radio may be keyed |
 | `The TNC may still be transmitting`, or `The modem may still be transmitting`, after a disconnect | The modem did not confirm that it stopped a call, a link or FEC before the program let it go | Look at the radio. If it is still transmitting, switch the modem off |
+| `The TNC may be transmitting` | A PK-232 or PK-900 is in a call, a link, or FEC that the program knows nothing of | Look at the radio. To stop it, use **TNC → Disconnect** |
 | Exit dialog will not leave | Abort did not clear the link | Use **Disconnect** on that dialog and wait out the 30 seconds. Stay at the radio |
-| Process was killed, or the computer lost power | No leave-Host command was sent. The transcript is gone. The lock is released on Windows when the process is gone. `PactorRATT.status` is left behind | Start the program again and use **TNC → Connect**, then **TNC → Disconnect** or **File → Exit**. If the TNC will not answer, this program does not document a front-panel recovery. Stay with the radio until it is receiving |
+| Process was killed, or the computer lost power | Nothing stopped the modem or put its settings back. The transcript is gone. The lock is released on Windows when the process is gone. `PactorRATT.status` is left behind | Look at the radio, and switch the modem off if it is transmitting. Start the program again and use **TNC → Connect**, which puts the settings back, then **TNC → Disconnect** or **File → Exit** |
 | A window is off the screen | Saved placement is on a monitor you no longer have | **Settings → Reset window locations** |
 | `Could not save settings:` | The settings file could not be written | Free disk space or permissions in the jar folder. An unreadable file that could not be set aside will not be overwritten |
 | FEC text is back in App TX after **Send FEC** | The TNC did not take it. Part of it may have gone out. The notice line says why | Press **Send FEC** again. If the notice says the TNC may still be sending, press **Abort** first |
 | You expected a file, BBS, or Winlink | Those are not this program | Use it as a keyboard chat terminal only |
 
-`TNC connection failed` is the dialog title for a connect that stopped. `TNC connection lost` is the title when a live port drops.
+`TNC connection failed` is the dialog title for a connect that stopped. `TNC connection lost` is the title when the port goes away or the modem stops answering while it is connected.
 
 # Safety and limits
 
@@ -1044,8 +1207,9 @@ The startup dialog is the short form of this chapter. The limits below are the o
 | Empty FEC text is not sent | A blank CQ body and a blank footer send nothing |
 | CQ repeat stays in 1 to 10 | Values outside that are pulled back |
 | Changeover that would start while you are IRS | **CHO after traffic** and **Dump traffic & CHO NOW!** refuse, and the notice points you to **Seize** |
-| Listed older firmware | Connect stops before the setup list |
-| `OP`, `MM`, and `AE` in `[INIT]` and in macros | Skipped or refused. A bad acknowledgement stops the rest of that connect or that macro |
+| Firmware without Pactor, or another modem than the one picked | Connect stops before anything is changed |
+| `OP`, `MM`, and `AE` under `[COMMANDS]` and in macros | Skipped or refused. A command that is refused stops the rest of that connect or that macro |
+| The modem's own settings | Backed up at each connect, and put back at a disconnect, an exit, or the next connect. Not for a DXP38 |
 | Changing the modem's connection settings while connected | The TNC is disconnected |
 | One process per folder | The second start exits with code 10 |
 | **PD bug check** button | Stays disabled until its checkbox is ticked. The checkbox does not change the radio |
@@ -1056,21 +1220,21 @@ The startup dialog is the short form of this chapter. The limits below are the o
 | --- | --- |
 | Frequency, band, power, duty cycle, license | You follow your license. The program never reads the radio |
 | Unattended operation | After the warning, autoconnect and listen-on-start can go onward with no further click. An incoming connect opens ARQ with no extra confirm. Do not leave it |
-| Callsign format | Anything you save is what `ML`, `Mf`, and a later `PG` will carry, once you connect again |
-| A live update of callsign or wrap | **Save** writes the file. The TNC changes on the next **TNC → Connect** |
-| Baud above 9600 | The dialog allows them. The connect notes describe autobaud through 9600. Stay on 9600 8N1 unless you know the TNC |
-| Data bits, parity, and flow other than 8N1 and none | They can be saved. The Host recovery path sends `AWLEN 8` and `PARITY 0` only when the first Host probe failed |
-| Killing the process | No shutdown hook. Host Mode is left only by **File → Exit**, the main-window close box, or **TNC → Disconnect** |
+| Whether a callsign is real | Anything you save that the modem can take is what goes on the air, once you connect again |
+| A live update of the callsign | **Save** writes the file. The modem gets it on the next **TNC → Connect** |
+| A baud rate the modem cannot do | The dialog allows them all. Stay on the default unless you know the modem |
+| Data bits, parity, and flow control other than the defaults | They can be saved. No modem in the list needs them |
+| Killing the process | Nothing stops the modem then. Host Mode is left only by **File → Exit**, the main-window close box, or **TNC → Disconnect** |
 | Two homes on one radio | The second open of the COM port fails. The first copy is still on the air |
-| Debug Monitor commands | Any two-character Host command can be sent, with no wait for the answer. Not an operating procedure |
+| Debug Monitor commands | Any Host command can be sent, with no wait for the answer. Not an operating procedure |
 | **PD bug check** during a QSO | It can transmit during a live ARQ or FEC send. Closing its window does not stop that transmission. Do not use it on the air |
 
 ## UBIT 10, TMail, and two copies
 
-UBIT 10 is how this program gets link-state bytes from the TNC. Connect sends `UB10 ON`, and the default `config.ini` also sends `UB 10 Y`. A full **File → Exit** sends `UB10 N` before it leaves Host Mode. **TNC → Disconnect** does not send `UB10 N`. You do not need the **UBIT 10** dev-tools window for a normal QSO.
+UBIT 10 is how a PK-232 or PK-900 reports its state to this program. Connect turns it on, and a disconnect or an exit puts it back to what the TNC had. You do not need the **UBIT 10** dev-tools window for a normal QSO.
 
-TMail may already be on in the TNC. The program notices when an ARQ window opens. The flashing mailbox control sends `TLN`. That is the whole mailbox feature.
+TMail may already be on in a PK-232 or PK-900. The program notices when an ARQ window opens. The flashing mailbox control sends `TLN`. That is the whole mailbox feature.
 
-Two copies in two folders do not share `settings.json`, buddies, or the lock. They can still be pointed at one PK-232. Only one open of that COM port will succeed. Do not run two copies against one radio.
+Two copies in two folders do not share `settings.json`, buddies, or the lock. They can still be pointed at one modem. Only one open of that COM port will succeed. Do not run two copies against one radio.
 
 A chat you care about is saved only by **Save transcript**. A normal exit is **File → Exit**. The radio is yours to supervise until it is back on receive.
