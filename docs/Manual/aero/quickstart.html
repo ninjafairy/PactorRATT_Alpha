@@ -10,94 +10,38 @@
   <div class="low"><div>Keyboard to keyboard on HF</div><div>For version {{version}}</div></div>
 </section>
 
-[[scs]]<section class="page">{{art:sky1}}
-  <div class="sheet">
-    <h1>How it works</h1>
-    <div class="glass">
-      <p class="lead">You type in PactorRATT. Your modem turns the text into tones, keys the radio, and turns the tones it hears back into text.</p>
-      {{art:path}}
-      <p class="soft">The modem does all the radio work. PactorRATT tells it what to do and shows you what it says.</p>
-    </div>
-    <div class="two">
-      <div class="glass"><h2>FEC: talking to everyone</h2>
-        <p>Like a notice on a board. You send, and anyone who listens can read it. Nobody confirms it, so your text goes out more than once.</p>
-        <p><b>Use it for</b> CQ, and to listen around.</p></div>
-      <div class="glass"><h2>ARQ: talking to one station</h2>
-        <p>Like a phone call. Your two stations link up, and every block is checked. One that arrives damaged is sent again, so the text comes through right.</p>
-        <p><b>Use it for</b> a real chat.</p></div>
-    </div>
-    <div class="glass"><h2>Taking turns</h2>
-      <p>In an ARQ link only one station sends at a time. The window always tells you which one you are:</p>
-      {{art:turns}}
-      <p>Hand over the turn when you are done, like saying “over”. In PactorRATT that is a <b>changeover</b>, or CHO.</p>
-    </div>
-    <div class="glass warn"><h2>You are on the air</h2>
-      <p>Your modem keys a real transmitter. Stay at the radio while the program is connected, use a clear frequency, and follow the rules of your license.</p>
-    </div>
-  </div>
-  <div class="foot"><span>PactorRATT quick start</span><span>{{page}}</span></div>
-</section>
-
 <section class="page">{{art:sky2}}
-  <div class="sheet">
-    <h1>Set it up once</h1>
-    <div class="glass">
-      <ol class="steps">
-        <li><b>Cables.</b> Connect the modem to a COM port, a USB serial adapter or by its own USB, and to the radio: receive audio, transmit audio, push-to-talk and ground.</li>
-        <li><b>Radio.</b> Use SSB, normally upper sideband. Turn speech processing off, and keep the transmit audio low enough that the ALC hardly moves.</li>
-        <li><b>Start the program.</b> The easiest way is the PactorRATT Launcher, because it takes care of Java. Or put the jar in a folder of its own, and with Java 21 or newer:
-<pre>java --enable-native-access=ALL-UNNAMED -jar "C:\Radio\PactorRATT_Alpha.jar"</pre></li>
-        <li><b>The warning.</b> <span class="ui">Risk it for the Biscuit</span> goes on. <span class="ui">Dont break my stuff</span> closes the program.</li>
-      </ol>
-    </div>
-    <div class="wide-l">
-      <div class="glass">
-        <ol class="steps" style="counter-reset: n 4">
-          <li><b>Pick your modem.</b> <span class="ui">Settings → Modem…</span> Choose the SCS model you have and its <b>COM port</b>. Leave the rest as it is, then <span class="ui">Save</span>.</li>
-          <li><b>Your callsign.</b> <span class="ui">Settings → Program…</span> Type it in <b>Local callsign</b>, then <span class="ui">Save</span>. </li>
-        </ol>
-        <p class="soft">The baud rate is already right for the model you pick. A PTC finds the speed once, when it is switched on. So if you change the baud rate, switch the modem off and on.</p>
-      </div>
-      <div class="win" data-title="Settings — Modem"><img src="pictures/{{kind}}-settings-modem.png" alt="The Modem settings window"></div>
-    </div>
-    <div class="glass tip"><h2>Which modems work</h2>
-      
-      <p>The <b>PTC-II</b> and <b>PTC-IIe</b> are tested on real ones. The PTC-IIex, IIpro, IIusb, IIIusb and the P4dragon are marked <b>(untested)</b>: their drivers were written from SCS’s manuals. If you have one, please try it and send us the log.</p>
-    </div>
-  </div>
-  <div class="foot"><span>PactorRATT quick start</span><span>{{page}}</span></div>
-</section>[[/scs]]
-[[pk]]<section class="page">{{art:sky2}}
   <div class="sheet">
     <h1>Pick your modem</h1>
     <div class="wide-l pick">
       <div class="glass">
         <p class="lead">Open <span class="ui">Settings → Modem…</span></p>
         <ol class="steps">
-          <li><b>Modem.</b> Choose <b>PK-232</b> or <b>PK-900</b>, whichever you have.</li>
-          <li><b>COM port.</b> Choose the one your TNC is on.</li>
+          <li><b>Modem.</b> [[pk]]Choose <b>PK-232</b> or <b>PK-900</b>, whichever you have.[[/pk]][[scs]]Choose the SCS model you have.[[/scs]]</li>
+          <li><b>COM port.</b> Choose the one your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] is on.</li>
           <li>Leave the rest as it is, and press <span class="ui">Save</span>.</li>
         </ol>
-        <p>On a PK-900, the radio goes on <b>port 1</b>. Pactor only works there.</p>
+        [[pk]]<p>On a PK-900, the radio goes on <b>port 1</b>. Pactor only works there.</p>[[/pk]][[scs]]<p>The baud rate is already right for the model you pick. If you change it, switch the modem off and on, because a PTC finds the speed only once.</p>[[/scs]]
         <p class="soft">You can only pick another modem while you are disconnected.</p>
       </div>
-      <div class="win" data-title="Settings — Modem"><img src="pictures/pk-settings-modem.png" alt="The Modem settings window"></div>
+      <div class="win" data-title="Settings — Modem"><img src="pictures/{{kind}}-settings-modem.png" alt="The Modem settings window"></div>
     </div>
     <div class="glass"><h2>Edit modem settings</h2>
-      <p>Your TNC has settings of its own. <span class="ui">Edit modem settings…</span> in the same window lists the ones that matter for Pactor. You don’t have to change any to get on the air.</p>
-      <div class="win editor" data-title="PK-232 — Settings"><img src="pictures/pk-settings-editor.png" alt="The list of the TNC's settings"></div>
+      <p>Your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] has settings of its own. <span class="ui">Edit modem settings…</span> in the same window lists the ones that matter for Pactor. You don’t have to change any to get on the air.</p>
+      <div class="win editor" data-title="[[pk]]PK-232[[/pk]][[scs]]SCS PTC-II[[/scs]] — Settings"><img src="pictures/{{kind}}-settings-editor.png" alt="The list of the modem's settings"></div>
       <div class="two">
-        <div><p><b>To change one,</b> click it. You see what the TNC’s manual says about it. Enter a new value and press <span class="ui">Enter</span>. PactorRATT uses your value while it is connected, and the TNC gets its own back when you disconnect.</p></div>
+        <div><p><b>To change one,</b> click it. You see what [[pk]]the TNC’s[[/pk]][[scs]]SCS’s[[/scs]] manual says about it. Enter a new value and press <span class="ui">Enter</span>. PactorRATT uses your value while it is connected, and the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] gets its own back when you disconnect.</p></div>
         <div><p><b>To undo it,</b> click it again and press <span class="ui">Use the modem’s own</span>.</p>
-          <p><b>If the TNC loses its settings,</b> disconnect and press <span class="ui">Restore a backup…</span> PactorRATT keeps those of the last five connects.</p></div>
+          <p><b>If the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] loses its settings,</b> disconnect and press <span class="ui">Restore a backup…</span> PactorRATT keeps those of the last five connects.</p></div>
       </div>
     </div>
-    <div class="glass tip"><h2>Which TNCs work</h2>
-      <p>Any PK-232 with Pactor: firmware 7.0 of March 1993 or later. An “N” after the date in its start-up text means it came without Pactor. The PK-900 has a driver of its own, marked <b>(untested)</b>, because we have no PK-900 to try it on.</p>
+    <div class="glass tip"><h2>Which [[pk]]TNCs[[/pk]][[scs]]modems[[/scs]] work</h2>
+      [[pk]]<p>Any PK-232 with Pactor: firmware 7.0 of March 1993 or later. An “N” after the date in its start-up text means it came without Pactor. The PK-900 has a driver of its own, marked <b>(untested)</b>, because we have no PK-900 to try it on.</p>[[/pk]]
+      [[scs]]<p>The <b>PTC-II</b> and <b>PTC-IIe</b> are tested on real ones. The PTC-IIex, IIpro, IIusb, IIIusb and the P4dragon are marked <b>(untested)</b>: their drivers were written from SCS’s manuals. If you have one, please try it and send us the log.</p>[[/scs]]
     </div>
   </div>
   <div class="foot"><span>PactorRATT quick start</span><span>{{page}}</span></div>
-</section>[[/pk]]
+</section>
 
 <section class="page">{{art:sky3}}
   <div class="sheet">
@@ -124,7 +68,7 @@
         <tr><td>Select a COM port…</td><td>Pick the port under <span class="ui">Settings → Modem…</span></td></tr>
         <tr><td>[[pk]]Could not enter Host Mode[[/pk]][[scs]]No answer from a PTC…[[/scs]]</td><td>Is it switched on, and is it the right COM port? Switch it off and on again, then connect.</td></tr>
         <tr><td>Failed to open COM port</td><td>Another program has the port. Close it.</td></tr>
-        <tr><td>MYCall: is wrong</td><td>[[pk]]Type your callsign under <span class="ui">Settings → Program…</span>, 8 characters at most[[/pk]][[scs]]Set your callsign[[/scs]], then <span class="ui">TNC → Disconnect</span> and connect again.</td></tr>
+        <tr><td>MYCall: is wrong</td><td>Type your callsign under <span class="ui">Settings → Program…</span>[[pk]], 8 characters at most[[/pk]], then <span class="ui">TNC → Disconnect</span> and connect again.</td></tr>
         [[pk]]<tr><td>This is a PK-900… or PK-232…</td><td>Pick the other one under <span class="ui">Settings → Modem…</span></td></tr>[[/pk]]
         [[scs]]<tr><td>This is a PTC-IIe… or another model</td><td>Pick that model under <span class="ui">Settings → Modem…</span></td></tr>[[/scs]]
       </table>

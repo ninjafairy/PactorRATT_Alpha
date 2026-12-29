@@ -130,22 +130,6 @@ def drawing(height: int, body: str) -> str:
     return f'<svg viewBox="0 0 690 {height}" style="display:block;width:100%;margin:.07in 0" font-family="Segoe UI, sans-serif">{DEFS}{body}</svg>'
 
 
-def path(kind: str) -> str:
-    modem = "Your TNC" if kind == "pk" else "Your modem"
-    names = "PK-232 or PK-900" if kind == "pk" else "PTC or P4dragon"
-    link = '<path d="M{a} 40 H{b}" stroke="#0b63c4" stroke-width="3" marker-start="url(#tip)" marker-end="url(#tip)"/><text x="{m}" y="30" text-anchor="middle" font-size="11.5" fill="#12314f">{t}</text>'
-    waves = "".join(f'<path d="M{582 + i * 13} {40 - 9 - i * 7} q{8 + i * 3} {9 + i * 7} 0 {18 + i * 14}" fill="none" stroke="#16a5ea" stroke-width="3.4" stroke-linecap="round" opacity="{1 - i * .17:.2f}"/>' for i in range(4))
-    return drawing(82, box(2, 12, 136, 56, "gelG", "PactorRATT", "on your PC", INK["gelG"]) + link.format(a=146, b=202, m=174, t="COM") + box(210, 12, 146, 56, "gel", modem, names)
-                   + link.format(a=364, b=432, m=398, t="audio, PTT") + box(440, 12, 126, 56, "gelW", "Your radio", "SSB, on HF", "#12314f") + waves
-                   + '<text x="664" y="45" text-anchor="middle" font-size="12.5" font-weight="700" fill="#07419b">On air</text>')
-
-
-def turns() -> str:
-    return drawing(92, box(2, 16, 214, 60, "gelG", "ISS", "Information Sending Station", INK["gelG"]) + box(474, 16, 214, 60, "gelW", "IRS", "Information Receiving Station", "#12314f")
-                   + '<path d="M226 34 H462" stroke="#3f9b2f" stroke-width="3.4" marker-end="url(#tip)"/><text x="344" y="26" text-anchor="middle" font-size="12.5" fill="#12314f">your text</text>'
-                   + '<path d="M462 58 H226" stroke="#0b63c4" stroke-width="2.4" stroke-dasharray="5 5" marker-end="url(#tip)"/><text x="344" y="76" text-anchor="middle" font-size="12.5" fill="#12314f">“got it” or “again, please”</text>')
-
-
 def steps_row(items: list[tuple[str, str, str]], ink: dict[str, str]) -> str:
     n = len(items)
     gap, width = 24, (690 - 4 - 24 * (n - 1)) / n
@@ -189,7 +173,7 @@ def page_for(kind: str) -> str:
     text = re.sub(rf"\[\[{other}\]\].*?\[\[/{other}\]\]", "", text, flags=re.S)
     text = text.replace(f"[[{kind}]]", "").replace(f"[[/{kind}]]", "")
     art = {"cover": cover, "sky1": lambda: page_art(0), "sky2": lambda: page_art(1), "sky3": lambda: page_art(2),
-           "path": lambda: path(kind), "turns": turns, "connect": lambda: connect(kind), "minute": lambda: minute(kind)}
+           "connect": lambda: connect(kind), "minute": lambda: minute(kind)}
     text = re.sub(r"\{\{art:(\w+)}}", lambda m: art[m[1]](), text)
     text = re.sub(r"\{\{pins:(\w+)}}", lambda m: pins(m[1], kind), text)
     # The cover has no number. A page can be in only one of the guides.
