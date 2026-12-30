@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Builds the two Frutiger Aero quick start guides from quickstart.html and aero.css.
+"""Builds the two Frutiger Aero quick start guides from quickstart.html, and the PK-900 test guide from pk900-test.html.
 
-    python build_aero_quickstarts.py
+    python build_aero_quickstarts.py            all three
+    python build_aero_quickstarts.py pk900      only that one. The others are pk and scs
 
-Writes ../PactorRATT_Quickstart_PK.pdf and ../PactorRATT_Quickstart_SCS.pdf. Needs Google Chrome,
+Writes ../PactorRATT_Quickstart_PK.pdf, ../PactorRATT_Quickstart_SCS.pdf and ../PactorRATT_Testing_PK-900.pdf. Needs Google Chrome,
 which turns the pages into a PDF. It runs hidden, with a profile of its own that is deleted again.
 The drawings are made here. The pictures of windows are in pictures/ (see README.md).
 """
@@ -25,6 +26,12 @@ CHROMES = [Path(p) for p in (
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")]
+# By kind: the text, the PDF and the title.
+GUIDES = {
+    "pk": ("quickstart.html", "PactorRATT_Quickstart_PK.pdf", "PactorRATT quick start: PK-232 and PK-900"),
+    "scs": ("quickstart.html", "PactorRATT_Quickstart_SCS.pdf", "PactorRATT quick start: SCS PTC and P4dragon"),
+    "pk900": ("pk900-test.html", "PactorRATT_Testing_PK-900.pdf", "PactorRATT: testing the PK-900"),
+}
 W, H = 850, 1100  # one hundredth of an inch
 INK = {"gelW": "#12314f", "gelO": "#4a2a00", "gelG": "#173d06"}  # text on the light buttons
 
@@ -156,6 +163,9 @@ PINS = {
             "scs": [(62, 12), (62, 50), (62, 33), (6.2, 77.6), (14.2, 77.6), (53, 71.5)]},
     "arq": {"pk": [(2.4, 101.2), (9.2, 101.2), (22.8, 68), (58.1, 68), (71.9, 68)],
             "scs": [(2.4, 101.2), (9.2, 101.2), (22.8, 68), (58.1, 68), (71.9, 68)]},
+    "modem": {"pk900": [(70, 5), (70, 16.5), (91, 89.5)]},
+    "testfec": {"pk900": [(62, 58), (6.2, 84.5)]},
+    "debug": {"pk900": [(12.3, 101), (27, 101), (53, 101)]},
 }
 
 
@@ -168,7 +178,7 @@ def version() -> str:
 
 
 def page_for(kind: str) -> str:
-    text = re.sub(r"<!--.*?-->", "", (HERE / "quickstart.html").read_text(encoding="utf-8"), flags=re.S)
+    text = re.sub(r"<!--.*?-->", "", (HERE / GUIDES[kind][0]).read_text(encoding="utf-8"), flags=re.S)
     other = "scs" if kind == "pk" else "pk"
     text = re.sub(rf"\[\[{other}\]\].*?\[\[/{other}\]\]", "", text, flags=re.S)
     text = text.replace(f"[[{kind}]]", "").replace(f"[[/{kind}]]", "")
@@ -182,15 +192,17 @@ def page_for(kind: str) -> str:
     text = text.replace("{{version}}", version()).replace("{{kind}}", kind)
     if left := re.search(r"\{\{.*?}}|\[\[.*?]]", text):
         sys.exit(f"Not filled in: {left[0]}")
-    names = {"pk": "PK-232 and PK-900", "scs": "SCS PTC and P4dragon"}
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>PactorRATT quick start: {names[kind]}</title>'
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{GUIDES[kind][2]}</title>'
             f'<link rel="stylesheet" href="{(HERE / "aero.css").as_uri()}"><base href="{HERE.as_uri()}/"></head><body>{text}</body></html>')
 
 
 def main() -> None:
     chrome = next((c for c in CHROMES if c.exists()), None) or sys.exit("Google Chrome is needed, and wasn't found.")
-    for kind, name in (("pk", "PK"), ("scs", "SCS")):
-        out = HERE.parent / f"PactorRATT_Quickstart_{name}.pdf"
+    kinds = sys.argv[1:] or list(GUIDES)
+    if wrong := [k for k in kinds if k not in GUIDES]:
+        sys.exit(f"No guide named {wrong[0]}. There are {', '.join(GUIDES)}.")
+    for kind in kinds:
+        out = HERE.parent / GUIDES[kind][1]
         work = Path(tempfile.mkdtemp(prefix="aero-"))
         try:
             page = work / "page.html"

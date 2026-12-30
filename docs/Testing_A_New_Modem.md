@@ -2,6 +2,8 @@
 
 Some modem drivers in PactorRATT were written from the manual, because we don't have the modem. In the list they say **(untested)**. If you have one of these modems, a short test and the log it leaves are all we need to find what is wrong and fix it.
 
+**For a PK-900** there is a PDF of this with pictures: [PactorRATT_Testing_PK-900.pdf](Manual/PactorRATT_Testing_PK-900.pdf).
+
 You need: the modem, its cable, a Windows PC, and about 20 minutes. Nothing can harm the modem. PactorRATT gives it its own settings back when it disconnects. (A HAL DXP38 can't show its settings. It gets the standard ones, and has its own again after it was switched off and on.)
 
 ## Before you start

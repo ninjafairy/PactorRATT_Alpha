@@ -69,3 +69,7 @@ ol.pins li::before { content: counter(p); position: absolute; left: 0; top: .02i
 .cover .pill { display: inline-block; margin-top: .2in; padding: .07in .28in .085in; border-radius: 999px; font-size: 15.5pt; font-weight: 600; color: #0b2f7a; border: 1.4px solid #fff; background: linear-gradient(180deg, #ffffff 0%, #e2f6ff 49%, #b8e6fb 51%, #e6f9ff 100%); }
 .cover .low { position: absolute; left: .75in; right: .75in; bottom: .48in; display: flex; justify-content: space-between; align-items: flex-end; color: #fff; font-size: 10.6pt; font-weight: 600; }
 .cover .low div { background: rgba(10,60,20,.62); border-radius: 12px; padding: .06in .16in; }
+
+/* Only in the PK-900 test guide: narrower windows, and a pin inside a sentence. */
+.win.w58 { width: 5.05in; margin: .06in auto .02in; } .win.w52 { width: 4.1in; margin: .04in auto .06in; }
+.mini { display: inline-block; width: .19in; height: .19in; border-radius: 50%; color: #fff; font-weight: 700; font-size: 8.4pt; line-height: .19in; text-align: center; background: radial-gradient(circle at 35% 25%, #ffd9d3 0%, #f4695f 32%, #d8202b 68%, #9c0f18 100%); }
