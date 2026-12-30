@@ -9,7 +9,7 @@ Every test on real modems that was open on 2026-12-29, from all sessions, in one
 | Modems | New since the last real run |
 |---|---|
 | PK-232 | The status check every 15 seconds, and the sorting of settings into locked, unlock first and free |
-| PTC-II, PTC-IIe | `TONES` 4 and `ARX` 0 at each connect, at most `MAXERR` 254, a warning when the modem doesn't stop sending, and the same sorting |
+| PTC-II, PTC-IIe | `TONES` 4 and `ARX` 0 at each connect, at most `MAXERR` 254, a warning when the modem doesn't stop sending, and the same sorting. Since 2026-12-30, Listen is off while the settings are read, and a changeover that the other station was faster than is taken out of the modem |
 
 ## Before you start
 
@@ -24,7 +24,7 @@ A scenario that fails is run once more, and the rest goes on. The end lists what
 
 If a run is stopped, `-From 4` goes on at part 4.
 
-**The script itself has been tried:** on 2026-12-29 every part ran with simulated modems. All passed, except the 6 of 35 PTC scenarios that always differ there ([why](Test_Rig.md#ptc-ii)). Never tried yet, because only real modems can show it: the PTCs' delays set and put back over a real port, and the switch to Packet in part 7 of the PTCs.
+**The script itself has been tried** with simulated modems on 2026-12-29, and on the two real pairs since. Only the PK-232 with the PTC-II hasn't been run on real modems.
 
 ## 1. PK-232 with PK-232
 
@@ -41,6 +41,7 @@ The 7.0a on the first port, the 7.2 on the second.
 | 3 | A link of 6 minutes, a long FEC, text left over after a broken link, and TNC → Disconnect while sending | 15 min | These last long enough for the 15-second check to come up. It must not disturb them, and no "doesn't know why" warning may appear |
 | 4 | Three scenarios with on-air reports on | 2 min | The TNC gets the same commands |
 | 5 | The five `try-…` settings, both ways round | About 12 min | The table below |
+| 6 | A [random mix](Test_Rig.md#a-random-mix) of calls, text, changeovers, FEC and endings, half an hour each way round, then [CHO and Seize at the same moment](Test_Rig.md#a-random-mix) for 15 minutes. **Never run on a PK-232** | 1 h 15 min | Any round that failed. The PK drivers don't have the [changeover fix](PTC-II_Plan.md#when-both-stations-change-over-at-once) of the SCS drivers, because nobody knows yet whether these TNCs need it. A link that timed out in the middle of a long text is the known one, below |
 
 | Try | Look at |
 |---|---|
@@ -57,11 +58,13 @@ The PTC-II 9902-167 on the first port, the PTC-IIe 0106-1238 on the second. Both
 
 **Before you start:** a PTC that answers `VERSION #` with 2.12 is in its boot loader, and its firmware isn't running. It has a `cmd:` prompt there too, so it looks fine at first.
 
+**`CHOBELL` has to be 0 on every PTC, in all live tests.** The owner's rule of 2026-12-30. With 1, the factory setting, the modem beeps at each changeover and sends a BEL character to the PC. The script sets it before the first part, and puts each modem's own value back at the end. Only `try-chobell` turns it on, because that is what it tries. `-Quiet` leaves that one out.
+
 ```powershell
 .\liveTests.ps1 -Setup ptc -Port1 COM12 -Port2 COM13 -NoRadio
 ```
 
-The PTC-II's own `TXDELAY` 31 and `CSDELAY` 30 make normal calls impossible. The script notes what both modems have, sets 4 and 5 after part 1, and puts the old values back at the end, also after a failure.
+The PTC-II's own `TXDELAY` 31 and `CSDELAY` 30 make normal calls impossible. The script notes what both modems have, sets 4 and 5 before the first part, and puts the old values back at the end, also after a failure.
 
 If the PC or a modem loses power halfway, this puts them back:
 
@@ -69,17 +72,18 @@ If the PC or a modem loses power halfway, this puts them back:
 .\liveTests.ps1 -Setup ptc -Port1 COM12 -Port2 COM13 -PutBack
 ```
 
-In case that fails too: on 2026-12-28 the PTC-II had 31 and 30, the PTC-IIe 16 and 5.
+In case that fails too: the PTC-II has 31 and 30, the PTC-IIe 4 and 5 since its firmware was loaded again on 2026-12-29.
 
 | Part | What | Time, from earlier runs | Look at |
 |---|---|---|---|
-| 1 | Each by itself: settings, crash, FEC, calls, and `MAXERR` 255 | 10 min | The call with `MAXERR` 255 has to end by itself, after about 6 minutes |
-| 2 | All 35 scenarios against the recordings, both ways round | 22 min | Any difference. None is expected, because both modems have `TONES` 4 and `ARX` 0 of their own |
-| 3 | Text left over after a broken link, TNC → Disconnect while sending, and a long FEC. **Never run on a PTC** | Not known | Whether a PTC keeps text for the next station, as both PK-232s did. If so, all seven SCS drivers need the fix that the PK drivers have |
+| 1 | Each by itself, one after the other: settings, crash, FEC, calls, and `MAXERR` 255 | 20 min | The call with `MAXERR` 255 has to end by itself, after about 6 minutes |
+| 2 | All 35 scenarios against the recordings, both ways round | 27 min | Any difference. None is expected while the PTC-IIe has its factory settings, as in the recordings ([which count](Test_Rig.md#ptc-ii)) |
+| 3 | Text left over after a broken link, TNC → Disconnect while sending, and a long FEC | 19 min | The next station must not get the old text |
 | 4 | `TONES` 0, 1, 3, 4 and 5, and calls right after one that nobody answered | 9 min | The driver now sets `TONES` 4 itself |
 | 5 | Three scenarios with on-air reports on | 2 min | The modem gets the same commands |
-| 6 | The `try-…` settings, both ways round | Not known | The table below |
-| 7 | A PTC-IIe that another program left in Packet | 1 min | Whether it takes a call and can call. If not, its driver needs `PT` at connect, as the PTC-IIex's has. If the PTC-IIe doesn't answer afterwards, switch it off and on, then run `-PutBack` |
+| 6 | The `try-…` settings, both ways round | 25 min | The table below |
+| 7 | A PTC-IIe that another program left in Packet | 1 min | It takes a call and can call. The driver types `QUIT` when it finds the Packet menu. If the PTC-IIe doesn't answer afterwards, switch it off and on, then run `-PutBack` |
+| 8 | A [random mix](Test_Rig.md#a-random-mix) of calls, text, changeovers, FEC and endings, half an hour each way round, then CHO and Seize at the same moment for 15 minutes | 1 h 15 min | Any round that failed. `-Seed` makes the same mix again |
 
 | Try | Look at |
 |---|---|
@@ -110,6 +114,7 @@ These two have never been linked. It needs an audio cable between the PK-232's p
 | 1 | The first link, text both ways, and the long text | The PK-232 now compresses (`PTHUFF` 1). The PTC-II has to show all 12 lines unharmed. If they are damaged, the default needs another decision. **If this part fails, the script stops**, and the cable or the levels are the first suspects |
 | 2 | Links, changeovers, aborts and FEC, both ways round | Both ends always agree on who has the link |
 | 3 | `try-aab`: the PTC sends a Ctrl-E | Whether the PK-232 answers with its `AAB` text in Pactor. The manual says so |
+| 4 | A [random mix](Test_Rig.md#a-random-mix), half an hour each way round, then CHO and Seize at the same moment for 15 minutes | Any round that failed |
 
 There are no times and no recordings for this pair yet.
 
@@ -118,7 +123,7 @@ There are no times and no recordings for this pair yet.
 | Setup | Date | Commit | Failed twice | Noticed |
 |---|---|---|---|---|
 | PK-232 with PK-232 | 2026-12-29, 19:23 to 21:00 | `325cd84` | `try-ubit17`, both ways round | [Two findings](#pk-232-with-pk-232-2026-12-29). One is fixed and tried again, and for the other the setting is locked. All 44 scenarios sent the same as in the recordings, both ways round |
-| PTC-II with PTC-IIe | Not started. On 2026-12-29 the PTC-IIe was in its boot loader, and showed an error after a reset | | | |
+| PTC-II with PTC-IIe | 2026-12-30, 01:47 to 07:07 | `307459d` and the fixes below | None that count | [Three bugs](#ptc-ii-with-ptc-iie-2026-12-30), all fixed. All tries passed. With the finished code, all 35 scenarios sent the same as in the recordings |
 | PK-232 with PTC-II | | | | |
 
 ### PK-232 with PK-232, 2026-12-29
@@ -154,6 +159,56 @@ The PK-232 manual names Morse, Baudot, ASCII and AMTOR for this setting, but not
 | `try-trace` | Nothing more than without it |
 | `try-rxrev`, `try-txrev` | Links and FEC worked with either one on at one end |
 | `try-ptround` | Links and FEC worked |
+
+### PTC-II with PTC-IIe, 2026-12-30
+
+Run without `try-chobell`, and with `CHOBELL` 0 on both. The PTC-IIe had its factory settings, because its firmware had just been loaded again.
+
+| Part | What came |
+|---|---|
+| 1 | 58 of 58 on both. The call with `MAXERR` 255 ended by itself |
+| 2 | 29 of 35 the same as in the recordings of 2026-12-23, both ways round. The other 6 worked, but sent something else at connect, disconnect or the first call. All of it comes from the first fix below and from the PTC-IIe's factory settings, so there are [new recordings](Test_Rig.md#ptc-ii) |
+| 3 | Passed. No PTC keeps text for the next station, so the SCS drivers don't need the PK drivers' fix. TNC → Disconnect stops a call or FEC first |
+| 4, 5 | Passed. `TONES` 0, 1, 3, 4 and 5, and all reports in the right format |
+| 6 | All passed, both ways round. The table below |
+| 7 | Failed at first, passes with the second fix below |
+| 8 | One of 41 rounds failed, because of the third bug below. The same mix passes since the fix |
+
+**Fixed: what the modem hears was taken for its settings.** With `LISTEN` 1, as in a new modem, a PTC shows what it hears of other stations at its prompt too, right in the middle of an answer. When PactorRATT connected while the other PTC was sending, two things could go wrong:
+
+- The connect failed with "didn't come back to its prompt".
+- **A number in the text it heard was taken for one of the modem's own settings.** Within two minutes that gave a `TONES` of 12 and a `PHASE` of 599. Such a value would then be in the backup, and PactorRATT could try to put it back at disconnect.
+
+All seven SCS drivers had this. Now Listen is switched off at the prompt before the settings are read, and comes back as nearly the last one at disconnect. A prompt that is hidden behind such text is asked for again.
+
+**Proof on the real modems:** 108 connects and disconnects while the other PTC was calling and sending FEC. All 62 settings were right each time. 42 new unit tests cover it for all seven drivers.
+
+**Fixed: a PTC-IIe left in the Packet menu.** Another program can leave it there. The connect then failed, because the prompt is `pac:` and not `cmd:`. The drivers now type `QUIT` there. After that the PTC-IIe takes calls and can call.
+
+**Fixed: a changeover that came too late handed the link back later.** When one station pressed CHO and the other Seize at nearly the same moment, the CHO could stay in the modem. The next time that station got the link, its modem gave it away at once. All seven SCS drivers had this, and [the plan](PTC-II_Plan.md#when-both-stations-change-over-at-once) says how it is fixed. On the real modems, with the fix:
+
+| Run | What came |
+|---|---|
+| The random mix that had failed, 15 minutes | 12 of 12 rounds. The fix had to act 4 times |
+| `clash`, 15 minutes | 40 of 40. The fix had to act 8 times |
+| All 35 scenarios, PTC-II as station A | The same as in the recordings |
+| The 10 link scenarios, PTC-IIe as station A | The same as in the recordings |
+| 9 minutes of clashes with the old code at the PTC-IIe | The new end was never stuck. 3 of 44 times the old end handed the link straight back |
+
+**Not seen on real modems yet:** the second half of the fix, which hands over again when the link comes back so fast that the status never shows it. It came up 3 times in a test before the fix, where the second `%Q` was sent by hand and worked. Since then it hasn't happened again, so only the simulated modems prove that the program does it by itself.
+
+**Not done, because the modems had to go:** `clash` with the PTC-IIe as station A, `text-repeat`, the reports that have never run on a PTC (`on-air-listening`, `-frequency`, `-cq`, `-status`, `-link`, `-qrt`, `-exit-linked`, `-settings`, `-server-down`, `five-minutes-link` and `five-minutes-cq`), and a longer random mix.
+
+| Try | What came |
+|---|---|
+| `try-cmsg` | The caller gets both lines of the connect text. Then the called station has the link, both ends show it, and it hands over as usual |
+| `try-hcr` | The link changes over at the empty line. The rest of the text stays, and goes out at the next turn |
+| `try-pduplex` | The buttons follow |
+| `try-remote`, `try-box` | The modem answers `VERSION`, `DIR` and `CSD 9` by itself, and all of it shows at the other station. The PTC-IIe only shows its value for `CSD 9`, and doesn't change it. With `BOX` it asks `next?` after each |
+| `try-reset` | "The connection to the TNC was lost: the PTC-II has restarted. The station you were linked with may have done that. Connect again." Connecting again works |
+| `try-trx` | `TRX L` lists no channels. Only with the PTC-II as station A |
+| `try-tones-2`, `try-phase` | Links and FEC worked |
+| `try-chobell` | No odd character in the chat, with the PTC-II as station A, in an earlier run that night. Not run with the PTC-IIe as station A, because the owner wanted no more tests with the bell that night |
 
 ## Later, by hand
 

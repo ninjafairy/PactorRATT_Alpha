@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -114,6 +115,17 @@ final class SimPtc2 extends TestLink {
     /** It calls, but says that it doesn't. */
     volatile boolean deniesCalls;
     volatile boolean takesNoText;
+    /** What is in its transmit buffer stays there for now. A real one can take seconds for it. */
+    volatile boolean sendsNothing;
+    /** How often the other station's modem hands the link back within the same exchange, which its status never shows. */
+    volatile int comesStraightBack;
+    /**
+     * What it hears of others while it is at its prompt with {@code LISTEN} on, such as {@code "[CONNECT FRAME:  N0ZZZ]"}. A real
+     * one shows it at any moment (2026-12-29). Here it comes in one piece with a prompt, and then right after one.
+     */
+    volatile String hears;
+    /** The next answers to these end in something else than the prompt, even with {@code LISTEN} off. */
+    final Set<String> covered = ConcurrentHashMap.newKeySet();
     /** No answer to this command arrives, however often it is sent again. */
     volatile String silentAbout;
     volatile int callTimeoutMs = CALL_TIMEOUT_MS;
@@ -129,6 +141,7 @@ final class SimPtc2 extends TestLink {
     private boolean on = true;
     private boolean fresh;
     private boolean elsewhere;
+    private boolean inPacket;
     private boolean hostmode;
     private boolean licensed;
     private String prompt = PROMPT;
@@ -171,6 +184,10 @@ final class SimPtc2 extends TestLink {
     private long lastHeard;
     private long nextSend;
     private final List<Object> tx = new ArrayList<>();
+    /** The first of them has been sent in part. */
+    private boolean started;
+    /** Characters the other station has confirmed in this link. The callsign of a station that called counts too. */
+    private long confirmed;
 
     SimPtc2(SimAir air) {
         this.air = air;
@@ -257,6 +274,12 @@ final class SimPtc2 extends TestLink {
         fresh = true;
         line.setLength(0);
         news.clear();
+    }
+
+    /** In its Packet menu, which only {@code QUIT} leaves. */
+    synchronized SimPtc2 inPacket() {
+        inPacket = true;
+        return this;
     }
 
     /** In another menu, where a command would mean something else. */
@@ -468,7 +491,16 @@ final class SimPtc2 extends TestLink {
             if (!command.isEmpty()) {
                 wrong.add("typed in another menu: " + command);
             }
-            show("\u0004 \rpac: \u0001");
+            show("\u0004 \rfax: \u0001");
+            return;
+        }
+        if (inPacket) {
+            // As the real PTC-IIe did on 2026-12-30.
+            inPacket = !command.equals("QUIT");
+            if (inPacket && !command.isEmpty()) {
+                wrong.add("typed in the Packet menu: " + command);
+            }
+            show(lines(inPacket ? prompt.replace("cmd:", "pac:") : prompt));
             return;
         }
         if (fresh) {
@@ -491,10 +523,19 @@ final class SimPtc2 extends TestLink {
             answer = lines(answer);
             String shown = !reportsStatus ? answer : typed.size() % 2 == 0 ? answer + news
                     : answer.substring(0, answer.length() / 2) + news + answer.substring(answer.length() / 2);
-            if (answerMs == 0) {
-                show(shown);
+            boolean hearsNow = hears != null && !"0".equals(settings.get("LISTEN"));
+            String heardNow = hearsNow ? lines("\r" + hears + "\r") : "";
+            if (answerMs > 0) {
+                clock.schedule(() -> show(shown + heardNow), answerMs, TimeUnit.MILLISECONDS);
+            } else if (covered.remove(command)) {
+                show(shown + lines("\r*** STBY >>>\r"));
+            } else if (typed.size() % 3 == 0) {
+                show(shown + heardNow);
             } else {
-                clock.schedule(() -> show(shown), answerMs, TimeUnit.MILLISECONDS);
+                show(shown);
+                if (typed.size() % 3 == 1 && hearsNow) {
+                    show(heardNow);
+                }
             }
         } else {
             wrong.add("typed at the prompt: " + command);
@@ -708,7 +749,11 @@ final class SimPtc2 extends TestLink {
             return channel == PACTOR && !news.isEmpty() ? news.poll() : ok(channel);
         }
         if (command.equals("%T")) {
-            return channel == PACTOR ? says(channel, 1, "0") : ok(channel);
+            return channel == PACTOR ? says(channel, 1, String.valueOf(confirmed)) : ok(channel);
+        }
+        if (command.equals("L")) {
+            // As the real ones do: what is on its way doesn't count, but a changeover that waits does.
+            return says(channel, 1, "0 0 " + (channel == PACTOR ? tx.size() - (started ? 1 : 0) : 0) + " 0 0 " + (peer == null ? 0 : 4));
         }
         commands.add(command);
         if (channel != PACTOR) {
@@ -771,7 +816,7 @@ final class SimPtc2 extends TestLink {
                 }
             }
             case "%I" -> seize = peer != null && !sending;
-            case "%C" -> tx.clear();
+            case "%C" -> clearBuffer();
             case "JHOST0" -> {
                 hostmode = false;
                 line.setLength(0);
@@ -827,7 +872,13 @@ final class SimPtc2 extends TestLink {
         activity = IDLE;
         sending = true;
         nextSend = now() + SEND_EVERY_MS;
+        confirmed = 0;
+        clearBuffer();
+    }
+
+    private void clearBuffer() {
         tx.clear();
+        started = false;
     }
 
     /** Back to doing nothing, or listening. */
@@ -845,7 +896,7 @@ final class SimPtc2 extends TestLink {
         peer = null;
         calling = null;
         seize = false;
-        tx.clear();
+        clearBuffer();
         rest();
     }
 
@@ -903,7 +954,7 @@ final class SimPtc2 extends TestLink {
             say("SEIZE", peer, "");
             return;
         }
-        if (!sending || tx.isEmpty()) {
+        if (!sending || tx.isEmpty() || sendsNothing) {
             say("HERE", peer, "");
             activity = sending ? IDLE : activity == OVER ? IDLE : activity;
             return;
@@ -911,10 +962,15 @@ final class SimPtc2 extends TestLink {
         Object next = tx.getFirst();
         if (next.equals(CHANGEOVER)) {
             tx.removeFirst();
+            say("OVER", peer, "");
+            if (comesStraightBack > 0) {
+                comesStraightBack--;
+                activity = IDLE;
+                return;
+            }
             sending = false;
             receivingSince = now();
             activity = OVER;
-            say("OVER", peer, "");
         } else if (next.equals(DISCONNECT)) {
             say("DISC", peer, "");
             linkNews("DISCONNECTED fm " + peer);
@@ -922,7 +978,9 @@ final class SimPtc2 extends TestLink {
             linkEnds = now() + LINK_ENDING_MS;
         } else {
             activity = TRAFFIC;
-            say("DATA", peer, hex(piece((String) next)));
+            String piece = piece((String) next);
+            confirmed += piece.length();
+            say("DATA", peer, hex(piece));
         }
     }
 
@@ -951,6 +1009,7 @@ final class SimPtc2 extends TestLink {
         } else {
             tx.set(0, text.substring(n));
         }
+        started = n < text.length();
         return text.substring(0, n);
     }
 
@@ -1045,6 +1104,7 @@ final class SimPtc2 extends TestLink {
         peer = with;
         lastPeer = with;
         sending = caller;
+        confirmed = caller ? settings.get("MYCALL").length() + 2 : 0;
         receivingSince = now();
         level = Math.min(theirLevel, Integer.parseInt(settings.get("MYLEVEL")));
         lastHeard = now();

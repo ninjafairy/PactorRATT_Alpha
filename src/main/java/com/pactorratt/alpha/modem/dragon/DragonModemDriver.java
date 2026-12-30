@@ -120,6 +120,8 @@ final class DragonModemDriver implements ModemDriver {
     private volatile OnAirSignal onAir;
     /** Set once connected. */
     private volatile LinkTracker tracker;
+    /** Set with it. Guarded by {@link #action}. */
+    private volatile Changeover changeover;
     private volatile ModemListener listener;
     private volatile ModemPrompts prompts;
     private volatile Thread poller;
@@ -197,6 +199,7 @@ final class DragonModemDriver implements ModemDriver {
 
         learnOnAir();
         tracker = new LinkTracker(listener, debugLog);
+        changeover = new Changeover(host, channel, tracker, this::sendsByItself, debugLog);
         Thread thread = new Thread(this::poll, "dragon-poll");
         thread.setDaemon(true);
         poller = thread;
@@ -237,6 +240,7 @@ final class DragonModemDriver implements ModemDriver {
         terminal = new Terminal(opened, debugLog);
         host = new HostLink(opened, debugLog);
         reachPrompt(where);
+        stopListening();
         unlock();
 
         ModemSettings shown = ModemSettings.read(terminal, debugLog);
@@ -255,6 +259,20 @@ final class DragonModemDriver implements ModemDriver {
     }
 
     /**
+     * At the prompt. With {@code LISTEN} on, as in a new modem, what it hears of others gets into its answers there, and a
+     * number in that can look like a setting's value (seen on 2026-12-30). So it is off until all are back.
+     */
+    private void stopListening() throws IOException, InterruptedException {
+        String listen = Setting.LISTEN.command;
+        String has = ModemSettings.now(terminal, listen);
+        if (has != null && !has.equals("0")) {
+            debugLog.info("Listen is off until the modem has its own settings again");
+            settings.early(listen, has, "0");
+            set(listen, "0");
+        }
+    }
+
+    /**
      * At the prompt. A locked modem doesn't even show its settings, so it has to be open to read them. Its lock is one
      * of the settings to put back.
      */
@@ -264,11 +282,11 @@ final class DragonModemDriver implements ModemDriver {
             return;
         }
         debugLog.info("The modem is locked. Opening it, because it shows no settings like this.");
-        if (settings.all().isEmpty()) {
-            settings.opened(lock);
-        } else {
+        if (settings.taken()) {
             settings.change(lock, "0");
             settings.save();
+        } else {
+            settings.early(lock, "1", "0");
         }
         set(lock, "0");
     }
@@ -692,11 +710,13 @@ final class DragonModemDriver implements ModemDriver {
     }
 
     /**
-     * The order to put settings back in. The lock blocks changes to the others, so it is last. Before it comes the
-     * compatibility mode, so that the others are set and checked in the mode they were used in.
+     * The order to put settings back in. The lock blocks changes to the others, so it is last. Before it comes Listen,
+     * because what the modem hears could get into its answers, and before that the compatibility mode, so that the others
+     * are set and checked in the mode they were used in.
      */
     private static int turn(String name) {
-        return name.equals(Setting.LOCK.command) ? 2 : name.equals(ModemSettings.COMPATIBILITY) ? 1 : 0;
+        return name.equals(Setting.LOCK.command) ? 3 : name.equals(Setting.LISTEN.command) ? 2
+                : name.equals(ModemSettings.COMPATIBILITY) ? 1 : 0;
     }
 
     /**
@@ -719,7 +739,6 @@ final class DragonModemDriver implements ModemDriver {
         if (locked && !isLocked() && !own.containsKey(Setting.LOCK.command)) {
             set(Setting.LOCK.command, "1");
         }
-        boolean all = true;
         // Only now, because the compatibility mode could have changed the level along.
         for (String name : order) {
             String back = own.get(name);
@@ -729,16 +748,11 @@ final class DragonModemDriver implements ModemDriver {
                 continue;
             }
             debugLog.info(name + " is " + told(name, has) + " and should be " + told(name, back));
-            all = false;
             if (has != null) {
                 settings.change(name, has);
             }
         }
-        if (all) {
-            settings.done();
-        } else {
-            settings.save();
-        }
+        settings.save();
     }
 
     /**
@@ -840,8 +854,19 @@ final class DragonModemDriver implements ModemDriver {
         public List<Difference> restore(List<Difference> chosen) throws IOException, InterruptedException {
             new Backups(configDir, ModemFolder.NAME).add(modem, settings.all());
             List<Difference> order = new ArrayList<>(chosen);
+            // Off meanwhile, or what it hears could get into the answers.
+            String listen = Setting.LISTEN.command;
+            boolean listening = now.get(listen) != null && !now.get(listen).equals("0");
+            if (listening && order.stream().noneMatch(difference -> difference.key().equals(listen))) {
+                order.add(new Difference(listen, Parameters.name(listen), "0", now.get(listen)));
+            }
             order.sort(Comparator.comparingInt(difference -> turn(difference.key())));
             boolean locked = isLocked() && set(Setting.LOCK.command, "0");
+            if (listening) {
+                settings.change(listen, "0");
+                settings.save();
+                set(listen, "0");
+            }
             for (Difference difference : order) {
                 set(difference.key(), difference.backup());
             }
@@ -853,6 +878,11 @@ final class DragonModemDriver implements ModemDriver {
             if (failed.size() < chosen.size()) {
                 // Or the modem would forget them when it is switched off. It then keeps all it has now, not only these.
                 tryAtPrompt("SAP");
+            }
+            if (listening && !"0".equals(now.get(listen)) || chosen.stream().anyMatch(d -> d.key().equals(listen))) {
+                // As it should be, so there is nothing to put back.
+                settings.change(listen, settings.own(listen));
+                settings.save();
             }
             settings.take(now);
             type.connectedTo(settings.all());
@@ -867,6 +897,18 @@ final class DragonModemDriver implements ModemDriver {
 
     // ---- out of Hostmode, and off the air
 
+    /** In Hostmode, on the way out: at the prompt, what it hears would get into the answers. */
+    private void endListening() throws IOException, InterruptedException {
+        String listen = Setting.LISTEN.command;
+        if (settings.own(listen) == null || !unseenChanges && "0".equals(now.get(listen))) {
+            return;
+        }
+        settings.change(listen, "0");
+        settings.save();
+        host.command(channel, "%L 0");
+        now.put(listen, "0");
+    }
+
     /**
      * To the modem's prompt.
      *
@@ -877,6 +919,7 @@ final class DragonModemDriver implements ModemDriver {
         if (host.status().busy()) {
             endOnTheAir();
         }
+        endListening();
         for (int tries = 1; tries <= LEAVE_TRIES; tries++) {
             host.leave(channel);
             Terminal.Found found = terminal.knock();
@@ -955,7 +998,9 @@ final class DragonModemDriver implements ModemDriver {
                     asked = System.nanoTime();
                 }
                 // Also when it is the same, because the tracker counts the time too. Another thread may have asked.
-                catchUpOnListen(tracker.status(host.known(), false));
+                LinkState state = tracker.status(host.known(), false);
+                catchUpOnListen(state);
+                seeChangeoverThrough(state);
                 Thread.sleep(POLL_MS);
             }
         } catch (InterruptedException e) {
@@ -1054,6 +1099,18 @@ final class DragonModemDriver implements ModemDriver {
         }
     }
 
+    /** Runs on the poll thread, so it never waits itself. */
+    private void seeChangeoverThrough(LinkState state) throws IOException, InterruptedException {
+        if (!action.tryLock()) {
+            return;
+        }
+        try {
+            changeover.look(state);
+        } finally {
+            action.unlock();
+        }
+    }
+
     // ---- a call
 
     @Override
@@ -1138,14 +1195,28 @@ final class DragonModemDriver implements ModemDriver {
         begin();
         try {
             connected();
-            send(data);
+            if (data.length > 0) {
+                changeover.beforeText();
+                send(data);
+                changeover.textGiven(data.length);
+            }
             if (then != null) {
                 command(then);
+                if (then.equals("%Q")) {
+                    changeover.asked(false);
+                } else {
+                    changeover.forget();
+                }
             }
         } finally {
             action.unlock();
         }
         return data.length;
+    }
+
+    /** Whether the modem may put text of its own into a link: its connect text, or answers to the other station. */
+    private boolean sendsByItself() {
+        return Stream.of("CMSG", "REMOTE").anyMatch(one -> !"0".equals(now.getOrDefault(one, "0")));
     }
 
     /** Only the sending end can disconnect at once, so as IRS this takes the link first. */
@@ -1154,6 +1225,7 @@ final class DragonModemDriver implements ModemDriver {
         begin();
         try {
             boolean take = linkState().role() == Role.IRS;
+            changeover.forget();
             if (take) {
                 command("%I");
             }
@@ -1172,6 +1244,7 @@ final class DragonModemDriver implements ModemDriver {
         try {
             command("%C");
             command("%Q");
+            changeover.asked(true);
         } finally {
             action.unlock();
         }
@@ -1461,6 +1534,7 @@ final class DragonModemDriver implements ModemDriver {
         try {
             connected();
             unseenChanges |= Commands.mayChangeASetting(command);
+            changeover.forget();
             command(command.strip());
         } finally {
             action.unlock();

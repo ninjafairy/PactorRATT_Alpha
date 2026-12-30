@@ -45,10 +45,14 @@ final class CaptureScript {
     private CaptureScript() {
     }
 
-    /** Whether this is one of the questions the PTC-II driver asks all the time. */
+    /**
+     * Whether this is one of the questions the PTC-II driver asks all the time. How often it asks what is left, with {@code L}
+     * and {@code %T} after a changeover, depends on timing too. {@code %T} also finds the channel at connect.
+     */
     static boolean isPtc2Poll(byte[] sent) {
         return sent.length > 7 && sent[0] == (byte) 0xAA && sent[1] == (byte) 0xAA && (sent[3] & 1) == 1
-                && sent[4] <= 1 && sent[5] == 'G';
+                && (sent[4] <= 1 && sent[5] == 'G' || sent[4] == 0 && sent[5] == 'L'
+                || sent[4] == 1 && sent[5] == '%' && sent[6] == 'T');
     }
 
     /** What is right for the modem that isn't told apart here, a CRC or a repeat, is checked elsewhere. */

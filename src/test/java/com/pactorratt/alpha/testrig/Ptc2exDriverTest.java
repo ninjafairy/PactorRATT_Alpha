@@ -140,8 +140,9 @@ class Ptc2exDriverTest {
         assertTrue(modem.isInHostmode());
         assertEquals("", modem.typed.getFirst());
         // Only what isn't right already: Box and REMote are off, and there are no levels of the user's.
-        assertEquals(List.of("LISTEN 0", "LISTEN", "MYCALL N0AAA", "MYCALL", "CMSG 0", "CMSG", "JHOST4"),
-                modem.typed.subList(1 + 64, modem.typed.size()));
+        assertEquals(List.of("LISTEN", "LISTEN 0", "LISTEN"), modem.typed.subList(1, 4));
+        assertEquals(List.of("MYCALL N0AAA", "MYCALL", "CMSG 0", "CMSG", "JHOST4"),
+                modem.typed.subList(1 + 3 + 64, modem.typed.size()));
         assertEquals(List.of("PT", "I"), sent());
         assertEquals("""
                 LISTEN = 0
@@ -185,8 +186,8 @@ class Ptc2exDriverTest {
         options.set(Ptc2exModem.HIGHEST_LEVEL, "Pactor-I");
         Map<String, String> own = modem.settings();
         assertTrue(open().connected());
-        // The lock first, or none of the others would do anything.
-        assertEquals(List.of("LOCK 0", "LISTEN 0", "MYCALL N0AAA", "MYLEVEL 1", "PSKAMPL 140", "FSKAMPL 60", "BOX 0",
+        // The lock before the others, or they wouldn't do anything. It doesn't keep Listen out.
+        assertEquals(List.of("LISTEN 0", "LOCK 0", "MYCALL N0AAA", "MYLEVEL 1", "PSKAMPL 140", "FSKAMPL 60", "BOX 0",
                 "REMOTE 0", "CMSG 0", "HCR 0", "PDUPLEX 0"), changesTyped());
         assertEquals("140", modem.get("PSKAMPL"));
         assertEquals("0", modem.get("REMOTE"));
@@ -230,9 +231,9 @@ class Ptc2exDriverTest {
         assertTrue(open().connected());
         assertEquals(List.of("V", "JHOST0", "PT", "I"), sent());
         // First all of its own, then what is needed now.
-        assertEquals(List.of("MYCALL N0CALL", "PSKAMPL 15", "CMSG 1", "LISTEN 1", "LISTEN 0", "MYCALL N0AAA", "CMSG 0"),
+        assertEquals(List.of("MYCALL N0CALL", "PSKAMPL 15", "CMSG 1", "MYCALL N0AAA", "CMSG 0"),
                 changesTyped());
-        assertTrue(notes.contains("Not put back last time: MYCALL, PSKAMPL, LISTEN, CMSG. Done now."), notes.toString());
+        assertTrue(notes.contains("Not put back last time: MYCALL, PSKAMPL, CMSG. Done now."), notes.toString());
         assertEquals(15, type.modemsOwn(Ptc2exModem.PSK_LEVEL));
         assertEquals("""
                 LISTEN = 0
@@ -263,7 +264,7 @@ class Ptc2exDriverTest {
         options.set(Ptc2exModem.PSK_LEVEL, null);
         init();
         for (String last : List.of("MYLEVEL:", "Not put back last time", "Set MYCALL to N0CALL", "Set PSKAMPL to 15",
-                "Set LISTEN to 1", "Set LISTEN to 0", "Set CMSG to 0", "Pactor is on channel", "Sent PT")) {
+                "Set CMSG to 1", "Set CMSG to 0", "Pactor is on channel", "Sent PT")) {
             crashed.forEach(modem::set);
             Files.writeString(folder.resolve(RESTORE_FILE), left);
             notes.clear();
@@ -492,7 +493,7 @@ class Ptc2exDriverTest {
         assertEquals(List.of(), prompts.said);
         // Each is looked at afterwards. What is right already isn't touched, and nothing about it goes through Hostmode.
         assertEquals(List.of("TXDELAY 4", "TXDELAY", "CWID 4 2", "CWID", "MAXERR 100", "MAXERR", "PHASE 3", "PHASE", "JHOST4"),
-                modem.typed.subList(1 + 64 + 6, modem.typed.size()));
+                modem.typed.subList(1 + 3 + 64 + 4, modem.typed.size()));
         assertEquals(List.of("PT", "I"), sent());
         assertEquals("4", modem.get("TXDELAY"));
         assertEquals("4  2", modem.get("CWID"));

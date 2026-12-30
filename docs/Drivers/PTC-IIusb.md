@@ -14,9 +14,9 @@ Every button sends the same as on a PTC-II (see the control map in [Modem_Driver
 
 | When | Sent |
 |---|---|
-| Connect, modem at its prompt | A return, `LOCK`, then `LOCK 0` if the modem is locked, 63 settings read, the lines of `init.ini` that differ, `JHOST4`, **`PT`**, `%T`, what isn't right already, `I` |
+| Connect, modem at its prompt | A return, `LISTEN`, then `LISTEN 0` if it is on, `LOCK`, then `LOCK 0` if the modem is locked, 63 settings read, the lines of `init.ini` that differ, `JHOST4`, **`PT`**, `%T`, what isn't right already, `I` |
 | Connect, modem still in Hostmode | `#DD` if something is on the air, **`PT`**, `%T`, `JHOST0`, then as above |
-| Disconnect | `#DD` if something is on the air, `JHOST0`. Then at the prompt: each changed setting is read, gets the modem's own value and is read again. After a typed or macro command that may have changed a setting, all are read. |
+| Disconnect | `#DD` if something is on the air, `%L 0` if it is listening, `JHOST0`. Then at the prompt: each changed setting is read, gets the modem's own value and is read again. After a typed or macro command that may have changed a setting, all are read. |
 
 Between `JHOST0` and putting back, the log says for each changed setting what Hostmode really did, such as "After Hostmode, CMSG is 0, as it was set".
 
@@ -24,7 +24,7 @@ Between `JHOST0` and putting back, the log says for each changed setting what Ho
 
 | What | Why | Manual |
 |---|---|---|
-| `PT` is sent in Hostmode, twice if the modem was found there | The modem has one DSP, so it does Pactor or Packet. If another program left it in Packet, it takes no Pactor calls, and may leave Hostmode for its Packet menu (`pac:`). The answer is only noted. The PTC-IIe has one DSP too, but its driver was fine without this. | 5.5, 10.4.13, 10.4.15 |
+| `PT` is sent in Hostmode, twice if the modem was found there | The modem has one DSP, so it does Pactor or Packet. If another program left it in Packet, it takes no Pactor calls, and may leave Hostmode for its Packet menu (`pac:`). The answer is only noted. From there `QUIT` brings it back, as it does a real PTC-IIe (2026-12-30). The PTC-IIe has one DSP too, and `QUIT` is all its driver needs. | 5.5, 10.4.13, 10.4.15 |
 | A typed `PR` is refused, `PT` is allowed | `PR` switches to Packet | 10.4.13 |
 | `PT` isn't sent again at a disconnect | Every connect comes from `cmd:`, where the modem is in Pactor, and nothing that switches it to Packet is let through | 5.5 |
 | 115200 baud is standard | Over Bluetooth it is the only speed. Over USB the modem finds the speed when it is switched on. | 3.2, 3.2.1, 6.85 |
@@ -52,6 +52,7 @@ Left alone on purpose: the GPS channel 249 [10.8], the transceiver channel 253 [
 | USB and Bluetooth don't delay an answer by more than 100 ms or so | An answer is cut short, and asked again. A call that is still running at the prompt isn't noticed. | The same. Or `RX 1E` more than 300 ms after `TX 1E` |
 | It is ready a few seconds after it is switched on [14.1] | "No answer" at the first try, fine at the second | No `RX` at all, then a normal log |
 | With `STATUS` 2, channel 255 lists channel 254 after each change of the status (10.6.1), as on a PTC-II and PTC-IIe | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
+| `L` and `%T` count what waits in the modem and what is confirmed, as on a real PTC-II and PTC-IIe | After CHO and Seize at the same moment, the link can come straight back once more. Text is never thrown away, because the numbers have to fit first | `The other station took the link before it was handed over`, and who had the link after the next changeover |
 
 **Its settings**
 

@@ -28,6 +28,8 @@ final class Terminal {
     /** The character after it comes with some of the modem's terminal settings only. */
     private static final Pattern PROMPT = Pattern.compile("cmd: \\x01?$");
     private static final String PROMPT_TEXT = "cmd: ";
+    /** Of the Packet menu, where another program can have left it. */
+    private static final Pattern PACKET_PROMPT = Pattern.compile("pac: \\x01?$");
     /**
      * Nothing can follow these, so there is no need to wait and see: with the character after it, and without the
      * one that comes before it in the terminal modes that have both.
@@ -68,13 +70,20 @@ final class Terminal {
             return Found.BUSY;
         }
         StringBuilder all = new StringBuilder();
+        String line = "";
         for (int i = 0; i < 3; i++) {
-            type("");
+            type(line);
             String shown = shown(SILENT_MS, PAUSE_MS, true);
             all.append(shown);
             if (PROMPT.matcher(shown).find()) {
                 debugLog.info("The modem is at its prompt");
                 return Found.PROMPT;
+            }
+            line = "";
+            if (PACKET_PROMPT.matcher(shown).find()) {
+                // A PTC-IIe does no Pactor there, and hears calls again right after this (tried on 2026-12-30).
+                debugLog.info("The modem is in its Packet menu. Leaving that");
+                line = "QUIT";
             }
             if (i == 1 && all.isEmpty()) {
                 return Found.SILENT;
@@ -100,8 +109,10 @@ final class Terminal {
     /**
      * Sends a command that shows something, or changes a setting.
      *
-     * @return what it showed, without the prompt after it. For the connect text, exactly as it came.
-     * @throws IOException when the prompt didn't come back. Nothing more may be typed then.
+     * @return what it showed, without the prompt after it. For the connect text, exactly as it came. Empty when the
+     *         prompt only came after another return, which is no reason to give up on the modem: what it hears of
+     *         others while it listens can come right behind a prompt.
+     * @throws IOException when the prompt didn't come back at all. Nothing more may be typed then.
      */
     String ask(String command) throws IOException, InterruptedException {
         type(command);
@@ -112,7 +123,10 @@ final class Terminal {
             String asked = connectText ? ModemSettings.CONNECT_TEXT : command;
             debugLog.info(asked + " didn't come back to the prompt"
                     + (connectText ? "" : ", but: " + readable(shown)));
-            throw new IOException("The modem didn't come back to its prompt after " + asked + ".");
+            if (knock() != Found.PROMPT) {
+                throw new IOException("The modem didn't come back to its prompt after " + asked + ".");
+            }
+            return "";
         }
         String answer = shown.substring(0, shown.lastIndexOf(PROMPT_TEXT));
         // Its empty lines count.

@@ -112,6 +112,9 @@ class Ptc2eDriverTest {
 
     // ---- connecting
 
+    /** What is typed to read everything: first Listen is switched off, for which it is asked, set and looked at. */
+    private static final int READING = 1 + 64 + 3;
+
     @Test
     void readsEverythingAtThePromptAndChangesThingsInHostmodeOnly() throws Exception {
         Map<String, String> own = modem.settings();
@@ -119,13 +122,13 @@ class Ptc2eDriverTest {
         assertTrue(modem.isInHostmode());
         assertEquals("", modem.typed.getFirst());
         assertEquals("JHOST4", modem.typed.getLast());
-        assertEquals(64 + 2, modem.typed.size());
+        assertEquals(READING + 1, modem.typed.size());
         // Only what isn't right already: Box and REMote are off, and there are no levels of the user's.
-        assertEquals(List.of("I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals(List.of("I N0AAA", "#CMSG 0", "I"), sent());
         assertEquals("""
+                LISTEN = 0
                 MYCALL = N0AAA
                 CMSG = 0
-                LISTEN = 0
                 """, saved());
         assertEquals(List.of(), prompts.said);
         assertEquals(15, type.modemsOwn(Ptc2eModem.PSK_LEVEL));
@@ -138,7 +141,7 @@ class Ptc2eDriverTest {
         assertEquals(own, modem.settings());
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
         // To see that they are back.
-        assertEquals(List.of("", "MYCALL", "CMSG", "LISTEN"), modem.typed.subList(66, 70));
+        assertEquals(List.of("", "LISTEN", "MYCALL", "CMSG", "LISTEN 1", "LISTEN"), modem.typed.subList(READING + 1, READING + 7));
         assertFalse(driver.isOpen());
         driver.close(true);
     }
@@ -161,7 +164,7 @@ class Ptc2eDriverTest {
         assertTrue(open().connected());
         // The lock is open already, or it would have shown none of them.
         assertEquals(List.of("I N0AAA", "#MYLEVEL 1", "#PSKAMPL 140", "#FSKAMPL 60", "#BOX 0", "#REMOTE 0",
-                "#CMSG 0", "#HCR 0", "#PDUPLEX 0", "%L 0", "I"), sent());
+                "#CMSG 0", "#HCR 0", "#PDUPLEX 0", "I"), sent());
         assertEquals("140", modem.get("PSKAMPL"));
         assertEquals("0", modem.get("REMOTE"));
         // The settings window goes on showing the modem's own.
@@ -191,12 +194,12 @@ class Ptc2eDriverTest {
         options.set(Ptc2eModem.PSK_LEVEL, null);
         modem.commands.clear();
         assertTrue(open().connected());
-        assertEquals(List.of("JHOST0", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals(List.of("JHOST0", "I N0AAA", "#CMSG 0", "I"), sent());
         assertEquals(15, type.modemsOwn(Ptc2eModem.PSK_LEVEL));
         assertEquals("""
+                LISTEN = 0
                 MYCALL = N0AAA
                 CMSG = 0
-                LISTEN = 0
                 """, saved());
         driver.close(false);
         assertEquals(own, modem.settings());
@@ -208,7 +211,7 @@ class Ptc2eDriverTest {
     void aModemThatIsSendingInHostmodeIsStoppedFirst() throws Exception {
         modem.inHostmode().startFec();
         assertTrue(open().connected());
-        assertEquals(List.of("#DD", "JHOST0", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals(List.of("#DD", "JHOST0", "I N0AAA", "#CMSG 0", "I"), sent());
         assertFalse(modem.onTheAir());
     }
 
@@ -216,7 +219,7 @@ class Ptc2eDriverTest {
     void aModemThatWasJustSwitchedOn() throws Exception {
         modem.fresh();
         assertTrue(open().connected());
-        assertEquals(64 + 2, modem.typed.size());
+        assertEquals(READING + 1, modem.typed.size());
     }
 
     @Test
@@ -284,8 +287,8 @@ class Ptc2eDriverTest {
         assertEquals(List.of(), prompts.said);
         // Each is looked at afterwards. What is right already isn't touched, and nothing about it goes through Hostmode.
         assertEquals(List.of("TXDELAY 4", "TXDELAY", "CWID 4 2", "CWID", "PHASE 3", "PHASE", "MAXERR 100", "MAXERR", "JHOST4"),
-                modem.typed.subList(65, 74));
-        assertEquals(List.of("I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+                modem.typed.subList(READING, READING + 9));
+        assertEquals(List.of("I N0AAA", "#CMSG 0", "I"), sent());
         assertEquals("4", modem.get("TXDELAY"));
         assertEquals("4  2", modem.get("CWID"));
         assertEquals(125, type.noAnswerSeconds());
@@ -606,7 +609,7 @@ class Ptc2eDriverTest {
         assertThrows(IOException.class, () -> driver.sendFec("CQ", NORMAL));
         sent();
         driver.close(false);
-        assertEquals(List.of("#DD", "%L 1", "#CMSG 1", "I N0CALL", "JHOST0"), sent());
+        assertEquals(List.of("#DD", "#CMSG 1", "I N0CALL", "JHOST0"), sent());
         assertFalse(modem.onTheAir());
         assertEquals(own, modem.settings());
     }

@@ -10,7 +10,7 @@ Its Hostmode chapter is the PTC-II's but for a few words. So the driver talks to
 
 | Action | Sent |
 |---|---|
-| Disconnect from the TNC menu, program exit | `#DD` if it is sending, then `JHOST0`. At the prompt, each setting that was changed is read, gets the modem's own value, and is read again. After a macro or Debug Monitor command that may have changed a setting, all 63 are read first |
+| Disconnect from the TNC menu, program exit | `#DD` if it is sending, `%L 0` if it is listening, `JHOST0`. At the prompt, each setting that was changed is read, gets the modem's own value, and is read again. After a macro or Debug Monitor command that may have changed a setting, all 63 are read first |
 
 The PTC-II's and PTC-IIe's drivers put the settings back before they leave Hostmode. This one looks first, because Hostmode says OK to everything: only the prompt shows whether a change made there worked. The log has a line for each, such as `After Hostmode, CMSG is 0, as it was set`.
 
@@ -55,6 +55,7 @@ Compared, and the same in both manuals: the limits, choices and factory values o
 | Its firmware is 4.0 or later | Settings that it doesn't have are left out | `ERROR` in the answer to a setting |
 | Disconnecting takes less than the 6 s that the program waits when it closes. At 9600 baud it should be 1 to 3 s, but about 6 s after a typed command or a macro, because all settings are read then | The rest is put back at the next connect | The end is missing |
 | With `STATUS` 2, channel 255 lists channel 254 after each change of the status (10.6.1). The other two do | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
+| `L` and `%T` count what waits in the modem and what is confirmed, as on a real PTC-II and PTC-IIe | After CHO and Seize at the same moment, the link can come straight back once more. Text is never thrown away, because the numbers have to fit first | `The other station took the link before it was handed over`, and who had the link after the next changeover |
 
 A P4dragon in its PTC compatibility mode 2 may call itself a PTC-IIpro, and then gets this driver.
 

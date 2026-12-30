@@ -38,8 +38,15 @@ final class ModemSettings {
     static final Set<String> ONLY_SHOWN = Set.of("NAVTEX");
 
     private static final Pattern VALUE = Pattern.compile("^[^\\n]*:\\s*(-?\\d+)");
+    /**
+     * For the two that are asked while the modem may still show what it hears of others. That can have a number after a
+     * colon too, so the line has to have this in it, or be the only one.
+     */
+    private static final String NAMED = "(?s)(?:%s[^\\n:]*|\\A(?!.*\\n)[^\\n]*):\\s*(\\d+)";
     /** The ones that don't end their first line with a number. Each gives what the command takes to set it. */
     private static final Map<String, Pattern> VALUES = Map.of(
+            "LISTEN", Pattern.compile(NAMED.formatted("LISTEN")),
+            "LOCK", Pattern.compile(NAMED.formatted("LOCK")),
             "MYCALL", Pattern.compile(">\\s*([^<\\s]*)\\s*<"),
             "MYSELC", Pattern.compile("\\(\\s*([^=)\\s]*)"),
             // The default comes after it on the same line. Above 0 it has a plus.
@@ -86,7 +93,7 @@ final class ModemSettings {
         long started = System.nanoTime();
         for (String command : ALL) {
             String text = terminal.ask(command);
-            for (int i = 1; i < TRIES && !command.equals(VERSION) && value(command, text) == null; i++) {
+            for (int i = 1; i < TRIES && (command.equals(VERSION) ? text.isEmpty() : value(command, text) == null); i++) {
                 debugLog.info(command + " not understood, so asked again");
                 text = terminal.ask(command);
             }

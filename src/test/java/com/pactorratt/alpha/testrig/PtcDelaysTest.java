@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The owner's modems must get their own delays back after the live tests, whatever happens in between. */
+/** The owner's modems must get their own delays and bell back after the live tests, whatever happens in between. */
 class PtcDelaysTest {
 
     @TempDir
@@ -25,12 +25,13 @@ class PtcDelaysTest {
     private SimPtc2 modem;
     private ModemType type;
 
-    /** As on the owner's PTC-II. */
+    /** The delays as on the owner's PTC-II, and the bell as in a new modem. */
     private void start(String id) {
         boolean ptc2e = id.equals("ptc2e");
         modem = new SimPtc2(SimAir.pair()[0]).model(ptc2e ? "C" : "A");
         modem.set("TXDELAY", "31");
         modem.set("CSDELAY", "30");
+        modem.set("CHOBELL", "1");
         type = ptc2e ? new Ptc2eModem() : new Ptc2Modem();
     }
 
@@ -38,8 +39,8 @@ class PtcDelaysTest {
         return PtcDelays.run(back, type, new OptionValues(), folder, () -> modem, new RecordingPrompts(false));
     }
 
-    private Map<String, String> delays() {
-        return Map.of("TXDELAY", modem.get("TXDELAY"), "CSDELAY", modem.get("CSDELAY"));
+    private Map<String, String> has() {
+        return Map.of("TXDELAY", modem.get("TXDELAY"), "CSDELAY", modem.get("CSDELAY"), "CHOBELL", modem.get("CHOBELL"));
     }
 
     @ParameterizedTest
@@ -48,7 +49,7 @@ class PtcDelaysTest {
         start(id);
         Map<String, String> all = modem.settings();
         assertTrue(run(false));
-        assertEquals(Map.of("TXDELAY", "4", "CSDELAY", "5"), delays());
+        assertEquals(Map.of("TXDELAY", "4", "CSDELAY", "5", "CHOBELL", "0"), has());
         assertTrue(run(true));
         assertEquals(all, modem.settings());
         assertFalse(Files.exists(folder.resolve(PtcDelays.FILE)));
@@ -65,7 +66,21 @@ class PtcDelaysTest {
         assertTrue(run(false));
         assertTrue(run(false));
         assertTrue(run(true));
-        assertEquals(Map.of("TXDELAY", "31", "CSDELAY", "30"), delays());
+        assertEquals(Map.of("TXDELAY", "31", "CSDELAY", "30", "CHOBELL", "1"), has());
+    }
+
+    /** From a run that was cut off before the bell was one of them. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ptc2", "ptc2e"})
+    void anOlderFileGetsWhatItLacks(String id) throws Exception {
+        start(id);
+        modem.set("TXDELAY", "4");
+        modem.set("CSDELAY", "5");
+        Files.writeString(folder.resolve(PtcDelays.FILE), "TXDELAY=31\nCSDELAY=30\n");
+        assertTrue(run(false));
+        assertEquals(Map.of("TXDELAY", "4", "CSDELAY", "5", "CHOBELL", "0"), has());
+        assertTrue(run(true));
+        assertEquals(Map.of("TXDELAY", "31", "CSDELAY", "30", "CHOBELL", "1"), has());
     }
 
     @ParameterizedTest
@@ -78,6 +93,6 @@ class PtcDelaysTest {
         assertTrue(Files.exists(folder.resolve(PtcDelays.FILE)));
         modem.refused.clear();
         assertTrue(run(true));
-        assertEquals(Map.of("TXDELAY", "31", "CSDELAY", "30"), delays());
+        assertEquals(Map.of("TXDELAY", "31", "CSDELAY", "30", "CHOBELL", "1"), has());
     }
 }

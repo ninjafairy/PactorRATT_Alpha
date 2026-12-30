@@ -28,6 +28,8 @@ final class Terminal {
     /** The character after it comes with some of the modem's terminal settings only. */
     private static final Pattern PROMPT = Pattern.compile("cmd: \\x01?$");
     private static final String PROMPT_TEXT = "cmd: ";
+    /** Of the Packet menu, where another program can have left it. */
+    private static final Pattern PACKET_PROMPT = Pattern.compile("pac: \\x01?$");
     /**
      * Nothing can follow these, so there is no need to wait and see: with the character after it, and without the
      * one that comes before it in the terminal modes that have both.
@@ -68,13 +70,20 @@ final class Terminal {
             return Found.BUSY;
         }
         StringBuilder all = new StringBuilder();
+        String line = "";
         for (int i = 0; i < 3; i++) {
-            type("");
+            type(line);
             String shown = shown(SILENT_MS, PAUSE_MS, true);
             all.append(shown);
             if (PROMPT.matcher(shown).find()) {
                 debugLog.info("The modem is at its prompt");
                 return Found.PROMPT;
+            }
+            line = "";
+            if (PACKET_PROMPT.matcher(shown).find()) {
+                // A PTC-IIe does no Pactor there, and hears calls again right after this (tried on 2026-12-30).
+                debugLog.info("The modem is in its Packet menu. Leaving that");
+                line = "QUIT";
             }
             if (i == 1 && all.isEmpty()) {
                 return Found.SILENT;

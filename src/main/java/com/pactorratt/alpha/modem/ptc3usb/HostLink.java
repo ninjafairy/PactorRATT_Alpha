@@ -65,6 +65,11 @@ final class HostLink {
         return reply;
     }
 
+    /** What the driver asks for itself, so it isn't in the log. */
+    String question(int channel, String command) throws IOException, InterruptedException {
+        return ask(channel, CrcPacket.COMMAND, ascii(command)).text();
+    }
+
     /** The channels that have something new. */
     int[] news() throws IOException, InterruptedException {
         byte[] listed = ask(NEWS_CHANNEL, CrcPacket.COMMAND, ascii("G")).data();

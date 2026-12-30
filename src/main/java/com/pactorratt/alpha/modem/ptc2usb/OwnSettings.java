@@ -35,6 +35,7 @@ final class OwnSettings {
     private final Map<String, String> ours = new LinkedHashMap<>();
     /** What the last connection left behind, for as long as the modem's settings haven't been read. */
     private final Map<String, Change> waiting = new LinkedHashMap<>();
+    private boolean taken;
 
     OwnSettings(Path configDir) {
         file = ModemFolder.in(configDir).resolve(FILE_NAME);
@@ -47,6 +48,7 @@ final class OwnSettings {
      */
     void take(Map<String, String> now) throws IOException {
         Map<String, Change> left = leftBehind();
+        taken = true;
         waiting.clear();
         own.clear();
         ours.clear();
@@ -58,15 +60,22 @@ final class OwnSettings {
     }
 
     /**
-     * Before {@link #take}: the modem is locked, and gets opened to read its settings. Until then, what the last
-     * connection left behind stays in the file.
+     * Before {@link #take}: one that has to be changed to read the others at all. Until then, what the last connection
+     * left behind stays in the file. For this one it counts as it does there.
      */
-    void opened(String lock) throws IOException {
-        waiting.putAll(leftBehind());
-        waiting.remove(lock);
-        own.put(lock, "1");
-        ours.put(lock, "0");
+    void early(String name, String value, String changed) throws IOException {
+        if (own.isEmpty()) {
+            waiting.putAll(leftBehind());
+        }
+        Change before = waiting.remove(name);
+        own.put(name, before != null && before.ours().equals(value) ? before.own() : value);
+        change(name, changed);
         save();
+    }
+
+    /** Whether the modem's settings have been read. */
+    boolean taken() {
+        return taken;
     }
 
     /** What the last connection had changed and not loaded back. A line that can't be read counts as not there. */

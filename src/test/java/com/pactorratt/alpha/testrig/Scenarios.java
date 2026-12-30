@@ -544,7 +544,7 @@ final class Scenarios {
     /** Run only when named. */
     static List<Scenario> extra(Kind modemA, Kind modemB) {
         List<Scenario> extra = modemA.isAea() ? EXTRA : EXTRA.stream().filter(s -> EXTRA_FOR_ALL.contains(s.name())).toList();
-        return Stream.of(extra, OnAirScenarios.all(modemA, modemB), TryScenarios.all(modemA, modemB))
+        return Stream.of(extra, List.of(WanderScenario.WANDER, ClashScenario.CLASH), OnAirScenarios.all(modemA, modemB), TryScenarios.all(modemA, modemB))
                 .flatMap(List::stream).toList();
     }
 

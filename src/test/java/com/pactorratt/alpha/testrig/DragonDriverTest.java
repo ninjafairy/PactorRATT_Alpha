@@ -121,15 +121,16 @@ class DragonDriverTest {
         Map<String, String> own = modem.settings();
         assertEquals(OpenResult.connected("DR-7800 2.40.00", "N0AAA"), open());
         assertTrue(modem.inside.isInHostmode());
-        assertEquals(List.of("", "LOCK", "VERSION ##", "VERSION #", "PTCCOMP"), modem.typed.subList(0, 5));
+        assertEquals(List.of("", "LISTEN", "LISTEN 0", "LISTEN", "LOCK", "VERSION ##", "VERSION #", "PTCCOMP"),
+                modem.typed.subList(0, 8));
         // Only what isn't right already, and each is looked at afterwards. There are no levels of the user's.
-        assertEquals(List.of("MYCALL N0AAA", "MYCALL", "LISTEN 0", "LISTEN", "CMSG 0", "CMSG", "", "PMONITOR STOP", "JHOST4"),
-                modem.typed.subList(1 + 1 + ASKED, modem.typed.size()));
+        assertEquals(List.of("MYCALL N0AAA", "MYCALL", "CMSG 0", "CMSG", "", "PMONITOR STOP", "JHOST4"),
+                modem.typed.subList(1 + 3 + 1 + ASKED, modem.typed.size()));
         // Nothing is left to do in Hostmode, but to make sure of the callsign.
         assertEquals(List.of("I"), sent());
         assertEquals("""
-                MYCALL = N0AAA
                 LISTEN = 0
+                MYCALL = N0AAA
                 CMSG = 0
                 """, saved());
         assertEquals(List.of(), prompts.said);
@@ -146,7 +147,7 @@ class DragonDriverTest {
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
         // What the driver could have changed is looked at, then only what isn't right is set.
         assertEquals(List.of("", "PTCCOMP", "MYCALL", "MYLEVEL", "PSKAMPL", "FSKAMPL", "LISTEN", "BOX", "REMOTE", "LOCK",
-                "CMSG", "PDUPLEX", "HCR", "STATUS", "MYCALL N0CALL", "MYCALL", "LISTEN 1", "LISTEN", "CMSG 1", "CMSG"), modem.typed);
+                "CMSG", "PDUPLEX", "HCR", "STATUS", "MYCALL N0CALL", "MYCALL", "CMSG 1", "CMSG", "LISTEN 1", "LISTEN"), modem.typed);
         assertFalse(driver.isOpen());
         driver.close(true);
     }
@@ -165,8 +166,8 @@ class DragonDriverTest {
         options.set(DragonModem.HIGHEST_LEVEL, "Pactor-I");
         Map<String, String> own = modem.settings();
         assertTrue(open().connected());
-        // The lock first, or none of the others would do anything.
-        assertEquals(List.of("LOCK 0", "MYCALL N0AAA", "MYLEVEL 1", "PSKAMPL 140", "FSKAMPL 9000", "LISTEN 0", "BOX 0",
+        // The lock before the others, or they wouldn't do anything. It doesn't keep Listen out.
+        assertEquals(List.of("LISTEN 0", "LOCK 0", "MYCALL N0AAA", "MYLEVEL 1", "PSKAMPL 140", "FSKAMPL 9000", "BOX 0",
                 "REMOTE 0", "CMSG 0", "PDUPLEX 0", "HCR 0"), modem.typed.stream().filter(DragonDriverTest::isChange).toList());
         assertEquals("140", modem.get("PSKAMPL"));
         assertEquals("0", modem.get("REMOTE"));
@@ -303,18 +304,18 @@ class DragonDriverTest {
                 });
         assertEquals(List.of(), prompts.said);
         assertFalse(modem.inside.isInHostmode());
-        assertEquals(List.of(), modem.typed.stream().filter(DragonDriverTest::isChange).toList());
+        assertEquals(Set.of("LISTEN 0", "LISTEN 1"), Set.copyOf(changes()));
         assertFalse(Files.exists(folder.resolve(FILES + "settings-backup.1")));
     }
 
-    /** The question comes before anything is changed. */
+    /** The question comes before anything is changed, but for Listen, which is on again afterwards. */
     @Test
     void anotherModelIsAskedAbout() throws Exception {
         modem.otherModem("F");
         assertEquals(OpenResult.Outcome.CANCELLED, open().outcome());
         assertEquals(1, prompts.said.size());
         assertFalse(modem.inside.isInHostmode());
-        assertEquals(List.of(), modem.typed.stream().filter(DragonDriverTest::isChange).toList());
+        assertEquals(List.of("LISTEN 0", "LISTEN 1"), changes());
         driver = driver(modem, folder);
         assertEquals(OpenResult.connected("PTC-IInet 4.0", "N0AAA"),
                 driver.open("N0AAA", options, new RecordingPrompts(true), heard));
@@ -349,10 +350,11 @@ class DragonDriverTest {
         Map<String, String> own = modem.settings();
         assertEquals(OpenResult.connected("DR-7800 2.40.00", "N0AAA"), open());
         assertEquals("1", modem.get("PTCCOMP"));
-        assertEquals("PTCCOMP 1", changes().getFirst());
+        // Before all the others, but Listen.
+        assertEquals(List.of("LISTEN 0", "PTCCOMP 1"), changes().subList(0, 2));
         driver.close(false);
-        // After all the others.
-        assertEquals("PTCCOMP 0", changes().getLast());
+        List<String> changes = changes();
+        assertEquals(List.of("PTCCOMP 0", "LISTEN 1"), changes.subList(changes.size() - 2, changes.size()));
         assertEquals(own, modem.settings());
     }
 
@@ -440,12 +442,15 @@ class DragonDriverTest {
     /** Does it at the n-th line typed after the settings were read. @return false when there weren't that many */
     private boolean atLine(int n, Runnable what) {
         int[] seen = {-1};
+        boolean[] read = {false};
         boolean[] done = {false};
         modem.atEachLine = typed -> {
-            if (typed.equals("SERBAUD") || seen[0] >= 0) {
+            boolean counts = typed.startsWith("LISTEN") || typed.equals("SERBAUD") || read[0];
+            read[0] |= typed.equals("SERBAUD");
+            if (counts) {
                 seen[0]++;
             }
-            if (seen[0] == n && !done[0]) {
+            if (counts && seen[0] == n && !done[0]) {
                 done[0] = true;
                 what.run();
             }
@@ -643,7 +648,7 @@ class DragonDriverTest {
         assertTrue(open().connected());
         assertEquals(List.of(), prompts.said);
         // What is right already isn't touched, and nothing about it goes through Hostmode.
-        assertEquals(List.of("MYCALL N0AAA", "TXDELAY 4", "LISTEN 0", "CONINTEGRITY 1", "ANOTCH 0", "CMSG 0", "CWID 4 4",
+        assertEquals(List.of("LISTEN 0", "MYCALL N0AAA", "TXDELAY 4", "CONINTEGRITY 1", "ANOTCH 0", "CMSG 0", "CWID 4 4",
                 "MAXERR 100", "BRIGHTN 5"), changes());
         assertEquals(List.of("I"), sent());
         assertEquals("4", modem.get("TXDELAY"));
@@ -874,7 +879,7 @@ class DragonDriverTest {
         modem.otherModem("A");
         assertTrue(assertThrows(IOException.class, this::visit).getMessage().startsWith("This is a PTC-II."));
         assertFalse(modem.isOpen());
-        assertEquals(List.of(), changes());
+        assertEquals(List.of("LISTEN 0", "LISTEN 1"), changes());
     }
 
     /** A real one did, right behind an answer, and that connect failed. */

@@ -113,6 +113,8 @@ final class Ptc3usbModemDriver implements ModemDriver {
     private volatile OnAirSignal onAir;
     /** Set once connected. */
     private volatile LinkTracker tracker;
+    /** Set with it. Guarded by {@link #action}. */
+    private volatile Changeover changeover;
     private volatile ModemListener listener;
     private volatile ModemPrompts prompts;
     private volatile Thread poller;
@@ -199,6 +201,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
 
         learnOnAir();
         tracker = new LinkTracker(listener, debugLog);
+        changeover = new Changeover(host, channel, tracker, this::sendsByItself, debugLog);
         Thread thread = new Thread(this::poll, "ptc3usb-poll");
         thread.setDaemon(true);
         poller = thread;
@@ -208,7 +211,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
     }
 
     /**
-     * Gets to the modem's prompt and reads its settings. Changes nothing on it.
+     * Gets to the modem's prompt and reads its settings. Only switches off what is in the way of that.
      *
      * @return null when the user said no to a question
      */
@@ -227,6 +230,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
         terminal = new Terminal(opened, debugLog);
         host = new HostLink(opened, debugLog);
         reachPrompt(where);
+        stopListening();
         unlock();
 
         ModemSettings shown = ModemSettings.read(terminal, debugLog);
@@ -243,6 +247,21 @@ final class Ptc3usbModemDriver implements ModemDriver {
     }
 
     /**
+     * At the prompt. With {@code LISTEN} on, as in a new modem, what it hears of others gets into its answers there, and a
+     * number in that can look like a setting's value (seen on 2026-12-30). So it is off until all are back.
+     * The lock doesn't block this one (manual, 6.51).
+     */
+    private void stopListening() throws IOException, InterruptedException {
+        String listen = Setting.LISTEN.command;
+        String has = ModemSettings.now(terminal, listen);
+        if (has != null && !has.equals("0")) {
+            debugLog.info("Listen is off until the modem has its own settings again");
+            settings.early(listen, has, "0");
+            setAtPrompt(listen, "0");
+        }
+    }
+
+    /**
      * At the prompt. A locked modem doesn't even show its settings, so it has to be open to read them. Its lock is one
      * of the settings to put back.
      */
@@ -252,11 +271,11 @@ final class Ptc3usbModemDriver implements ModemDriver {
             return;
         }
         debugLog.info("The modem is locked. Opening it, because it shows no settings like this.");
-        if (settings.all().isEmpty()) {
-            settings.opened(lock);
-        } else {
+        if (settings.taken()) {
             settings.change(lock, "0");
             settings.save();
+        } else {
+            settings.early(lock, "1", "0");
         }
         setAtPrompt(lock, "0");
     }
@@ -551,7 +570,6 @@ final class Ptc3usbModemDriver implements ModemDriver {
 
     /** Caller holds the action lock. */
     private void putBack() throws IOException, InterruptedException {
-        Map<String, Change> changes = settings.changes();
         if (!inHostmode) {
             // Cancelled while the user's own were being set. What is typed next must not be added to half a command.
             if (terminal.knock() != Terminal.Found.PROMPT) {
@@ -560,6 +578,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
             if (isLocked()) {
                 unlock();
             }
+            Map<String, Change> changes = settings.changes();
             now.replaceAll((name, value) -> changes.containsKey(name) ? null : value);
             loadBack(settings.all());
             return;
@@ -573,6 +592,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
             // Not read yet, so nothing was changed either. What a crash left behind is still for the next connect.
             return;
         }
+        Map<String, Change> changes = settings.changes();
         if (unseenChanges || isLocked()) {
             // They may have locked it.
             unlock();
@@ -600,9 +620,13 @@ final class Ptc3usbModemDriver implements ModemDriver {
      * for the next connect.
      */
     private void loadBack(Map<String, String> own) throws IOException, InterruptedException {
-        boolean all = true;
         Map<String, String> order = new LinkedHashMap<>(own);
         order.keySet().removeAll(ModemSettings.ONLY_SHOWN);
+        // What it hears once it listens could get into the answers, so that is nearly last.
+        String listen = order.remove(Setting.LISTEN.command);
+        if (listen != null) {
+            order.put(Setting.LISTEN.command, listen);
+        }
         // The lock blocks changes to the others, so it is last, and open until then.
         String lock = order.remove(Setting.LOCK.command);
         boolean any = order.entrySet().stream().anyMatch(back -> !back.getValue().equals(now.get(back.getKey())));
@@ -620,16 +644,11 @@ final class Ptc3usbModemDriver implements ModemDriver {
             String name = back.getKey();
             if (!back.getValue().equals(now.get(name)) && !setAtPrompt(name, back.getValue())) {
                 debugLog.info(name + " is " + told(name, now.get(name)) + " and should be " + told(name, back.getValue()));
-                all = false;
             } else {
                 settings.change(name, back.getValue());
             }
         }
-        if (all) {
-            settings.done();
-        } else {
-            settings.save();
-        }
+        settings.save();
     }
 
     /** For the debug log. The connect text can be personal. */
@@ -722,18 +741,36 @@ final class Ptc3usbModemDriver implements ModemDriver {
             // Those the modem doesn't have now can't be compared, so only what was chosen counts.
             List<Difference> failed = new ArrayList<>();
             boolean locked = isLocked() && setAtPrompt(Setting.LOCK.command, "0");
+            // Off meanwhile, or what it hears could get into the answers.
+            String listen = now.get(Setting.LISTEN.command);
+            if (listen != null && !listen.equals("0")) {
+                settings.change(Setting.LISTEN.command, "0");
+                settings.save();
+                setAtPrompt(Setting.LISTEN.command, "0");
+            }
             Difference lock = null;
             for (Difference difference : chosen) {
                 if (difference.key().equals(Setting.LOCK.command)) {
                     lock = difference;
+                } else if (difference.key().equals(Setting.LISTEN.command)) {
+                    listen = difference.backup();
                 } else if (!setAtPrompt(difference.key(), difference.backup())) {
                     failed.add(difference);
                 }
+            }
+            if (listen != null && !listen.equals(now.get(Setting.LISTEN.command))
+                    && !setAtPrompt(Setting.LISTEN.command, listen)) {
+                chosen.stream().filter(one -> one.key().equals(Setting.LISTEN.command)).forEach(failed::add);
             }
             if (lock != null && !setAtPrompt(lock.key(), lock.backup())) {
                 failed.add(lock);
             } else if (lock == null && locked) {
                 setAtPrompt(Setting.LOCK.command, "1");
+            }
+            if (listen != null && listen.equals(now.get(Setting.LISTEN.command))) {
+                // As it should be, so there is nothing to put back.
+                settings.change(Setting.LISTEN.command, settings.own(Setting.LISTEN.command));
+                settings.save();
             }
             settings.take(now);
             type.connectedTo(settings.all());
@@ -746,6 +783,18 @@ final class Ptc3usbModemDriver implements ModemDriver {
         }
     }
 
+    /** In Hostmode, on the way out: at the prompt, what it hears would get into the answers. */
+    private void endListening() throws IOException, InterruptedException {
+        String listen = Setting.LISTEN.command;
+        if (settings.own(listen) == null || !unseenChanges && "0".equals(now.get(listen))) {
+            return;
+        }
+        settings.change(listen, "0");
+        settings.save();
+        host.command(channel, Setting.LISTEN.set("0"));
+        now.put(listen, "0");
+    }
+
     /**
      * To the modem's prompt.
      *
@@ -754,6 +803,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
      */
     private void leaveHostmode() throws IOException, InterruptedException {
         stopTransmitting();
+        endListening();
         host.command(channel, "JHOST0");
         inHostmode = false;
         if (terminal.knock() != Terminal.Found.PROMPT) {
@@ -799,7 +849,9 @@ final class Ptc3usbModemDriver implements ModemDriver {
                     asked = System.nanoTime();
                 }
                 // Also when it is the same, because the tracker counts the time too. Another thread may have asked.
-                catchUpOnListen(tracker.status(host.known(), false));
+                LinkState state = tracker.status(host.known(), false);
+                catchUpOnListen(state);
+                seeChangeoverThrough(state);
                 Thread.sleep(POLL_MS);
             }
         } catch (InterruptedException e) {
@@ -897,6 +949,18 @@ final class Ptc3usbModemDriver implements ModemDriver {
         }
     }
 
+    /** Runs on the poll thread, so it never waits itself. */
+    private void seeChangeoverThrough(LinkState state) throws IOException, InterruptedException {
+        if (!action.tryLock()) {
+            return;
+        }
+        try {
+            changeover.look(state);
+        } finally {
+            action.unlock();
+        }
+    }
+
     // ---- a call
 
     @Override
@@ -981,14 +1045,28 @@ final class Ptc3usbModemDriver implements ModemDriver {
         begin();
         try {
             connected();
-            send(data);
+            if (data.length > 0) {
+                changeover.beforeText();
+                send(data);
+                changeover.textGiven(data.length);
+            }
             if (then != null) {
                 command(then);
+                if (then.equals("%Q")) {
+                    changeover.asked(false);
+                } else {
+                    changeover.forget();
+                }
             }
         } finally {
             action.unlock();
         }
         return data.length;
+    }
+
+    /** Whether the modem may put text of its own into a link: its connect text, or answers to the other station. */
+    private boolean sendsByItself() {
+        return takesCommands() || !"0".equals(now.getOrDefault("CMSG", "0"));
     }
 
     /** Only the sending end can disconnect at once, so as IRS this takes the link first. */
@@ -997,6 +1075,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
         begin();
         try {
             boolean take = linkState().role() == Role.IRS;
+            changeover.forget();
             if (take) {
                 command("%I");
             }
@@ -1015,6 +1094,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
         try {
             command("%C");
             command("%Q");
+            changeover.asked(true);
         } finally {
             action.unlock();
         }
@@ -1303,6 +1383,7 @@ final class Ptc3usbModemDriver implements ModemDriver {
         try {
             connected();
             unseenChanges |= Commands.mayChangeASetting(command);
+            changeover.forget();
             command(command.strip());
         } finally {
             action.unlock();

@@ -251,14 +251,24 @@ final class TryScenarios {
         return s.state().field("arq", "transcript");
     }
 
-    /** Waits until both ends agree on which one has the link. */
+    /**
+     * Waits until both ends agree on which one has the link, and it stays there. The last text comes before a handover shows
+     * at either end, and a modem that has sent its connect text keeps the link for another 2 s.
+     */
     private static Station sender(Rig r) {
         long until = System.nanoTime() + r.secs(15, 90) * 1_000_000_000L;
+        long steady = r.secs(1, 5) * 1_000_000_000L;
+        Station has = null;
+        long since = 0;
         while (true) {
             State a = r.a.state();
             State b = r.b.state();
-            if (a.iss() && b.irs() || a.irs() && b.iss()) {
-                return a.iss() ? r.a : r.b;
+            Station now = a.iss() && b.irs() ? r.a : a.irs() && b.iss() ? r.b : null;
+            if (now == null || now != has) {
+                has = now;
+                since = System.nanoTime();
+            } else if (System.nanoTime() - since >= steady) {
+                return has;
             }
             if (System.nanoTime() > until) {
                 throw new Station.Failed("the two ends don't agree on who has the link");

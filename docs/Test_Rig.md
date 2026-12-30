@@ -85,7 +85,9 @@ What is sent at connect and disconnect depends on the modem's own settings, beca
 .\testStations.ps1 -Sim -Modem ptc2 -Modem2 ptc2e -Compare src\test\resources\ptc2-baseline
 ```
 
-With simulated PTCs, 6 of the 35 scenarios always differ. The simulated PTC-II has `TONES` 2 of its own, as the real one had on 2026-12-22, so it gets 4 at connect and 2 back at the end (`connect`, `connect-cancel`, `program-exit`, `exit-linked-iss`, `exit-linked-irs`). And in `call-incoming`, a `%L 0` is in the recording that the simulated modem got earlier. Any other difference is a real one.
+With simulated PTCs, all 35 match. A difference is a real one.
+
+**Recorded on 2026-12-30.** The PTC-IIe had its factory settings then, except `CHOBELL` 0. The recordings from 2026-12-23 no longer fitted: Listen is now switched off at the prompt, before the settings are read, and not in Hostmode. Another `STATUS`, `CMSG` or `REMOTE` of the modem's own shows as a difference in the five scenarios that connect or disconnect (`connect`, `connect-cancel`, `program-exit`, `exit-linked-iss`, `exit-linked-irs`), and is no fault.
 
 ```powershell
 .\testStations.ps1 -Sim -Modem ptc2 -Modem2 pk232 -Only call-answered,text-both-ways
@@ -189,6 +191,16 @@ A renamed button counts as a difference, because the button press is part of the
 ## Measuring instead of comparing
 
 `-Only fec-repeat` sends 60 short FEC messages from each end (about 13 minutes) and lists the ones that arrived damaged. It was written for the fault in "Text right after `PD` can lose characters" in [`BugsQuirks.md`](BugsQuirks.md). It isn't part of a normal run and has no baseline. The simulated TNC has the fault too, and always loses what comes too early: characters of the text, or a whole command.
+
+## A random mix
+
+`-Only wander` does what the others do one at a time and in a fixed order, in a random mix for as long as you want: calls either way, text from both ends, every kind of changeover (also CHO and Seize at the same moment), FEC, cancelled calls, a modem disconnected and connected again, and all ways to end a link. After each move both stations have to agree on who sends. Each line of text has to arrive whole, once and in order, unless something was done that may lose it, and nothing from an earlier link may turn up. A round that fails is reported with all its moves, both stations are started again, and the rest goes on. The seed it prints makes the same mix again:
+
+```powershell
+.\testStations.ps1 -Cable -Port1 COM12 -Port2 COM13 -Modem ptc2 -Modem2 ptc2e -Only wander -Minutes 60 -Seed 7
+```
+
+`-Only clash` presses CHO at one station and Seize at the other, from the same moment to 3 seconds apart, with and without text, for 10 minutes or as long as `-Minutes` says. Then it hands the link over once more, and it has to stay there. See [When both stations change over at once](PTC-II_Plan.md#when-both-stations-change-over-at-once).
 
 ## Known firmware and the PD bug check
 

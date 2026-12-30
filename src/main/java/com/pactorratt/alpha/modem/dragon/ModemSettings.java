@@ -59,8 +59,15 @@ final class ModemSettings {
     /** How the modem answers a command it doesn't have, or doesn't understand. */
     private static final String MISTAKE = "ERROR";
     private static final Pattern VALUE = Pattern.compile("^[^\\n]*:\\s*(-?\\d+)");
+    /**
+     * For the two that are asked while the modem may still show what it hears of others. That can have a number after a
+     * colon too, so the line has to have this in it, or be the only one.
+     */
+    private static final String NAMED = "(?s)(?:%s[^\\n:]*|\\A(?!.*\\n)[^\\n]*):\\s*(\\d+)";
     /** The ones that don't end their first line with a number. Each gives what the command takes to set it. */
     private static final Map<String, Pattern> VALUES = Map.of(
+            "LISTEN", Pattern.compile(NAMED.formatted("LISTEN")),
+            "LOCK", Pattern.compile(NAMED.formatted("LOCK")),
             // Nobody has seen its answer yet, so any 0, 1 or 2 that stands alone will do. The last one counts.
             COMPATIBILITY, Pattern.compile("^[^\\n]*(?<![\\w-])([0-2])(?![\\w-])"),
             "MYCALL", Pattern.compile(">\\s*([^<\\s]*)\\s*<"),
@@ -128,7 +135,7 @@ final class ModemSettings {
 
     /** False for a command the modem doesn't have. It says so, and would only say it again. */
     private static boolean isGarbled(String command, String text) {
-        return !VERSIONS.contains(command) && value(command, text) == null && !text.contains(MISTAKE);
+        return VERSIONS.contains(command) ? text.isEmpty() : value(command, text) == null && !text.contains(MISTAKE);
     }
 
     /**

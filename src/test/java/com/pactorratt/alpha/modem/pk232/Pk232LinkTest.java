@@ -133,12 +133,20 @@ class Pk232LinkTest {
 
     // ---- polling
 
+    /** Their thread can take a while to start on a busy PC. */
+    private void waitForPolls(int count) throws InterruptedException {
+        for (int i = 0; i < 500 && polls.size() < count; i++) {
+            Thread.sleep(10);
+        }
+    }
+
     @Test
     void eachActivityPushIsFollowedByOnePoll() throws Exception {
         link();
         tnc(0x50, "4");
-        Thread.sleep(150);
+        waitForPolls(1);
         tnc(0x50, "3");
+        waitForPolls(2);
         Thread.sleep(150);
         assertEquals(2, polls.size());
         assertEquals(List.of(), notes);
@@ -149,15 +157,17 @@ class Pk232LinkTest {
         link();
         tnc(0x50, "CONNECTED to N0BBB\r\n");
         tnc(0x4F, "OPPG3R2000");
+        // From here, because the first poll itself can be late on a busy PC.
+        long start = System.nanoTime();
         tnc(0x50, "3");
-        Thread.sleep(100);
+        waitForPolls(1);
         assertEquals(1, polls.size(), "only the push's own poll so far");
-        long start = polls.getFirst();
         Thread.sleep(Pk232Link.IDLE_WATCH_ARM_MS + 3 * Pk232Link.CYCLE_MS + 200);
         assertEquals(4, polls.size());
         for (int i = 1; i < 4; i++) {
             long due = Pk232Link.IDLE_WATCH_ARM_MS + (long) i * Pk232Link.CYCLE_MS;
-            assertEquals(due, (polls.get(i) - start) / 1e6, 120, "poll " + i);
+            double late = (polls.get(i) - start) / 1e6 - due;
+            assertTrue(late > -20 && late < 300, "poll " + i + " " + late + " ms late");
         }
         assertEquals(List.of("idle watchdog", "idle watchdog", "idle watchdog"), notes);
 

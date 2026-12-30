@@ -16,9 +16,9 @@ Only what differs from the [PTC-II's control map](../Modem_Driver_API.md#ptc-ii-
 
 | Action | Sent |
 |---|---|
-| Connect | At the prompt: return, `LOCK`, then `LOCK 0` if the modem is locked, `VERSION ##`, `VERSION #`, 65 settings read. Then each setting that isn't as wanted, and read back. Return, `PMONITOR STOP`, `JHOST4`. In Hostmode: `%T` on the channel that `PTCHN` gives, and `I`. `I CALL` only if the callsign isn't right |
+| Connect | At the prompt: return, `LISTEN`, then `LISTEN 0` if it is on, `LOCK`, then `LOCK 0` if the modem is locked, `VERSION ##`, `VERSION #`, 65 settings read. Then each setting that isn't as wanted, and read back. Return, `PMONITOR STOP`, `JHOST4`. In Hostmode: `%T` on the channel that `PTCHN` gives, and `I`. `I CALL` only if the callsign isn't right |
 | Highest level Pactor-III | `PTCCOMP 0`, `MYLEVEL 3`, `PTCCOMP` as it was, each read back |
-| Disconnect | `#DD` if it is sending, `JHOST0`. At the prompt: the settings the driver or the user changed are read, and those that aren't the modem's own are set and read back. `PTCCOMP` goes last, and only `LOCK` after it |
+| Disconnect | `#DD` if it is sending, `%L 0` if it is listening, `JHOST0`. At the prompt: the settings the driver or the user changed are read, and those that aren't the modem's own are set and read back. `PTCCOMP` goes nearly last, then `LISTEN`, and only `LOCK` after that |
 | Cancel a call, Abort, a call or FEC that failed | `#DD`. If the modem is still sending after 2.5 s, `D` twice, and so on in turn |
 | FEC in Pactor-4 | `#U *times`, `#U 405` to `#U 420`, the text, `#D` |
 | Restore a backup | At the prompt, each setting and read back, then `SAP` |
@@ -72,6 +72,7 @@ The log is `config\modems\P4dragon\log-….txt`. `TX` and `RX` lines are bytes, 
 | Others calling aren't reported in Hostmode, as on a PTC-II | They would show as received text | `[CONNECT-FRAME` in the text |
 | The CW speed has no function | It can't be set in the editor | The user hears it |
 | With `STATUS` 2, channel 255 lists channel 254 after each change of the status (Auto status in Hostmode), as on a PTC-II and PTC-IIe | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
+| `L` and `%T` count what waits in the modem and what is confirmed, as on a real PTC-II and PTC-IIe | After CHO and Seize at the same moment, the link can come straight back once more. Text is never thrown away, because the numbers have to fit first | `The other station took the link before it was handed over`, and who had the link after the next changeover |
 
 ## A first test for a volunteer
 

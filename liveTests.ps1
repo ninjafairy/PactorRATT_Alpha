@@ -9,7 +9,8 @@
 #   -From 4        start at that part, after a run that was stopped
 #   -Parts 2,3     only these parts
 #   -Sim           simulated modems, to try this script. It proves nothing about real ones
-#   -PutBack       only give the PTCs their own TXDELAY and CSDELAY back, after a run that was cut off
+#   -Quiet         without try-chobell, the only one that makes the PTCs beep
+#   -PutBack       only give the PTCs their own TXDELAY, CSDELAY and CHOBELL back, after a run that was cut off
 #
 # A scenario that fails is run once more, and the rest goes on. The end lists what failed twice, and what failed only once.
 # Look at those too: a fault that comes and goes is still one.
@@ -24,6 +25,7 @@ param(
     [int]$From = 1,
     [int[]]$Parts,
     [switch]$Sim,
+    [switch]$Quiet,
     [switch]$PutBack
 )
 $ErrorActionPreference = "Stop"
@@ -48,7 +50,8 @@ if (-not $Sim) {
     }
 }
 
-# ---- the PTCs' own delays. With 31 and 30, as on the PTC-II 9902-167, no normal call works.
+# ---- what the PTCs need: other delays, because with 31 and 30, as on the PTC-II 9902-167, no normal call works, and CHOBELL 0,
+# because the owner wants the bell off in every live test.
 
 $ptcs = @(@($modem1, $Port1), @($modem2, $Port2) | Where-Object { $_[0] -like "ptc2*" })
 
@@ -130,12 +133,15 @@ function Invoke-Rig([hashtable]$common, [hashtable]$more) {
     return $failed
 }
 
-# Each modem by itself, both at once, because each has its own port.
+# Each modem by itself. PK-232s both at once, because each has its own port. PTCs call and send FEC here, and on 2026-12-29 each heard
+# the other over the cable, so they take turns.
 function Invoke-Alone {
     $running = foreach ($one in @(@($modem1, $Port1, "a"), @($modem2, $Port2, "b"))) {
-        Start-Check $one[0] $one[1] $one[2]
+        $check = Start-Check $one[0] $one[1] $one[2]
+        if ($ptcs.Count -gt 0) { $check.Process.WaitForExit() }
         # On 2026-12-29 both began in the same instant, and one couldn't open its port.
         Start-Sleep -Seconds 5
+        $check
     }
     $again = @()
     foreach ($check in $running) {
@@ -180,10 +186,20 @@ function Set-PtcMode([string]$command) {
     if ($LASTEXITCODE -ne 0) { $twice.Add("part $part, $command didn't work. Switch the PTC-IIe off and on") }
 }
 
+# Whatever the others don't think of. Half an hour with each as station A.
+function Invoke-Wander {
+    Invoke-Scenarios 1 @{ Only = "wander"; Minutes = 30 }
+    Invoke-Scenarios 2 @{ Only = "wander"; Minutes = 30 }
+    Invoke-Scenarios 1 @{ Only = "clash"; Minutes = 15 }
+}
+
 # ---- the parts of each setup
 
 $links = "call-answered,call-answered-listening,call-incoming,call-no-answer,call-cancel,call-longpath,text-both-ways,text-long," +
     "cho-*,seize,disc-*,emergency-*,close-*,abort-*,fec-normal,fec-cq,fec-abort"
+
+$tries = @("try-*")
+if ($Quiet) { $tries += "!try-chobell" }
 
 $all = switch ($Setup) {
     "pk232" {
@@ -196,37 +212,40 @@ $all = switch ($Setup) {
         @{ Name = "On-air reports switched on: the TNC gets the same commands"; Do = {
                 Invoke-Scenarios 1 @{ Only = "call-answered", "text-both-ways", "fec-cq"; WithReports = $true; Compare = "src\test\resources\pk232-baseline" } } }
         @{ Name = "Settings that wait for a try, both ways round"; Do = {
-                Invoke-Scenarios 1 @{ Only = "try-*" }
-                Invoke-Scenarios 2 @{ Only = "try-*" } } }
+                Invoke-Scenarios 1 @{ Only = $tries }
+                Invoke-Scenarios 2 @{ Only = $tries } } }
+        @{ Name = "A random mix, half an hour each way round, and changeovers that clash"; Do = { Invoke-Wander } }
     }
     "ptc" {
         @{ Name = "Each PTC by itself: settings, crash, FEC, calls, MAXERR 255"; Do = { Invoke-Alone } }
-        @{ Name = "All 35 scenarios against the recordings, both ways round"; Delays = $true; Do = {
+        @{ Name = "All 35 scenarios against the recordings, both ways round"; Do = {
                 Invoke-Scenarios 1 @{ Compare = "src\test\resources\ptc2-baseline" }
                 Invoke-Scenarios 2 @{ Compare = "src\test\resources\ptc2-baseline-swapped" } } }
-        @{ Name = "Never run on a PTC: text left over, TNC > Disconnect while sending, long FEC"; Delays = $true; Do = {
+        @{ Name = "Text left over, TNC > Disconnect while sending, long FEC"; Do = {
                 Invoke-Scenarios 1 @{ Only = "leftover-text", "leftover-text-fec", "disconnect-calling", "disconnect-fec", "fec-long" }
                 Invoke-Scenarios 2 @{ Only = "leftover-text", "leftover-text-fec", "disconnect-calling", "disconnect-fec", "fec-long" } } }
-        @{ Name = "TONES, now set by the driver, and calls right after an unanswered one"; Delays = $true; Do = {
+        @{ Name = "TONES, now set by the driver, and calls right after an unanswered one"; Do = {
                 Invoke-Scenarios 1 @{ Only = "on-air-tones", "on-air-quiet" }
                 Invoke-Scenarios 2 @{ Only = "on-air-tones", "on-air-quiet" } } }
-        @{ Name = "On-air reports switched on: the modem gets the same commands"; Delays = $true; Do = {
+        @{ Name = "On-air reports switched on: the modem gets the same commands"; Do = {
                 Invoke-Scenarios 1 @{ Only = "call-answered", "text-both-ways", "fec-cq"; WithReports = $true; Compare = "src\test\resources\ptc2-baseline" } } }
-        @{ Name = "Settings that wait for a try, both ways round"; Delays = $true; Do = {
-                Invoke-Scenarios 1 @{ Only = "try-*" }
-                Invoke-Scenarios 2 @{ Only = "try-*" } } }
-        @{ Name = "A PTC-IIe that another program left in Packet. If it fails, switch the PTC-IIe off and on"; Delays = $true; Do = {
+        @{ Name = "Settings that wait for a try, both ways round"; Do = {
+                Invoke-Scenarios 1 @{ Only = $tries }
+                Invoke-Scenarios 2 @{ Only = $tries } } }
+        @{ Name = "A PTC-IIe that another program left in Packet. If it fails, switch the PTC-IIe off and on"; Do = {
                 Set-PtcMode "PR"
                 try { Invoke-Scenarios 2 @{ Only = "call-incoming", "call-answered" } } finally { Set-PtcMode "PT" } } }
+        @{ Name = "A random mix, half an hour each way round, and changeovers that clash"; Do = { Invoke-Wander } }
     }
     "mixed" {
-        @{ Name = "The first link between a PK-232 and a PTC-II, with compressed text"; Delays = $true; Stop = $true; Do = {
+        @{ Name = "The first link between a PK-232 and a PTC-II, with compressed text"; Stop = $true; Do = {
                 Invoke-Scenarios 1 @{ Only = "call-answered", "text-both-ways", "text-long" } } }
-        @{ Name = "Links, changeovers and FEC, both ways round"; Delays = $true; Do = {
+        @{ Name = "Links, changeovers and FEC, both ways round"; Do = {
                 Invoke-Scenarios 1 @{ Only = $links }
                 Invoke-Scenarios 2 @{ Only = $links } } }
-        @{ Name = "The PK-232's answerback, asked for by the PTC"; Delays = $true; Do = {
+        @{ Name = "The PK-232's answerback, asked for by the PTC"; Do = {
                 Invoke-Scenarios 1 @{ Only = "try-aab" } } }
+        @{ Name = "A random mix, half an hour each way round, and changeovers that clash"; Do = { Invoke-Wander } }
     }
 }
 $all = @($all)
@@ -263,9 +282,9 @@ try {
         $part = $one.Number
         Write-Line ""
         Write-Line "== Part $part of $($all.Count): $($one.Name)"
-        if ($one.Delays -and -not $delaysSet -and -not $Sim) {
+        if ($ptcs.Count -gt 0 -and -not $delaysSet -and -not $Sim) {
             $delaysSet = $true
-            if (-not (Invoke-Delays "set")) { throw "The PTC's delays couldn't be set, so no call would work." }
+            if (-not (Invoke-Delays "set")) { throw "The PTCs didn't take their delays and CHOBELL 0, so no call would work." }
         }
         $before = $twice.Count
         try {
@@ -282,10 +301,10 @@ try {
 } finally {
     if ($delaysSet) {
         Write-Line ""
-        Write-Line "== The PTCs' own delays again"
+        Write-Line "== The PTCs' own delays and bell again"
         if (-not (Invoke-Delays "back")) {
             Write-Line "NOT PUT BACK. Run: .\liveTests.ps1 -Setup $Setup -Port1 $Port1 -Port2 $Port2 -PutBack"
-            $twice.Add("a PTC doesn't have its own TXDELAY and CSDELAY again")
+            $twice.Add("a PTC doesn't have its own TXDELAY, CSDELAY and CHOBELL again")
         }
     }
     [void]$awake::SetThreadExecutionState([uint32]"0x80000000")

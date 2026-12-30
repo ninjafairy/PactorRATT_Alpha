@@ -12,7 +12,7 @@ What each button sends is in the PTC-II control map in [Modem_Driver_API.md](../
 
 | Action | Sent |
 |---|---|
-| Connect | At the prompt: return, `LOCK`, then `LOCK 0` if the modem is locked, 63 settings read. After a crash, first everything the last session left behind goes back. Then each of these that isn't right already is set and read back: `LISTEN 0` `MYCALL call` `MYLEVEL n` `PSKAMPL n` `FSKAMPL n` `BOX 0` `REMOTE 0` `CMSG 0` `HCR 0` `PDUPLEX 0` `STATUS 2`, then the lines of `init.ini`, `TONES 4` unless that has another, `ARX 0`, and `MAXERR 254` if the modem has 255. Then `JHOST4`. In Hostmode: `%T` to check the channel, `PT`, `I` |
+| Connect | At the prompt: return, `LISTEN`, then `LISTEN 0` if it is on, `LOCK`, then `LOCK 0` if the modem is locked, 63 settings read. After a crash, first everything the last session left behind goes back. Then each of these that isn't right already is set and read back: `MYCALL call` `MYLEVEL n` `PSKAMPL n` `FSKAMPL n` `BOX 0` `REMOTE 0` `CMSG 0` `HCR 0` `PDUPLEX 0` `STATUS 2`, then the lines of `init.ini`, `TONES 4` unless that has another, `ARX 0`, and `MAXERR 254` if the modem has 255. Then `JHOST4`. In Hostmode: `%T` to check the channel, `PT`, `I` |
 | Connect, when it is in Hostmode already | `#DD` if it is sending, `V`, `PT` if that says PTC-IIex, `JHOST0`, then as above |
 | Disconnect, program exit | `#DD` if it is sending, `%L 0` if it is listening, `JHOST0`. At the prompt, each changed setting is read, set back and read again |
 | A change in the settings editor | Nothing. It counts from the next connect |
@@ -49,7 +49,7 @@ The log has the driver's notes in words, on lines with `--`. "Seen" means seen o
 | Only the Pactor channel answers `%T`. Seen, but not in the manual | The channel from `PTCHN` is used | `No channel answers %T, …` |
 | `PT` is understood on the Pactor channel, changes nothing when it is in Pactor already, and is over in a moment | Connecting goes on, whatever it answers. If loading the processor takes long, a call or FEC right after connecting could fail, and a later one work | `Sent PT, … Answered with code …`, and how long it took |
 | After `PT` it is in Pactor. With a Packet link still up, it ignores `PT` (5.5) | Calls fail and nobody can call it. The driver can't see that. Switching the modem off and on helps | `C … was refused`, or the status staying at `87` after `C`. The lamp **CW / PACKET** is lit |
-| `V` names the model in Hostmode. Seen on a PTC-II | No `PT` before `JHOST0`. From Packet it could come back at `pac:`, and the message says to switch it off and on | `No prompt, but: pac:` |
+| `V` names the model in Hostmode. Seen on a PTC-II | No `PT` before `JHOST0`. From Packet it could come back at `pac:`. Then it gets `QUIT`, which brought a real PTC-IIe back to `cmd:` | `The modem is in its Packet menu` |
 | At `cmd:` the modem is in Pactor and not Packet (5.5) | `PT` is there for that | |
 | `I` on the Pactor channel is `MYCALL`. Seen | A needless warning about the callsign | `Set MYCALL to …, and it has that`, but another one after `I` |
 | Main menu commands work in Hostmode with `#`. Seen, but not in the manual. FEC (`#U`, `#D`) and stopping (`#DD`) need it | FEC fails with "didn't start sending FEC". A call or link can't be aborted | The status doesn't change after `#U 1`, or stays the same after `#DD` |
@@ -62,6 +62,7 @@ The log has the driver's notes in words, on lines with `--`. "Seen" means seen o
 | 9600 baud is enough. Seen. The manual recommends 19200 or more (10.8.7) | Slow, and packets sent again | `No good answer on channel …` |
 | An APRS beacon (9.6.1) doesn't take the processor away from Pactor. The manual doesn't say | Listening or a link is disturbed every few minutes | Can't be seen. Ask whether the beacon is on |
 | With `STATUS` 2, channel 255 lists channel 254 after each change of the status (10.6.1). Seen | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
+| `L` and `%T` count what waits in the modem and what is confirmed, as on a real PTC-II and PTC-IIe | After CHO and Seize at the same moment, the link can come straight back once more. Text is never thrown away, because the numbers have to fit first | `The other station took the link before it was handed over`, and who had the link after the next changeover |
 
 The firmware is taken to be 4.0 or 4.1. The log has it in `VERSION #`, after `#1:`.
 

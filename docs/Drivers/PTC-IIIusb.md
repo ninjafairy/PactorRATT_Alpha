@@ -15,7 +15,7 @@ The driver is the package `modem.ptc3usb`, ID `ptc3usb`, with its files in `conf
 | FEC at Pactor-III | `#U 30` to `#U 41`. Offered from the start, before connecting too |
 | A change in the settings editor while connected | Nothing. It counts from the next connect |
 | `PR`, or `@F` with a number, from a macro or the Debug Monitor | Nothing. They would take the modem away from Pactor, so they are refused |
-| Disconnect from the TNC menu, program exit | `#DD` if it is on the air, then `JHOST0`. At the prompt, each setting that was changed is read, gets the modem's own value, and is read again. After a typed or macro command that may have changed a setting, all 63 are read first |
+| Disconnect from the TNC menu, program exit | `#DD` if it is on the air, `%L 0` if it is listening, `JHOST0`. At the prompt, each setting that was changed is read, gets the modem's own value, and is read again. After a typed or macro command that may have changed a setting, all 63 are read first |
 
 ## What is different from the PTC-IIe's driver
 
@@ -48,7 +48,7 @@ Compared and found the same: Hostmode's packets and status bytes, the commands f
 | Commands from the main menu work in Hostmode with `#` in front. No manual mentions that, but the two we tried take them | The modem says OK and does nothing. FEC: "didn't start sending FEC". Cancel and Abort don't stop it. The audio levels and the highest level stay the modem's own | See "The proof". Or no `Pactor FEC` after `command #U 1` |
 | `PT` is answered within 7 s, and does no harm when it is in Pactor already | It goes on without. A modem in Packet then hears no calls | `Told to switch to Pactor (PT)`, with the answer |
 | `PT` works on any channel, and in Packet the status doesn't look busy | It stays in Packet | An answer that isn't OK, or `Not told to switch to Pactor` |
-| After `PT` and `JHOST0` it is at `cmd:`, not at `pac:` | Connecting fails with "didn't come back to its prompt", and the user is told to switch it off and on. Then it works. If it happens at disconnect, the modem gets its own settings back only at the next connect | `No prompt, but: pac:` |
+| After `PT` and `JHOST0` it is at `cmd:`, not at `pac:` | It gets `QUIT`, which brought a real PTC-IIe back to `cmd:`. If that doesn't work here, connecting fails, and the user is told to switch it off and on. If that happens at disconnect, the modem gets its own settings back only at the next connect | `The modem is in its Packet menu`, and after a failure `No prompt, but: pac:` |
 | `VERSION #` says `#0:L` and `#5:V` | With another letter the user is asked first, or told which modem to pick. With `#5:N`, Pactor-II is the highest | The first command after the prompt, and `no license for Pactor-III` |
 | Its answers at the prompt look like those of the two we tried, also for the settings that do nothing | That setting is asked for three times, then left alone: not in the backup, and never changed | `not understood, so asked again` |
 | The speed of the port doesn't matter | No answer at any other speed than 115200 | `baudRate=` in the first lines, then `typed` without `shows` |
@@ -65,6 +65,7 @@ Compared and found the same: Hostmode's packets and status bytes, the commands f
 | It says nothing in Hostmode about calls between others, so the Connect list is hidden | Something is left out that could be shown | `CONNECT-FRAME` in anything from the modem |
 | Its own scanner is off (13.14), and `TNC` isn't 2, which has another prompt (6.94) | The radio changes frequency by itself. With `TNC` 2, connecting may fail | Nothing. `No prompt, but: *` |
 | With `STATUS` 2, channel 255 lists channel 254 after each change of the status (10.6.1). The two we tried do | It is asked every time, as without it. Nothing else changes | No `The modem says when its status changes` |
+| `L` and `%T` count what waits in the modem and what is confirmed, as on a real PTC-II and PTC-IIe | After CHO and Seize at the same moment, the link can come straight back once more. Text is never thrown away, because the numbers have to fit first | `The other station took the link before it was handed over`, and who had the link after the next changeover |
 
 **Switched off.** The manual says that the mailbox and the log are lost then (5.7, 6.51). It doesn't say so of the settings. If they are lost too, the modem has its factory settings each time it is switched on. `init.ini` still works then, but after five connects the last good backup is gone. Compare the settings in two logs with a switch-off between them.
 

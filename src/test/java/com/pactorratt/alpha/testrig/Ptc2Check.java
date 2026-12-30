@@ -44,13 +44,16 @@ public final class Ptc2Check {
     private static final int OWN_LEVEL = 100;
     /** From the init file. Not likely to be the modem's own. */
     private static final int INIT_SPEED = 111;
-    /** Other values than most modems have, for every setting that doesn't cut off the connection. The lock is on. */
+    /**
+     * Other values than most modems have, for every setting that doesn't cut off the connection. The lock is on. Without
+     * {@code CHOBELL}, because the owner wants the bell off in every live test.
+     */
     private static final String AS_AFTER_A_RESET = """
             MYCALL=N0TEST, MYSELC=TEST, MYLEVEL=1, PTCHN=4, PSKAMPL=150, FSKAMPL=70, APOWER=50, EQUALIZE=1, TXDELAY=5,
             CSDELAY=7, CYCLE=1, LISTEN=5, CONTYPE=2, BOX=1, REMOTE=1, CMSG=0, CTEXT=#A test##of 3 lines #end, CWID=1 0,
             CWSPEED=160, CWWEIGHT=55, CWMONI=0, MARK=1500, SPACE=1300, TONES=1, AQRG=0, PHASE=5, MAXUP=6, MAXDOWN=8,
             MAXTRY=3, MAXSUM=25, MAXERR=70, MODE=1, RLE=0, UMLAUTS=1, PDUPLEX=1, PDTIMER=15, ARX=1, ACHECK=40, BC=0,
-            ADDLF=0, BMSG=0, SQUELCH=50, USOS=1, NULL=0, LFIGNORE=1, LIN=80, HCR=1, BELL=0, CHOBELL=1, MAIL=1, BRIGHTN=2,
+            ADDLF=0, BMSG=0, SQUELCH=50, USOS=1, NULL=0, LFIGNORE=1, LIN=80, HCR=1, BELL=0, MAIL=1, BRIGHTN=2,
             CTRLCHR=23, CHOCHR=26, BKCHR=26, QRTCHR=5, STATUS=1, TERM=4, SERBAUD=9600, LOCK=1
             """;
 

@@ -2,7 +2,7 @@
 
 For the settings editor (**Settings → Modem → Edit modem settings…**) of all ten modems.
 
-**Status:** built on 2026-12-29, and tested with simulated modems only. Settings marked *until tried* stay locked in every build until their try on the owner's modems has passed. How to run those: [What has to be tried](#what-has-to-be-tried).
+**Status:** built on 2026-12-29, and tried on both real pairs on 2026-12-29 and 2026-12-30. [All tries passed](Live_Test_Plan.md#results) but `UBIT 17`, and `AAB` waits for the PK-232 with the PTC-II. Settings marked *until tried* are still locked in every build, until the owner says to open them. How to run those: [What has to be tried](#what-has-to-be-tried).
 
 **Done means:** the editor says truthfully for every setting whether it can be changed, and why not. A user can change everything that doesn't break PactorRATT, the risky ones after a warning. For someone who never uses the switch, the modem gets the same commands as before, except for `ARX` and `MAXERR` 255.
 
@@ -64,7 +64,7 @@ The other 16 settings the driver reads stay out of the editor. Nearly all are fo
 
 ### What a linked station can do
 
-With `REMOTE` 1 it puts `//` in front of a command. With `BOX` 1 or 3 it needs no `//`, even when `REMOTE` is 0. From the manuals; only `//VERSION` was tried on a real link.
+With `REMOTE` 1 it puts `//` in front of a command. With `BOX` 1 or 3 it needs no `//`, even when `REMOTE` is 0. From the manuals. `VERSION`, `DIR`, `CSD 9`, `RESET` and `TRX L` were tried on a real link.
 
 | It can | With |
 |---|---|
@@ -181,8 +181,8 @@ Then the same with the ports and the modems swapped, so that the PTC-IIe is stat
 1. **`MAXERR` 255.** Done.
 2. **The editor:** the three kinds, the switch and its warning, locks and defaults that look different, and the corrected texts. Done.
 3. **The drivers:** the sorting, the user's value where the driver only set one itself, `ARX`, and the manuals' text for each setting. Done. Each SCS driver is a full copy, so all of it is there seven times.
-4. **Simulated modems:** done. For someone who never uses the switch, all 44 PK-232 scenarios send the same as in the recordings of the real TNCs, both ways round. With the PTCs, 29 of 35 do, and the other 6 differ in the same way in the version before ([why](Test_Rig.md#ptc-ii)).
-5. **The two real pairs.** Next.
+4. **Simulated modems:** done. For someone who never uses the switch, all 44 PK-232 scenarios send the same as in the recordings of the real TNCs, both ways round. With the PTCs, all 35 do since the new recordings of 2026-12-30.
+5. **The two real pairs.** Done. Opening the settings whose try has passed comes next.
 6. **The operator manual and the SCS quick start.** Done.
 
 **Not part of this:** macros, the Debug Monitor and the PK modems' `[COMMANDS]` could send any of these before, and still can.

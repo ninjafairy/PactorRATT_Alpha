@@ -26,16 +26,17 @@ import java.util.TreeMap;
 import java.util.function.Supplier;
 
 /**
- * Gives a real PTC-II or PTC-IIe the delays that a call over an audio cable needs, and its own back afterwards. One of the
- * owner's has {@code TXDELAY} 31 and {@code CSDELAY} 30, and no normal call works with those. The recordings were made with
- * these values on the modem itself, so they can't come from the init file. {@code liveTests.ps1} runs it.
+ * Gives a real PTC-II or PTC-IIe what the tests over an audio cable need, and its own back afterwards: the delays, because one
+ * of the owner's has {@code TXDELAY} 31 and {@code CSDELAY} 30, and no normal call works with those, and {@code CHOBELL} 0,
+ * because the owner wants the bell off in every live test. The recordings were made with these values on the modem itself, so
+ * they can't come from the init file. {@code liveTests.ps1} runs it.
  */
 public final class PtcDelays {
 
     static final String FILE = "own-delays.txt";
-    private static final Map<String, String> FOR_THE_CABLE = Map.of("TXDELAY", "4", "CSDELAY", "5");
+    private static final Map<String, String> FOR_THE_CABLE = Map.of("TXDELAY", "4", "CSDELAY", "5", "CHOBELL", "0");
     /** Something no modem has, so that what it has now is shown as a difference. */
-    private static final Map<String, String> NO_MODEM_HAS = Map.of("TXDELAY", "-1", "CSDELAY", "-1");
+    private static final Map<String, String> NO_MODEM_HAS = Map.of("TXDELAY", "-1", "CSDELAY", "-1", "CHOBELL", "-1");
 
     /** @param args {@code set} or {@code back}, {@code ptc2} or {@code ptc2e}, the port, and a folder for the own values */
     public static void main(String[] args) throws Exception {
@@ -58,15 +59,19 @@ public final class PtcDelays {
         DebugLog log = new DebugLog(folder);
         log.setEnabled(true);
         try (SettingsVisit visit = type.visitSettings(new DriverContext(log, folder, ports, null, note -> { }), options, prompts)) {
-            String before = new TreeMap<>(delays(visit)).toString();
-            if (!back && !Files.exists(own)) {
-                // Before anything is changed. One that is there already is from a run that was cut off, and has the right ones.
-                save(own, delays(visit));
+            Map<String, String> before = ofTheModem(visit);
+            if (!back) {
+                // Before anything is changed. What is there already is from a run that was cut off, and right.
+                Map<String, String> keep = new LinkedHashMap<>(before);
+                if (Files.exists(own)) {
+                    keep.putAll(load(own));
+                }
+                save(own, keep);
             }
             Map<String, String> wanted = back ? load(own) : FOR_THE_CABLE;
             List<Difference> refused = visit.restore(visit.differences(backup(wanted)));
             ok = refused.isEmpty() && visit.differences(backup(wanted)).isEmpty();
-            System.out.println(visit.modem() + ": had " + before + ", " + (ok ? "has " : "DID NOT TAKE ") + new TreeMap<>(wanted));
+            System.out.println(visit.modem() + ": had " + new TreeMap<>(before) + ", " + (ok ? "has " : "DID NOT TAKE ") + new TreeMap<>(wanted));
         } finally {
             log.close();
         }
@@ -76,11 +81,11 @@ public final class PtcDelays {
         return ok;
     }
 
-    private static Map<String, String> delays(SettingsVisit visit) throws IOException {
+    private static Map<String, String> ofTheModem(SettingsVisit visit) throws IOException {
         Map<String, String> found = new LinkedHashMap<>();
         visit.differences(backup(NO_MODEM_HAS)).forEach(d -> found.put(d.key(), d.now()));
         if (found.size() != NO_MODEM_HAS.size()) {
-            throw new IOException("The modem didn't show both delays, only " + found);
+            throw new IOException("The modem didn't show them all, only " + found);
         }
         return found;
     }
@@ -93,7 +98,7 @@ public final class PtcDelays {
         Properties lines = new Properties();
         lines.putAll(values);
         try (Writer out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            lines.store(out, "The modem's own delays, from before the tests");
+            lines.store(out, "The modem's own, from before the tests");
         }
     }
 

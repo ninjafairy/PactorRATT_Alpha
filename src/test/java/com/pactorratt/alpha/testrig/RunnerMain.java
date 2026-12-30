@@ -291,6 +291,10 @@ public final class RunnerMain {
         }
         List<Scenario> out = new ArrayList<>();
         for (String name : only.split(",")) {
+            if (name.trim().startsWith("!")) {
+                out.removeIf(s -> s.name().equals(name.trim().substring(1)));
+                continue;
+            }
             if (name.trim().endsWith("*")) {
                 String start = name.trim().replace("*", "");
                 Stream.concat(Scenarios.all(modemA, modemB).stream(), Scenarios.extra(modemA, modemB).stream())

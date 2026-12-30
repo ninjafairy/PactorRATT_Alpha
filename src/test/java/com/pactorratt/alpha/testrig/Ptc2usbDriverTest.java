@@ -131,6 +131,9 @@ class Ptc2usbDriverTest {
 
     // ---- connecting
 
+    /** What is typed to read everything: first Listen is switched off, for which it is asked, set and looked at. */
+    private static final int READING = 1 + 64 + 3;
+
     @Test
     void readsEverythingAtThePromptAndChangesThingsInHostmodeOnly() throws Exception {
         Map<String, String> own = modem.settings();
@@ -138,14 +141,14 @@ class Ptc2usbDriverTest {
         assertTrue(modem.isInHostmode());
         assertEquals("", modem.typed.getFirst());
         assertEquals("JHOST4", modem.typed.getLast());
-        assertEquals(64 + 2, modem.typed.size());
+        assertEquals(READING + 1, modem.typed.size());
         // To Pactor, in case another program left it in Packet. This simulated modem refuses that, which must not
         // matter. Then only what isn't right already: Box and REMote are off, and there are no levels of the user's.
-        assertEquals(List.of("PT", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals(List.of("PT", "I N0AAA", "#CMSG 0", "I"), sent());
         assertEquals("""
+                LISTEN = 0
                 MYCALL = N0AAA
                 CMSG = 0
-                LISTEN = 0
                 """, saved());
         assertEquals(List.of(), prompts.said);
         assertEquals(15, type.modemsOwn(Ptc2usbModem.PSK_LEVEL));
@@ -159,8 +162,8 @@ class Ptc2usbDriverTest {
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
         // Back at the prompt: what they are now, then each gets its own value and is looked at again.
         assertEquals(List.of("JHOST0"), sent());
-        assertEquals(List.of("", "MYCALL", "CMSG", "LISTEN", "MYCALL N0CALL", "MYCALL", "LISTEN 1", "LISTEN", "CMSG 1",
-                "CMSG"), modem.typed.subList(66, modem.typed.size()));
+        assertEquals(List.of("", "LISTEN", "MYCALL", "CMSG", "MYCALL N0CALL", "MYCALL", "CMSG 1", "CMSG", "LISTEN 1",
+                "LISTEN"), modem.typed.subList(READING + 1, modem.typed.size()));
         assertFalse(driver.isOpen());
         driver.close(true);
     }
@@ -183,7 +186,7 @@ class Ptc2usbDriverTest {
         assertTrue(open().connected());
         // The lock is open already, or it would have shown none of them.
         assertEquals(List.of("PT", "I N0AAA", "#MYLEVEL 1", "#PSKAMPL 140", "#FSKAMPL 60", "#BOX 0",
-                "#REMOTE 0", "#CMSG 0", "#HCR 0", "#PDUPLEX 0", "%L 0", "I"), sent());
+                "#REMOTE 0", "#CMSG 0", "#HCR 0", "#PDUPLEX 0", "I"), sent());
         assertEquals("140", modem.get("PSKAMPL"));
         assertEquals("0", modem.get("REMOTE"));
         // The settings window goes on showing the modem's own.
@@ -205,8 +208,8 @@ class Ptc2usbDriverTest {
         // As if the command for it had done nothing.
         modem.set("CMSG", "1");
         driver.close(false);
-        assertEquals(List.of("After Hostmode, MYCALL is N0AAA, as it was set",
-                "After Hostmode, CMSG is 1, but was set to 0", "After Hostmode, LISTEN is 0, as it was set"),
+        assertEquals(List.of("After Hostmode, LISTEN is 0, as it was set", "After Hostmode, MYCALL is N0AAA, as it was set",
+                "After Hostmode, CMSG is 1, but was set to 0"),
                 notes.stream().filter(note -> note.startsWith("After")).toList());
         assertEquals(own, modem.settings());
         assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
@@ -233,12 +236,12 @@ class Ptc2usbDriverTest {
         // The user has cleared their own level meanwhile, so the modem gets its own back.
         options.set(Ptc2usbModem.PSK_LEVEL, null);
         assertTrue(open().connected());
-        assertEquals(List.of("PT", "JHOST0", "PT", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals(List.of("PT", "JHOST0", "PT", "I N0AAA", "#CMSG 0", "I"), sent());
         assertEquals(15, type.modemsOwn(Ptc2usbModem.PSK_LEVEL));
         assertEquals("""
+                LISTEN = 0
                 MYCALL = N0AAA
                 CMSG = 0
-                LISTEN = 0
                 """, saved());
         driver.close(false);
         assertEquals(own, modem.settings());
@@ -250,7 +253,7 @@ class Ptc2usbDriverTest {
     void aModemThatIsSendingInHostmodeIsStoppedFirst() throws Exception {
         modem.inHostmode().startFec();
         assertTrue(open().connected());
-        assertEquals(List.of("#DD", "PT", "JHOST0", "PT", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals(List.of("#DD", "PT", "JHOST0", "PT", "I N0AAA", "#CMSG 0", "I"), sent());
         assertFalse(modem.onTheAir());
     }
 
@@ -283,18 +286,39 @@ class Ptc2usbDriverTest {
         assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
         assertFalse(link.packet);
         // Before it leaves Hostmode too, or it wouldn't come back at the right prompt.
-        assertEquals(List.of("PT", "JHOST0", "PT", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals(List.of("PT", "JHOST0", "PT", "I N0AAA", "#CMSG 0", "I"), sent());
         driver.call("N0XXX", false);
         await("the call", modem::onTheAir);
         assertTrue(driver.abort(AbortWhat.LINK, progress(new ArrayList<>())));
     }
 
+    /** A real PTC-IIe does, and comes back to the usual prompt from there. */
+    @Test
+    void aModemThatLeavesHostmodeForItsPacketMenuIsBroughtBack() throws Exception {
+        Map<String, String> own = modem.settings();
+        OneDsp link = new OneDsp(modem);
+        link.knowsQuit = true;
+        driver = driver(link, folder);
+        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        link.packet = true;
+        driver.close(false);
+        assertFalse(link.packet);
+        assertEquals(own, modem.settings());
+        assertFalse(Files.exists(folder.resolve(RESTORE_FILE)));
+        // And when another program left it there.
+        link.packet = true;
+        driver = driver(link, folder);
+        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        driver.close(false);
+        assertEquals(own, modem.settings());
+    }
+
     /**
-     * The settings go back at the prompt, so nothing is back then. Nothing may be typed at the other prompt either. The
-     * next connect sees to it, once the modem was switched off and on.
+     * The settings go back at the prompt, so nothing is back then. Nothing else may be typed at the other prompt either.
+     * The next connect sees to it, once the modem was switched off and on.
      */
     @Test
-    void aModemThatLeavesHostmodeForItsPacketMenu() throws Exception {
+    void aModemThatStaysInItsPacketMenu() throws Exception {
         Map<String, String> own = modem.settings();
         OneDsp link = new OneDsp(modem);
         driver = driver(link, folder);
@@ -323,7 +347,7 @@ class Ptc2usbDriverTest {
         link.unanswered = "PT";
         driver = driver(link, folder);
         assertEquals(OpenResult.connected("PTC-IIusb 4.0", "N0AAA"), driver.open("N0AAA", options, prompts, heard));
-        assertEquals(List.of("PT", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+        assertEquals(List.of("PT", "I N0AAA", "#CMSG 0", "I"), sent());
         driver.sendFec("CQ", NORMAL);
         await("the end", () -> heard.only("fec").size() == 1);
         assertEquals(List.of(), heard.only("lost"));
@@ -341,6 +365,8 @@ class Ptc2usbDriverTest {
         /** Takes the place of what the simulated modem says. */
         private final ByteArrayOutputStream instead = new ByteArrayOutputStream();
         volatile boolean packet;
+        /** To leave its Packet menu, as the manual has it. */
+        volatile boolean knowsQuit;
         /** The modem gets this command, but what it answers is lost each time. */
         volatile String unanswered;
 
@@ -375,6 +401,12 @@ class Ptc2usbDriverTest {
             String command = !isPacket ? new String(data, StandardCharsets.ISO_8859_1)
                     : new String(data, 5, (data[4] & 0xFF) + 1, StandardCharsets.ISO_8859_1);
             boolean hostmode = modem.isInHostmode();
+            if (!hostmode && packet && command.strip().equals("QUIT")) {
+                packet = !knowsQuit;
+                instead.writeBytes((packet ? PACKET_PROMPT : PACKET_PROMPT.replace("pac:", "cmd:"))
+                        .getBytes(StandardCharsets.ISO_8859_1));
+                return;
+            }
             modem.write(data);
             if (command.equals(unanswered)) {
                 takeAnswer();
@@ -426,7 +458,7 @@ class Ptc2usbDriverTest {
     void aModemThatWasJustSwitchedOn() throws Exception {
         modem.fresh();
         assertTrue(open().connected());
-        assertEquals(64 + 2, modem.typed.size());
+        assertEquals(READING + 1, modem.typed.size());
     }
 
     @Test
@@ -494,8 +526,8 @@ class Ptc2usbDriverTest {
         assertEquals(List.of(), prompts.said);
         // Each is looked at afterwards. What is right already isn't touched, and nothing about it goes through Hostmode.
         assertEquals(List.of("TXDELAY 4", "TXDELAY", "CWID 4 2", "CWID", "PHASE 3", "PHASE", "MAXERR 100", "MAXERR", "JHOST4"),
-                modem.typed.subList(65, 74));
-        assertEquals(List.of("PT", "I N0AAA", "#CMSG 0", "%L 0", "I"), sent());
+                modem.typed.subList(READING, READING + 9));
+        assertEquals(List.of("PT", "I N0AAA", "#CMSG 0", "I"), sent());
         assertEquals("4", modem.get("TXDELAY"));
         assertEquals("4  2", modem.get("CWID"));
         assertEquals(125, type.noAnswerSeconds());

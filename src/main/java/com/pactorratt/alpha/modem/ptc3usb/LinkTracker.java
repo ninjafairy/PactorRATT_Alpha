@@ -44,6 +44,8 @@ final class LinkTracker {
     private long callEndSince;
     private boolean longPath;
     private boolean linked;
+    /** This link began with a call from this end. */
+    private boolean weCalled;
     /** The status has shown the present call or link. */
     private boolean seen;
     /** Since when it hasn't. */
@@ -124,6 +126,23 @@ final class LinkTracker {
         return calling || linked;
     }
 
+    synchronized boolean weCalled() {
+        return weCalled;
+    }
+
+    /**
+     * The link went to the other station and back, too fast to show in the status. Whoever waits for it to come back has to
+     * hear about that.
+     */
+    synchronized void handedBack() {
+        if (stopped || !linked || last == null) {
+            return;
+        }
+        LinkState now = last.state(fec);
+        listener.stateChanged(new LinkState(now.mode(), now.modeName(), LinkState.Role.IRS, now.activity(), now.speed()));
+        listener.stateChanged(now);
+    }
+
     synchronized boolean sending() {
         return last != null && last.sending();
     }
@@ -160,6 +179,7 @@ final class LinkTracker {
         String detail = news.group().strip();
         if (news.group(1).toUpperCase(Locale.ROOT).startsWith("CONNECTED")) {
             boolean ours = calling;
+            weCalled = ours;
             calling = false;
             linked = true;
             seen = false;

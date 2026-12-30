@@ -176,6 +176,8 @@ It takes about 4 minutes. Without `-NoRadio` it leaves out FEC and calls, and ne
 - **What the modem says:** `(31) CONNECTED to CALL` at both ends, `(31) DISCONNECTED fm CALL` for every end, a timeout included. A link starts at Pactor-I and is at Pactor-II about a second later.
 - **It goes on sending for 1 to 2 s after it says that a link is over.** A call or FEC started in that time waits for it.
 - **After an abort**, the other station notices after about 40 s.
+- **With `LISTEN` on, what the modem hears gets into its answers at the prompt.** Seen on 2026-12-30, with one of the two sending FEC and calling: `TONES` was read as 12 and `PHASE` as 599, from the other's `UR RST: 599 599 QTH: 12`, and a call heard right behind an answer made a connect fail. A wrong value would have gone into the backup, and back onto the modem. So Listen is switched off before anything else is read, and gets its own value back last. Before: 510 questions with it off, none wrong. After: 108 connects while the other modem was sending, 51 on the PTC-II and 57 on the PTC-IIe, and every one of the 62 settings was right each time.
+- **A PTC-IIe that another program left in Packet** answers with `pac: ` instead of `cmd: `, and hears no Pactor calls. `QUIT` brings it back, and it hears calls again at once. In Hostmode it still answers `%T` on its Pactor channel then, but comes out of Hostmode at `pac: `. The driver types `QUIT` by itself since 2026-12-30.
 - **Status reports can come by themselves** at the prompt (`1E` and a byte), in the middle of anything. The driver filters them out.
 - **The PTC-IIe** needs nothing special, so it is used without a question.
 - **9600 baud**, the default, is enough: all 35 scenarios passed at that speed too, the same as the recordings made at 57600, and no packet was sent again.
@@ -203,7 +205,20 @@ What each button sends, all confirmed on the modems:
 
 *Proof:* the scenarios that apply, recorded on two PTC-IIs, repeated, and run again with the ports swapped. Then Pactor-I between a PTC-II and a PK-232.
 
-*Done 2026-12-23:* all 35, twice with the PTC-II as station A and once with the PTC-IIe. The two runs match in every recording. They are in `src/test/resources/ptc2-baseline` and `ptc2-baseline-swapped`, with the owner's callsign and connect texts taken out. Still open: a real link with a PK-232. The simulated ones link.
+*Done 2026-12-23:* all 35, twice with the PTC-II as station A and once with the PTC-IIe. The two runs match in every recording. They are in `src/test/resources/ptc2-baseline` and `ptc2-baseline-swapped`, with the owner's callsign and connect texts taken out. Recorded again on 2026-12-30, after connecting had changed. Still open: a real link with a PK-232. The simulated ones link.
+
+### When both stations change over at once
+
+Found on 2026-12-30 with a random mix of everything, on both PTCs, and in all seven SCS drivers. A `%Q` waits in the modem's buffer until all text before it is confirmed, which takes up to 3 s on a cable even without text. Two things can go wrong in that time:
+
+| What happened | What it looked like | What the driver does now |
+|---|---|---|
+| The other station took the link (`%I`) before the `%Q` had its turn. The `%Q` stayed in the buffer | At its next turn the station handed the link straight back, without anyone asking for it. 6 of 7 times | It takes the `%Q` out with `%C`, but only when nothing else is left |
+| The other station's modem had such a `%Q` left, and handed the link back at once | The status never showed that the link had gone, so the changeover buttons stayed locked until the link ended | After 10 quiet seconds it hands over again, twice at most. After that the buttons come back |
+
+How it knows that nothing else is left: the third number of `L` counts what waits in the buffer, so a lone `%Q` is 1. Text that is on its way isn't in that number, so `%T`, the characters confirmed in this link, has to match what was sent as well. The callsign of a station that called counts in `%T`, two more than its length. When the numbers don't fit, nothing is thrown away: the rest of the text goes out at the next turn, and the changeover after it. With `CMSG`, `BOX` or `REMOTE` on, the modem sends text of its own, so then nothing is taken out either.
+
+The other station can have any program, or none, so the second one can happen with any PTC at the other end.
 
 ## 5. Finish
 

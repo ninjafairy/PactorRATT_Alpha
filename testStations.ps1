@@ -10,6 +10,7 @@
 #   .\testStations.ps1 -CheckPk232 COM13                 the settings of one real PK-232 by itself, or -Modem pk900 for a PK-900. Nothing is transmitted
 #   .\testStations.ps1 -Sim -Only on-air*               on-air reports, to a server on this PC. -Reports <address> passes them on to another
 #   .\testStations.ps1 -Sim -Modem ptc2 -Modem2 ptc2e -Only try-*   settings that stay locked until a try on real modems has passed
+#   .\testStations.ps1 -Sim -Only wander -Minutes 10    a random mix of everything. -Seed makes the same one again
 #
 # -Cable says that no radio is connected to either TNC. The test jar stays in target\teststation. It never
 # goes in Builds, because Run.txt starts the newest jar there.
@@ -35,7 +36,9 @@ param(
     [string]$SaveBaseline,
     [switch]$NoBuild,
     [switch]$WithReports,
-    [string]$Reports
+    [string]$Reports,
+    [int]$Minutes,
+    [long]$Seed
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -124,5 +127,8 @@ if ($Reports) { $options += "--reports", $Reports }
 if (-not $List -and -not $Show) {
     $options += "--out", (Join-Path $station ("run-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-$PID"))
 }
-& java --enable-native-access=ALL-UNNAMED -cp $testJar com.pactorratt.alpha.testrig.RunnerMain @options
+$how = @("--enable-native-access=ALL-UNNAMED")
+if ($Minutes) { $how += "-Dptr.testrig.minutes=$Minutes" }
+if ($Seed) { $how += "-Dptr.testrig.seed=$Seed" }
+& java @how -cp $testJar com.pactorratt.alpha.testrig.RunnerMain @options
 exit $LASTEXITCODE

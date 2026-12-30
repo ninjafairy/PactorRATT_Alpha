@@ -4,6 +4,7 @@ import com.pactorratt.alpha.modem.TrafficReader;
 import com.pactorratt.alpha.modem.ptc2.CrcPacket.Received;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -20,12 +21,15 @@ final class HostTraffic implements TrafficReader {
     private CrcPacket.Parser received = new CrcPacket.Parser();
     private final ByteArrayOutputStream raw = new ByteArrayOutputStream();
     private boolean polled;
+    /** The last was a question about a changeover, so its answer has text. */
+    private boolean counted;
     private byte[] lastStatus = {};
 
     @Override
     public synchronized List<byte[]> read(boolean transmit, byte[] bytes) {
         if (transmit) {
-            polled = isPoll(bytes);
+            counted = isCommand(bytes, "L") || isCommand(bytes, "%T");
+            polled = counted || isPoll(bytes);
             return polled ? List.of() : List.of(bytes);
         }
         List<byte[]> messages = new ArrayList<>();
@@ -63,9 +67,18 @@ final class HostTraffic implements TrafficReader {
                 && (packet[3] & 0x0F) == CrcPacket.COMMAND && packet[5] == 'G' && packet[4] <= 1;
     }
 
+    private static boolean isCommand(byte[] packet, String command) {
+        return packet.length > 4 + command.length() && packet[0] == (byte) 0xAA && packet[1] == (byte) 0xAA
+                && (packet[3] & 0x0F) == CrcPacket.COMMAND && packet[4] == command.length() - 1
+                && new String(packet, 5, command.length(), StandardCharsets.ISO_8859_1).equals(command);
+    }
+
     private boolean isClutter(Received got) {
         if (!polled) {
             return false;
+        }
+        if (counted) {
+            return true;
         }
         if (got.channel() == FIRST_VIRTUAL_CHANNEL && !Arrays.equals(lastStatus, got.data())) {
             lastStatus = got.data();
