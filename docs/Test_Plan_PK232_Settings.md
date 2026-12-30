@@ -1,5 +1,7 @@
 # Test plan: the PK-232's settings
 
+> **What is still open is in [Live_Test_Plan.md](Live_Test_Plan.md)** since 2026-12-29. This page has the results of 2026-12-28.
+
 For Monday, 2026-12-28. The order of the whole day is in [Test_Plan_Monday.md](Test_Plan_Monday.md). Everything here has only run on simulated TNCs so far. **Done means:** both PK-232s have exactly their own settings afterwards, and every scenario sends what it did before, apart from the setup.
 
 **Needed:** both PK-232s (7.0a and 7.2) on COM ports and joined by the audio cable, **no radio on either**, and the laptop on its charger. A PTC-IIe for the last part, if there is time.

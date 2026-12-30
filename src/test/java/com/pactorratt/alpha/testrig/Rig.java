@@ -99,7 +99,7 @@ final class Rig {
     final Kind modemB;
     /** For both, or 0 for the usual speed of each. */
     private final int baud;
-    private final boolean real;
+    final boolean real;
     /** Gets the stations' on-air reports, or null when they have them off. */
     final ReportCatcher reports;
     private int dials;
@@ -214,6 +214,10 @@ final class Rig {
             // Its last part is for these.
             Files.writeString(init, setup.initLines().replace("\n", "\r\n"),
                     StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        } else if ((s == a ? modemB : modemA).isAea() && kind.id.matches("ptc.*|dragon")) {
+            // A PK-232 is fixed on 2110 and 2310 Hz. TONES 4, which the driver sets, is 710 Hz lower. On the air the dial
+            // makes up for that, but a cable has none. TONES 1 is 2100 and 2300 Hz.
+            Files.writeString(init, "TONES = 1\r\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
         }
         knownFirmware(store.configDir());
         MacroFile macros = new MacroFile(store.configDir(), "");

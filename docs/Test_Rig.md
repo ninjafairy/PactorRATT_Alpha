@@ -4,6 +4,16 @@ Runs two copies of PactorRATT, one per PK-232, and works them by script: it pres
 
 The rig is test code in `src/test/java/com/pactorratt/alpha/testrig`. It is never in a normal jar, and `buildAndPackage.ps1` stops if it ever finds it there.
 
+## All open tests on real modems
+
+`liveTests.ps1` runs them one setup at a time, repeats what failed once, and gives the PTCs the delays that a cable needs and their own back. What each part is for is in [Live_Test_Plan.md](Live_Test_Plan.md).
+
+```powershell
+.\liveTests.ps1 -Setup pk232 -Port1 COM12 -Port2 COM13 -NoRadio
+```
+
+The setups are `pk232`, `ptc` and `mixed`. `-Sim` tries the script itself, with simulated modems.
+
 ## Before you connect anything
 
 - Join the two TNCs with an audio cable: each one's transmit audio to the other's receive audio, plus ground. The pins are in the PK-232 manual.
@@ -80,6 +90,8 @@ With simulated PTCs, 6 of the 35 scenarios always differ. The simulated PTC-II h
 ```powershell
 .\testStations.ps1 -Sim -Modem ptc2 -Modem2 pk232 -Only call-answered,text-both-ways
 ```
+
+**A PK-232 or PK-900 with an SCS modem:** the SCS one gets `TONES` 1 in its init file. With `TONES` 4, which the driver sets otherwise, it is 710 Hz lower, and over a cable there is no dial to make up for that.
 
 ## The modems nobody has tried yet
 
@@ -182,7 +194,7 @@ A renamed button counts as a difference, because the button press is part of the
 
 Each station starts with a `pk232-pd-check.txt` that says every PK-232 has the PD bug, so connecting is the same in every scenario and FEC has its three choices. `connect-first-time` deletes that file to try the check itself.
 
-These were made for the night of 2026-12-28. They aren't part of a normal run either, and have no baselines:
+These were made for the night of 2026-12-28. They aren't part of a normal run either, and have no baselines. Any modem can do them:
 
 | `-Only` | What it does |
 |---|---|

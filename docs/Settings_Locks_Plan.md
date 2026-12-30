@@ -129,6 +129,8 @@ The other two kinds don't have this. The PK-232's firmware counts down from `ARQ
 
 ## What has to be tried
 
+Together with all other open tests, and with one command for each pair: [Live_Test_Plan.md](Live_Test_Plan.md).
+
 Over the audio cable, **no radio on any of them**. Each try sets one thing, makes a link with text both ways, and checks that the modem has its own settings afterwards. Most also send FEC. They print what both stations show, because not everything that is odd fails.
 
 All of them pass on the simulated modems, which proves nothing about real ones. On the test stations the untried settings are open already.

@@ -1,5 +1,7 @@
 # Test plan for Monday, 2026-12-28
 
+> **What is still open is in [Live_Test_Plan.md](Live_Test_Plan.md)** since 2026-12-29. This page has the results of 2026-12-28.
+
 Two pairs, each joined by an audio cable: **PK-232 with PK-232**, and **PTC-II with PTC-IIe**. This is the order of the day. It adds on-air reports to what was planned already, and points to the other lists instead of repeating them.
 
 **Done means:** every scenario passes on both pairs in both directions, on-air reports say the right thing at each step, and all four modems have exactly their own settings afterwards.

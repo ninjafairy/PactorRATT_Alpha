@@ -8,6 +8,7 @@ import com.pactorratt.alpha.testrig.Rig.Steps;
 import com.pactorratt.alpha.testrig.Station.State;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -414,13 +415,18 @@ final class Scenarios {
             })
     );
 
-    /** A has text left in its modem when the link ends. */
+    /** A has text left in its modem when the link ends. An SCS modem is so fast that it needs more of it. */
     private static void breakLinkWithTextLeft(Rig r) {
+        int times = r.modemA.isAea() ? 1 : 10;
         r.link(r.a, r.b);
-        r.send(r.a, "arq", LONG_TEXT);
+        r.send(r.a, "arq", String.join("\n", Collections.nCopies(times, LONG_TEXT)));
         r.waitForText(r.b, "arq", "brown fox");
         r.abort(r.b, "arq");
         r.waitForLinkEnd();
+        long arrived = r.b.state().field("arq", "transcript").lines().filter("END OF LONG TEXT"::equals).count();
+        System.out.println("      " + arrived + " of " + times + " long texts had arrived when the link broke");
+        // The simulated modems send everything at once.
+        Rig.check(!r.real || arrived < times, "All of the text had arrived, so nothing could be left over");
         r.closeFinishedLinks(r.a);
         r.closeFinishedLinks(r.b);
     }
@@ -491,6 +497,10 @@ final class Scenarios {
     /** It has no window for the front of the TNC, and the PK-232's others are tried there. */
     private static final Set<String> NOT_ON_A_PK900 = Set.of("tool-display", "connect-first-time");
 
+    /** Those of {@link #EXTRA} that every modem can do. The others are about a PK-232's FEC or its settings. */
+    private static final Set<String> EXTRA_FOR_ALL = Set.of("text-repeat", "leftover-text", "leftover-text-fec",
+            "disconnect-calling", "disconnect-fec", "fec-long");
+
     /** What only the SCS modems have. */
     private static final List<Scenario> SCS_ONLY = List.of(
             new Scenario("fec-custom", "Custom FEC: Pactor-II at 400 baud, long cycle, 3 times", r -> {
@@ -533,7 +543,8 @@ final class Scenarios {
 
     /** Run only when named. */
     static List<Scenario> extra(Kind modemA, Kind modemB) {
-        return Stream.of(modemA.isAea() ? EXTRA : List.<Scenario>of(), OnAirScenarios.all(modemA, modemB), TryScenarios.all(modemA, modemB))
+        List<Scenario> extra = modemA.isAea() ? EXTRA : EXTRA.stream().filter(s -> EXTRA_FOR_ALL.contains(s.name())).toList();
+        return Stream.of(extra, OnAirScenarios.all(modemA, modemB), TryScenarios.all(modemA, modemB))
                 .flatMap(List::stream).toList();
     }
 
