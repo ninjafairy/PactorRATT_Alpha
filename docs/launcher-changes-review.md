@@ -197,7 +197,7 @@ Keep `--release 21`. The minimum-Java field the publishing tool asks for is not 
 
 These still match the code and the launcher can keep relying on them:
 
-- `callsign` is a top-level string. `AppConfig.setCallsign` trims it and upper-cases it with `Locale.ROOT`.
+- `callsign` is a top-level string. Since 0.0.123 it is the Pactor callsign, and the one for packet is `packetCallsign`. `AppConfig.setPactorCallsign` trims it and upper-cases it with `Locale.ROOT`.
 - `resolvePortableRoot()` is the folder that contains the jar, or `user.dir` when the code source is not a jar. `config\` is under that folder.
 - Cancelling the startup warning calls `System.exit(0)`.
 - The main window's close button and Exit menu call `attemptExit`, which ends in `System.exit(0)`. If an ARQ link is up, a modal Abort / Disconnect / Cancel dialog runs first. The process, and so the lock, stays alive until that dialog finishes. An update that is waiting for the lock will wait through it.

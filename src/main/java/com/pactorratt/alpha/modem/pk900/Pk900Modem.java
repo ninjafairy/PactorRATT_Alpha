@@ -93,6 +93,22 @@ public final class Pk900Modem implements ModemType {
     }
 
     @Override
+    public String callsignUse() {
+        return "MYCALL in the PK-900, for packet: one callsign, or one for each radio port, such as N7ML/N7ML-1.\n"
+                + "One alone is for radio port 1. The PK-900 keeps it after you disconnect. Empty leaves it alone.";
+    }
+
+    @Override
+    public String callsignProblem(String callsign) {
+        return Calls.packetProblem(callsign);
+    }
+
+    @Override
+    public String pactorCallsignProblem(String callsign) {
+        return Calls.pactorProblem(callsign);
+    }
+
+    @Override
     public Set<Feature> features() {
         return EnumSet.allOf(Feature.class);
     }
@@ -134,7 +150,7 @@ public final class Pk900Modem implements ModemType {
     @Override
     public StartupWarning startupWarning() {
         return new StartupWarning("Change some settings on your PK-900 while it is connected",
-                "The program should put them back and exit host mode when closed normally.\n"
+                "The program should put them back and exit host mode when closed normally. Your callsigns stay.\n"
                         + "After a crash, it does that at the next connect.");
     }
 

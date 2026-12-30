@@ -2,6 +2,7 @@ package com.pactorratt.alpha.testrig;
 
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.pk232.HostEvent;
 import com.pactorratt.alpha.modem.pk232.HostFrameCodec;
@@ -64,7 +65,7 @@ class BaselineTest {
                 new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
                 }));
         assertEquals(OpenResult.connected("supported v7.1", "N0AAA"),
-                driver.open("N0AAA", new OptionValues(), new RecordingPrompts(false), new RecordingListener()));
+                driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(false), new RecordingListener()));
         Map.of("HP", "N", "EA", "N", "PB", "Y", "PH", "1", "WO", "N", "Mf", "N0AAA", "AA", "80", "UB10", "Y")
                 .forEach((setting, value) -> assertEquals(value, tnc.settings.get(setting), setting));
         driver.close(false);

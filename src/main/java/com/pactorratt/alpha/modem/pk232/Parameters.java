@@ -59,7 +59,9 @@ final class Parameters implements ModemParameters {
         add(manual, group, "PTROUND", "Listen after FEC");
         group = OURS;
         add(manual, group, Setting.PACTOR_CALLSIGN, "Callsign for Pactor");
-        elsewhere("Set your callsign under Settings → Program. At most " + PactorCall.MOST + " characters.");
+        elsewhere("It is Pactor Callsign under Settings → Program. At most " + Calls.MOST + " characters. It stays in the TNC.");
+        add(manual, group, Setting.CALLSIGN, "Callsign for packet");
+        elsewhere("It is Callsign under Settings → Program. It stays in the TNC.");
         add(manual, group, Setting.WRAP, "Wrap received text at");
         elsewhere("Set the wrap columns under Settings → Modem.");
         add(manual, group, "WIDESHFT", "Wide shift");
@@ -103,7 +105,7 @@ final class Parameters implements ModemParameters {
     }
 
     /**
-     * What the rest of the driver counts on, by name. The callsign and the wrap columns come on top. The reasons are above.
+     * What the rest of the driver counts on, by name. The wrap columns come on top. The reasons are above.
      */
     static final Map<String, String> NEEDED = Map.ofEntries(Map.entry("HPOLL", Setting.OFF), Map.entry("EAS", Setting.OFF),
             Map.entry("WORDOUT", Setting.OFF), Map.entry("TRACE", Setting.OFF), Map.entry("WIDESHFT", Setting.OFF),
@@ -175,8 +177,7 @@ final class Parameters implements ModemParameters {
     /** What the user sees for a setting. */
     static String name(String key) {
         ModemParameter known = known(key);
-        // Not in the editor, because PactorRATT leaves it alone. A backup has it.
-        return key.equals(Setting.CALLSIGN) ? "Callsign for packet" : known == null ? "" : known.name();
+        return known == null ? "" : known.name();
     }
 
     /** Whether the user can change it. The TNC confirms a change in Host Mode, so it then counts at once. */

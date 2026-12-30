@@ -27,7 +27,6 @@ import java.awt.LinearGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.font.GlyphVector;
-import java.util.Locale;
 
 /**
  * Blocking experimental-build warning shown before the main window.
@@ -140,7 +139,7 @@ public final class StartupWarningDialog extends JDialog {
     /**
      * Shows the modal warning. Returns true to continue launch, false to exit.
      *
-     * @param callsign the {@code callsign} from {@code config/settings.json}, for the tester line
+     * @param callsign the user's own without anything extra, for the tester line; may be empty
      * @param modem    what the selected modem adds to the warning
      */
     public static boolean confirmContinue(String callsign, StartupWarning modem) {
@@ -149,18 +148,11 @@ public final class StartupWarningDialog extends JDialog {
         return dialog.continueLaunch;
     }
 
-    /**
-     * Extra line for known testers. Callsign is {@code callsign} in {@code config/settings.json}.
-     */
+    /** Extra line for known testers. */
     private static String testerThanksLine(String call) {
-        if (call == null || call.isBlank()) {
-            return "";
-        }
-        return switch (call.trim().toUpperCase(Locale.ROOT)) {
+        return switch (call) {
             case "AA6DW" -> "Thanks for testing Alan";
-            case "AA6DW/AA6DW" -> "Thanks for testing Alan";
             case "KI7QI" -> "Thanks for testing Bob";
-            case "KI7QI/KI7QI" -> "Thanks for testing Bob";
             case "KJ7RBS" -> "Christ is King!";
             default -> "";
         };

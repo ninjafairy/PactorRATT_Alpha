@@ -113,7 +113,7 @@ public final class PtcDelays {
     }
 
     /** Nobody is there to answer, so every question gets a no. */
-    private static final class Said implements ModemPrompts {
+    static final class Said implements ModemPrompts {
         @Override
         public void tell(String title, String message) {
             System.out.println("  " + title + ": " + message);

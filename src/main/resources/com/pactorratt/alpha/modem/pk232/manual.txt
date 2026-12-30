@@ -234,6 +234,14 @@ Use the MYPTCALL command to load your call sign into your PK-232.
 
 If you have not loaded a call into the PK-232 with MYPTCALL, the call loaded in MYCALL will be used. The difference between MYCALL and MYPTCALL is that MYCALL allows only the dash (-) to be used while MYPTCALL will allow any punctuation with the call. […]
 
+== MYCALL = PK232
+Mode: Packet
+
+- call - Your call sign
+- "n" - 0 - 15, indicating an optional substation ID, (SSID)
+
+Use the MYCALL command to load your call sign into your PK-232. The "PK232" default call sign is present in your PK-232's ROM when the system is manufactured. This "artificial call" must be changed for packet operation. Two or more stations cannot use the same call and SSID on the air at the same time. Use a different SSID if you have more than one packet station on the air.
+
 == ACRDISP = 0
 Mode: ALL
 

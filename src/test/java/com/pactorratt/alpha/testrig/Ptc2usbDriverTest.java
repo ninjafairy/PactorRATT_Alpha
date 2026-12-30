@@ -14,6 +14,7 @@ import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.SettingsBackup;
@@ -98,7 +99,7 @@ class Ptc2usbDriverTest {
 
     private OpenResult open() throws InterruptedException {
         driver = driver(modem, folder);
-        return driver.open("n0aaa", options, prompts, heard);
+        return driver.open(OwnCalls.onlyPactor("n0aaa"), options, prompts, heard);
     }
 
     private static void await(String what, BooleanSupplier done) throws InterruptedException {
@@ -269,7 +270,7 @@ class Ptc2usbDriverTest {
                 });
         driver = driver(modem, folder);
         assertEquals("warn", assertThrows(InterruptedException.class,
-                () -> driver.open("N0AAA", options, closing, heard)).getMessage());
+                () -> driver.open(OwnCalls.onlyPactor("N0AAA"), options, closing, heard)).getMessage());
         assertEquals(own, modem.settings());
         assertFalse(modem.isInHostmode());
         assertFalse(modem.isOpen());
@@ -283,7 +284,7 @@ class Ptc2usbDriverTest {
         OneDsp link = new OneDsp(modem.inHostmode());
         link.packet = true;
         driver = driver(link, folder);
-        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard).connected());
         assertFalse(link.packet);
         // Before it leaves Hostmode too, or it wouldn't come back at the right prompt.
         assertEquals(List.of("PT", "JHOST0", "PT", "I N0AAA", "#CMSG 0", "I"), sent());
@@ -299,7 +300,7 @@ class Ptc2usbDriverTest {
         OneDsp link = new OneDsp(modem);
         link.knowsQuit = true;
         driver = driver(link, folder);
-        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard).connected());
         link.packet = true;
         driver.close(false);
         assertFalse(link.packet);
@@ -308,7 +309,7 @@ class Ptc2usbDriverTest {
         // And when another program left it there.
         link.packet = true;
         driver = driver(link, folder);
-        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard).connected());
         driver.close(false);
         assertEquals(own, modem.settings());
     }
@@ -322,7 +323,7 @@ class Ptc2usbDriverTest {
         Map<String, String> own = modem.settings();
         OneDsp link = new OneDsp(modem);
         driver = driver(link, folder);
-        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard).connected());
         link.packet = true;
         modem.typed.clear();
         driver.close(false);
@@ -331,7 +332,7 @@ class Ptc2usbDriverTest {
         assertEquals("N0AAA", modem.get("MYCALL"));
         assertTrue(Files.exists(folder.resolve(RESTORE_FILE)));
         driver = driver(link, folder);
-        assertTrue(driver.open("N0AAA", options, prompts, heard).message().contains("such as Packet"));
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard).message().contains("such as Packet"));
 
         link.packet = false;
         assertTrue(open().connected());
@@ -346,7 +347,7 @@ class Ptc2usbDriverTest {
         OneDsp link = new OneDsp(modem);
         link.unanswered = "PT";
         driver = driver(link, folder);
-        assertEquals(OpenResult.connected("PTC-IIusb 4.0", "N0AAA"), driver.open("N0AAA", options, prompts, heard));
+        assertEquals(OpenResult.connected("PTC-IIusb 4.0", "N0AAA"), driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard));
         assertEquals(List.of("PT", "I N0AAA", "#CMSG 0", "I"), sent());
         driver.sendFec("CQ", NORMAL);
         await("the end", () -> heard.only("fec").size() == 1);
@@ -776,7 +777,7 @@ class Ptc2usbDriverTest {
         assertEquals(List.of(), modem.commands);
         driver = driver(modem, folder);
         assertEquals(OpenResult.connected("PTC-IInet 4.0", "N0AAA"),
-                driver.open("N0AAA", options, new RecordingPrompts(true), heard));
+                driver.open(OwnCalls.onlyPactor("N0AAA"), options, new RecordingPrompts(true), heard));
     }
 
     @Test
@@ -843,7 +844,7 @@ class Ptc2usbDriverTest {
             }
         }, folder);
         options.set(Ptc2usbModem.PORT.port, "COM5");
-        OpenResult result = driver.open("N0AAA", options, prompts, heard);
+        OpenResult result = driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard);
         assertEquals(OpenResult.Outcome.FAILED, result.outcome());
         assertTrue(result.message().startsWith("COM port not found: COM5\n"), result.message());
         assertTrue(result.message().contains("USB driver"), result.message());
@@ -889,7 +890,7 @@ class Ptc2usbDriverTest {
     @Test
     void aCallsignTheModemWouldCutOff() throws Exception {
         driver = driver(modem, folder);
-        assertEquals(OpenResult.Outcome.FAILED, driver.open("N0AAA/MOBILE", options, prompts, heard).outcome());
+        assertEquals(OpenResult.Outcome.FAILED, driver.open(OwnCalls.onlyPactor("N0AAA/MOBILE"), options, prompts, heard).outcome());
         assertEquals(List.of(), modem.typed);
         assertTrue(open().connected());
         assertThrows(IOException.class, () -> driver.call("N0AAA/MOBILE", false));
@@ -1018,7 +1019,7 @@ class Ptc2usbDriverTest {
     void theCommandAfterOneWithoutAnAnswerIsCarriedOut() throws Exception {
         OneDsp link = new OneDsp(modem);
         driver = driver(link, folder);
-        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard).connected());
         sent();
         link.unanswered = "#CWID 1";
         assertThrows(IOException.class, () -> driver.macroCommand("#CWID 1"));
@@ -1118,7 +1119,7 @@ class Ptc2usbDriverTest {
         SimPtc2 theirModem = new SimPtc2(air[1]).model("E");
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         link(other, theirs);
         assertEquals("P-II 100", heard.states.stream().filter(s -> s.speed() != null).toList().getLast().speed().label());
@@ -1148,7 +1149,7 @@ class Ptc2usbDriverTest {
         SimPtc2 theirModem = new SimPtc2(air[1]).model("E");
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         other.call("N0AAA", false);
         await("the link", () -> heard.only("up").size() == 1 && theirs.only("up").size() == 1);
@@ -1175,7 +1176,7 @@ class Ptc2usbDriverTest {
                 () -> theirTnc, null, note -> {
         }));
         drivers.add(other);
-        assertTrue(other.open("N0BBB", new OptionValues(), prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), new OptionValues(), prompts, theirs).connected());
         assertTrue(open().connected());
         link(other, theirs);
         assertEquals("P-I 100", heard.states.stream().filter(s -> s.speed() != null).toList().getLast().speed().label());

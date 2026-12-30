@@ -67,7 +67,7 @@ Case-sensitive Host mnemonics.
 
 1. **Read** all 36 settings that matter ([PK232_Pactor_Settings.md](PK232_Pactor_Settings.md)). A TNC that doesn't know `PT200` has no Pactor, and is refused with a message. Any other setting it doesn't know is left out from here on.
 2. **Back up** what was read to `config/modems/PK-232/settings-backup.1`. The older ones move down, and five are kept.
-3. If the last session ended without a disconnect, the settings it left changed go back first.
+3. If the last session ended without a disconnect, the settings it left changed go back first. Then `ML<call>` and `Mf<call>` set the user's two callsigns, if the TNC doesn't have them yet. They stay after disconnect ([why](PK232_Pactor_Settings.md#the-two-callsigns)).
 4. **Write down** in `settings-backup-restore` what is about to change, then set only what isn't right already, and read each one back. That is what the program needs (table below), then `[INIT]` from `config/modems/PK-232/init.ini`.
 5. `Pt`, Pactor standby.
 6. `XOY`, only if **XMIT enable on launch** is checked in Settings → Modem (default off).
@@ -80,7 +80,6 @@ Case-sensitive Host mnemonics.
 | `WON` | WORDOUT off |
 | `TRN`, `WIN`, `ArN` | TRACE, WIDESHFT and ARXTOR off |
 | `UB10 Y`, `UB11 Y` | It reports each change of status, and a new link |
-| `Mf<call>` | MYPTCALL from the user's callsign, if set. At most 8 characters, and `N7ML/N7ML` is trimmed to one call. MYCALL is left alone |
 | `AA<n>` | Wrap columns from Settings → Modem (decimal) |
 | `RE$04` `PV$1A` `CW$06` `HR$02` `TM$14` `CL$18` | The characters the program sends as commands, at their factory values |
 
@@ -90,7 +89,7 @@ A new `init.ini` has `PT200 = ON` and `PTHUFF = 1`: 200 baud and compression are
 
 **`[COMMANDS]`** has Host commands as in the old `config.ini`, whose lines are copied there once. `OP` / `MM` / `AE` are skipped with a warning. Extra spaces are collapsed with a warning. A bad ACK aborts Connect.
 
-**At disconnect,** exit, or a cancelled connect, every changed setting gets the TNC's own value again, `HPOLL` last. Then `settings-backup-restore` is deleted.
+**At disconnect,** exit, or a cancelled connect, every changed setting but the two callsigns gets the TNC's own value again, `HPOLL` last. Then `settings-backup-restore` is deleted.
 
 ## 7. Success
 

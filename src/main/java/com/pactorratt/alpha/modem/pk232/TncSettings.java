@@ -182,9 +182,9 @@ final class TncSettings {
         }
     }
 
-    /** Sets one for good. @return true when the TNC has it now */
+    /** Sets one for good, if the TNC doesn't have it yet. @return true when the TNC has it now */
     boolean keep(String key, String value) throws IOException, InterruptedException {
-        boolean taken = set(Setting.named(key), value);
+        boolean taken = value.equals(now.get(key)) || set(Setting.named(key), value);
         settings.take(now);
         return taken;
     }

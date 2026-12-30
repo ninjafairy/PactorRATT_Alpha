@@ -14,6 +14,7 @@ import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.SettingsBackup;
@@ -91,7 +92,7 @@ class DragonDriverTest {
 
     private OpenResult open() throws InterruptedException {
         driver = driver(modem, folder);
-        return driver.open("n0aaa", options, prompts, heard);
+        return driver.open(OwnCalls.onlyPactor("n0aaa"), options, prompts, heard);
     }
 
     private static void await(String what, BooleanSupplier done) throws InterruptedException {
@@ -318,7 +319,7 @@ class DragonDriverTest {
         assertEquals(List.of("LISTEN 0", "LISTEN 1"), changes());
         driver = driver(modem, folder);
         assertEquals(OpenResult.connected("PTC-IInet 4.0", "N0AAA"),
-                driver.open("N0AAA", options, new RecordingPrompts(true), heard));
+                driver.open(OwnCalls.onlyPactor("N0AAA"), options, new RecordingPrompts(true), heard));
     }
 
     /** As the test rig has it: a PTC-II that only says it is a DR-7800, and knows none of the P4dragon's own commands. */
@@ -327,7 +328,7 @@ class DragonDriverTest {
         SimPtc2 plain = new SimPtc2(air[1]).atRealSpeed().model("H");
         Map<String, String> own = plain.settings();
         driver = driver(plain, folder);
-        assertEquals(OpenResult.connected("DR-7800 4.0", "N0AAA"), driver.open("N0AAA", options, prompts, heard));
+        assertEquals(OpenResult.connected("DR-7800 4.0", "N0AAA"), driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard));
         assertEquals(List.of(), prompts.said);
         driver.sendFec("CQ", NORMAL);
         await("the end", () -> heard.only("fec").size() == 1);
@@ -527,7 +528,7 @@ class DragonDriverTest {
                 });
         driver = driver(modem, folder);
         assertEquals("warn", assertThrows(InterruptedException.class,
-                () -> driver.open("N0AAA", options, closing, heard)).getMessage());
+                () -> driver.open(OwnCalls.onlyPactor("N0AAA"), options, closing, heard)).getMessage());
         assertEquals(own, modem.settings());
         assertFalse(modem.inside.isInHostmode());
         assertFalse(modem.isOpen());
@@ -617,7 +618,7 @@ class DragonDriverTest {
         SimDragon again = modem.switchedOffAndOn(air[0]);
         assertEquals(own, again.settings());
         driver = driver(again, folder);
-        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard).connected());
         assertEquals("9", again.get("TXDELAY"));
         assertEquals(own.get("TXDELAY"), parameters().backups().getFirst().values().get("TXDELAY"));
         driver.close(false);
@@ -957,7 +958,7 @@ class DragonDriverTest {
     @Test
     void aCallsignTheModemWouldCutOff() throws Exception {
         driver = driver(modem, folder);
-        assertEquals(OpenResult.Outcome.FAILED, driver.open("N0AAA/MOBILE", options, prompts, heard).outcome());
+        assertEquals(OpenResult.Outcome.FAILED, driver.open(OwnCalls.onlyPactor("N0AAA/MOBILE"), options, prompts, heard).outcome());
         assertEquals(List.of(), modem.typed);
         assertTrue(open().connected());
         assertThrows(IOException.class, () -> driver.call("N0AAA/MOBILE", false));
@@ -1053,7 +1054,7 @@ class DragonDriverTest {
         SimDragon theirModem = new SimDragon(air[1]);
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         driver.call("N0BBB", false);
         await("the link", () -> heard.only("up").size() == 1);
@@ -1075,7 +1076,7 @@ class DragonDriverTest {
         modem.set("MYCALL", "N0CALL");
         sent();
         driver = driver(modem, folder);
-        assertEquals("N0AAA", driver.open("", options, prompts, heard).callsign());
+        assertEquals("N0AAA", driver.open(OwnCalls.onlyPactor(""), options, prompts, heard).callsign());
         assertEquals(List.of("I"), sent());
         assertEquals("N0CALL", modem.get("MYCALL"));
     }
@@ -1217,7 +1218,7 @@ class DragonDriverTest {
         SimDragon theirModem = new SimDragon(air[1]);
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         link(other, theirs);
         assertEquals("P-4 SL1", heard.states.stream().filter(s -> s.speed() != null).toList().getLast().speed().label());
@@ -1247,7 +1248,7 @@ class DragonDriverTest {
         SimDragon theirModem = new SimDragon(air[1]);
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         other.call("N0AAA", false);
         await("the link", () -> heard.only("up").size() == 1 && theirs.only("up").size() == 1);
@@ -1274,7 +1275,7 @@ class DragonDriverTest {
                 () -> theirTnc, null, note -> {
         }));
         drivers.add(other);
-        assertTrue(other.open("N0BBB", new OptionValues(), prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), new OptionValues(), prompts, theirs).connected());
         assertTrue(open().connected());
         link(other, theirs);
         assertEquals("P-I 100", heard.states.stream().filter(s -> s.speed() != null).toList().getLast().speed().label());

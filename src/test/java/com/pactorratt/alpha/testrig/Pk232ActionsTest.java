@@ -2,6 +2,7 @@ package com.pactorratt.alpha.testrig;
 
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.ModemTool;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.ToolHost;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -79,7 +80,7 @@ class Pk232ActionsTest {
         driver = new Pk232Modem().driver(new DriverContext(new DebugLog(folder), folder, () -> tnc, (transmit, data, from, length) -> watchers.forEach(
                 w -> w.traffic(transmit, java.util.Arrays.copyOfRange(data, from, from + length))), note -> {
         }));
-        assertTrue(driver.open("N0AAA", new OptionValues(), new RecordingPrompts(false), heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(false), heard).connected());
         tnc.forget();
     }
 

@@ -175,6 +175,12 @@ public final class Ptc2Modem implements ModemType {
         return PORT.notReady(options);
     }
 
+    @Override
+    public String pactorCallsignProblem(String callsign) {
+        return Ptc2ModemDriver.CALLSIGN.matcher(callsign).matches() ? null
+                : "The PTC-II takes callsigns of 2 to 8 characters: letters, digits, / and -.";
+    }
+
     /**
      * Not {@link Feature#CONNECT_FRAMES}: the modem hears others calling, but only says so at its prompt, never in
      * Hostmode. Tried with firmware 4.1r and every setting that could matter ({@code docs/PTC-II_Plan.md}).

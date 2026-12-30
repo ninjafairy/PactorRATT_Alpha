@@ -8,6 +8,7 @@ import com.pactorratt.alpha.modem.ModemDriver.AbortWhat;
 import com.pactorratt.alpha.modem.ModemDriver.StillSending;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.dragon.DragonModem;
@@ -81,7 +82,7 @@ class ScsStopsTransmittingTest {
         TestLink port = dragon != null ? dragon : modem;
         driver = kind.type.driver(new DriverContext(new DebugLog(folder), folder, () -> port, null, note -> {
         }));
-        var result = driver.open("N0AAA", new OptionValues(), prompts, heard);
+        var result = driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), prompts, heard);
         assertTrue(result.connected(), result.message());
         modem.commands.clear();
     }

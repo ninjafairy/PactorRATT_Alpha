@@ -12,6 +12,7 @@ import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OnAirSignal;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.SettingsBackup;
 import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.ptc2.CrcPacket.Received;
@@ -76,7 +77,7 @@ final class Ptc2ModemDriver implements ModemDriver {
     private static final long ABORT_CHECK_MS = 200;
 
     /** What the modem takes as a callsign: 2 to 8 characters. It cuts off longer ones, which is another station. */
-    private static final Pattern CALLSIGN = Pattern.compile("[A-Z0-9/-]{2,8}");
+    static final Pattern CALLSIGN = Pattern.compile("[A-Z0-9/-]{2,8}");
 
     private final DebugLog debugLog;
     private final Path configDir;
@@ -130,12 +131,12 @@ final class Ptc2ModemDriver implements ModemDriver {
     // ---- the connection
 
     @Override
-    public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
+    public OpenResult open(OwnCalls own, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
         this.listener = listener;
         this.prompts = prompts;
         try {
-            return connect(callsign.strip().toUpperCase(Locale.ROOT), options, prompts);
+            return connect(own.pactor(), options, prompts);
         } catch (InterruptedException e) {
             close(false);
             throw e;
@@ -148,9 +149,9 @@ final class Ptc2ModemDriver implements ModemDriver {
 
     private OpenResult connect(String callsign, OptionValues options, ModemPrompts prompts)
             throws IOException, InterruptedException {
-        if (!callsign.isEmpty() && !CALLSIGN.matcher(callsign).matches()) {
-            return OpenResult.failed("The PTC-II takes callsigns of 2 to 8 characters: letters, digits, / and -.\n"
-                    + "Change yours (" + callsign + ") under Settings → Program.");
+        String problem = callsign.isEmpty() ? null : type.pactorCallsignProblem(callsign);
+        if (problem != null) {
+            return OpenResult.failed(problem);
         }
         ModemSettings shown = reach(options, prompts);
         if (shown == null) {

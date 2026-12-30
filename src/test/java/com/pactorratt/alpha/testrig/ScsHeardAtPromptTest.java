@@ -4,6 +4,7 @@ import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.SettingsBackup;
@@ -95,7 +96,7 @@ class ScsHeardAtPromptTest {
             RecordingPrompts prompts = new RecordingPrompts(true);
             ModemDriver driver = kind.type.driver(context());
             try {
-                var result = driver.open("N0AAA", new OptionValues(), prompts, new RecordingListener());
+                var result = driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), prompts, new RecordingListener());
                 assertTrue(result.connected(), hears + ": " + result.message());
                 assertEquals(List.of(), prompts.said, hears);
                 assertEquals("0", modem.get("LISTEN"));
@@ -130,7 +131,7 @@ class ScsHeardAtPromptTest {
         modem.hears = "[CONNECT FRAME:  4X1AB]";
         for (boolean listening : new boolean[] {false, true}) {
             ModemDriver crashed = kind.type.driver(context());
-            assertTrue(crashed.open("N0AAA", new OptionValues(), new RecordingPrompts(true), new RecordingListener()).connected());
+            assertTrue(crashed.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(true), new RecordingListener()).connected());
             crashed.setListen(listening);
             // The program is gone, and the modem stays in Hostmode.
             modem.close();
@@ -139,7 +140,7 @@ class ScsHeardAtPromptTest {
             assertEquals(listening ? "1" : "0", modem.get("LISTEN"));
             assertTrue(leftBehind());
             ModemDriver driver = kind.type.driver(context());
-            assertTrue(driver.open("N0AAA", new OptionValues(), new RecordingPrompts(true), new RecordingListener()).connected());
+            assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(true), new RecordingListener()).connected());
             driver.close(false);
             assertEquals(before, has());
             assertFalse(leftBehind());
@@ -169,7 +170,7 @@ class ScsHeardAtPromptTest {
                 ModemDriver driver = kind.type.driver(context());
                 String where = "line " + line + (crash ? ", crash" : ", cancelled");
                 try {
-                    assertFalse(driver.open("N0AAA", new OptionValues(), new RecordingPrompts(true), new RecordingListener()).connected(), where);
+                    assertFalse(driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(true), new RecordingListener()).connected(), where);
                     assertTrue(crash, where);
                 } catch (InterruptedException e) {
                     assertFalse(crash, where);
@@ -178,7 +179,7 @@ class ScsHeardAtPromptTest {
                 link().removeByteListener(end);
                 if (crash) {
                     ModemDriver next = kind.type.driver(context());
-                    assertTrue(next.open("N0AAA", new OptionValues(), new RecordingPrompts(true), new RecordingListener()).connected(), where);
+                    assertTrue(next.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(true), new RecordingListener()).connected(), where);
                     next.close(false);
                 }
                 assertEquals(before, has(), where);
@@ -224,7 +225,7 @@ class ScsHeardAtPromptTest {
             modem.covered.addAll(i == 0 ? Set.of() : Set.of("VERSION #", "VERSION ##", "CTEXT", "PHASE", "LISTEN 0", "LISTEN 1"));
             RecordingPrompts prompts = new RecordingPrompts(true);
             ModemDriver driver = kind.type.driver(context());
-            found[i] = driver.open("N0AAA", new OptionValues(), prompts, new RecordingListener()).toString();
+            found[i] = driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), prompts, new RecordingListener()).toString();
             driver.close(false);
             assertEquals(List.of(), prompts.said);
             assertEquals(before, has());
@@ -245,7 +246,7 @@ class ScsHeardAtPromptTest {
         Map<String, String> before = has();
         modem.inPacket();
         ModemDriver driver = kind.type.driver(context());
-        var result = driver.open("N0AAA", new OptionValues(), new RecordingPrompts(true), new RecordingListener());
+        var result = driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(true), new RecordingListener());
         assertTrue(result.connected(), result.message());
         driver.close(false);
         assertEquals(before, has());

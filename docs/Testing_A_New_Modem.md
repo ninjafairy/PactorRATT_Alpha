@@ -4,12 +4,13 @@ Some modem drivers in PactorRATT were written from the manual, because we don't 
 
 **For a PK-900** there is a PDF of this with pictures: [PactorRATT_Testing_PK-900.pdf](Manual/PactorRATT_Testing_PK-900.pdf).
 
-You need: the modem, its cable, a Windows PC, and about 20 minutes. Nothing can harm the modem. PactorRATT gives it its own settings back when it disconnects. (A HAL DXP38 can't show its settings. It gets the standard ones, and has its own again after it was switched off and on.)
+You need: the modem, its cable, a Windows PC, and about 20 minutes. Nothing can harm the modem. PactorRATT gives it its own settings back when it disconnects. Only your callsigns stay in a PK-900. (A HAL DXP38 can't show its settings. It gets the standard ones, and has its own again after it was switched off and on.)
 
 ## Before you start
 
 - **Disconnect the radio** for steps 1 to 8. Pull the audio and PTT plugs at the modem.
 - Close every other program that uses the modem.
+- At its first start, PactorRATT asks for your callsign. If you use both radio ports of a PK-900, **Callsign** can be one for each, such as `N0AAA/N0AAA-1`.
 - Leave **Enable on-air reports** off under **Settings → Program** until the test is over, so that you aren't on the public list.
 - Know which COM port it is on. Windows shows it in Device Manager under **Ports (COM & LPT)**.
 
@@ -17,7 +18,7 @@ You need: the modem, its cable, a Windows PC, and about 20 minutes. Nothing can 
 
 1. **Settings → Modem:** pick your modem, then its COM port. Leave the speed as it is, unless your modem is set to another one. **Save**.
 2. **TNC → Connect.** Answer **Yes** to the question. It can take 10 seconds.
-3. Look at what it says. If it doesn't connect, write down the message and go to step 11.
+3. Look at what it says. **Pactor call:** should be your callsign. If a message says that a callsign isn't set, write it down. If **Pactor call:** is wrong, leave out steps 9 and 10. If it doesn't connect, write down the message and go to step 11.
 4. Open the **FEC/Monitor** window, wait a minute, and close it again.
 5. **Settings → Modem → Edit modem settings…**. Do the values under **On the modem** look right? (A DXP38 doesn't have that column.) Close it without changing anything.
 6. In the **FEC/Monitor** window, type a few words and press **Send FEC**. Do the modem's lights show that it sends, and does it stop by itself?

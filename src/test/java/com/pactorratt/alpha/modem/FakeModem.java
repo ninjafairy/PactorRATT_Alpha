@@ -49,6 +49,12 @@ public final class FakeModem implements ModemType {
     volatile OptionValues openedWith;
     /** What it has for {@link #VOLUME}, as if it had been connected. */
     volatile Integer ownVolume;
+    /** What it does with the user's other callsign. Null for one that only has one for Pactor. */
+    volatile String callsignUse;
+    /** What it takes as callsigns, for both. */
+    volatile String callsignRule = ".*";
+    /** The callsigns it was opened with. */
+    volatile OwnCalls own;
     /** False for one that stays on the air whatever it is told. */
     volatile boolean abortWorks = true;
     /** Why these fail, or null when they don't. */
@@ -111,6 +117,21 @@ public final class FakeModem implements ModemType {
     @Override
     public String notReady(OptionValues options) {
         return null;
+    }
+
+    @Override
+    public String callsignUse() {
+        return callsignUse;
+    }
+
+    @Override
+    public String callsignProblem(String callsign) {
+        return callsign.matches(callsignRule) ? null : "Fake " + id + " doesn't take it.";
+    }
+
+    @Override
+    public String pactorCallsignProblem(String callsign) {
+        return callsignProblem(callsign);
     }
 
     @Override
@@ -184,9 +205,10 @@ public final class FakeModem implements ModemType {
         private volatile boolean open;
 
         @Override
-        public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
+        public OpenResult open(OwnCalls own, OptionValues options, ModemPrompts prompts, ModemListener listener)
                 throws InterruptedException {
             calls.add("open");
+            FakeModem.this.own = own;
             openedWith = options;
             FakeModem.this.listener = listener;
             try {
@@ -199,7 +221,7 @@ public final class FakeModem implements ModemType {
                 uninterrupted(answers);
             }
             open = true;
-            return OpenResult.connected("Fake 1.0", callsign);
+            return OpenResult.connected("Fake 1.0", own.pactor());
         }
 
         @Override

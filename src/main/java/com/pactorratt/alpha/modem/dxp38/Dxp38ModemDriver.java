@@ -13,6 +13,7 @@ import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OnAirSignal;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.PortSettings;
 import com.pactorratt.alpha.util.DebugLog;
@@ -44,7 +45,7 @@ import java.util.regex.Pattern;
 final class Dxp38ModemDriver implements ModemDriver {
 
     /** What the modem takes as a callsign (3.2, {@code $8013} and {@code $8019}). */
-    private static final Pattern CALLSIGN = Pattern.compile("[A-Z0-9/-]{1,8}");
+    static final Pattern CALLSIGN = Pattern.compile("[A-Z0-9/-]{1,8}");
 
     private static final int STEP_MS = 50;
     /** The modem answers in a few milliseconds when nothing is in front of the command. */
@@ -133,12 +134,12 @@ final class Dxp38ModemDriver implements ModemDriver {
 
     /** After a failure the port stays open, so that a command can be typed to find out more. */
     @Override
-    public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
+    public OpenResult open(OwnCalls own, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
         this.listener = listener;
         this.prompts = prompts;
         try {
-            return connect(callsign.strip().toUpperCase(Locale.ROOT), Dxp38Modem.PORT.settings(options), prompts);
+            return connect(own.pactor(), Dxp38Modem.PORT.settings(options), prompts);
         } catch (InterruptedException e) {
             close(false);
             throw e;
@@ -153,9 +154,9 @@ final class Dxp38ModemDriver implements ModemDriver {
 
     private OpenResult connect(String callsign, PortSettings where, ModemPrompts prompts)
             throws IOException, InterruptedException {
-        if (!callsign.isEmpty() && !CALLSIGN.matcher(callsign).matches()) {
-            return OpenResult.failed("The DXP38 takes callsigns of up to 8 characters: letters, digits, / and -.\n"
-                    + "Change yours (" + callsign + ") under Settings → Program.");
+        String problem = callsign.isEmpty() ? null : type.pactorCallsignProblem(callsign);
+        if (problem != null) {
+            return OpenResult.failed(problem);
         }
         ByteLink port = context.comPorts().get();
         if (context.traffic() != null) {
@@ -696,7 +697,7 @@ final class Dxp38ModemDriver implements ModemDriver {
                 throw new StillSending("The DXP38 is still busy.");
             }
             if (mycall.isEmpty()) {
-                throw new IOException("The DXP38 needs your callsign to call. Set it under Settings → Program, then "
+                throw new IOException("The DXP38 needs your callsign to call. Enter Pactor Callsign under Settings → Program, then "
                         + "connect again.");
             }
             awaitIdle(current);

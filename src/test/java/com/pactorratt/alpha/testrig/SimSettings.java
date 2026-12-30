@@ -7,6 +7,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The settings of a pretend PK-232. Which there are, what each can be and the factory values are from the tables in the
@@ -31,10 +33,12 @@ final class SimSettings {
     /** The highest number of each, or the longest text. */
     private static final Map<String, Integer> MOST = Map.ofEntries(Map.entry("AD", 9), Map.entry("AQ", 120),
             Map.entry("AO", 250), Map.entry("UC0", 30), Map.entry("UC1", 30), Map.entry("UC2", 9), Map.entry("UC3", 60),
-            Map.entry("PH", 3), Map.entry("AT", 255), Map.entry("AA", 255), Map.entry("AU", 24), Map.entry("ML", 9),
+            Map.entry("PH", 3), Map.entry("AT", 255), Map.entry("AA", 255), Map.entry("AU", 24),
             // Seen on a real 7.0a and 7.2.
             Map.entry("Mf", 8));
-    private static final Set<String> TEXTS = Set.of("AU", "ML", "Mf");
+    private static final Set<String> TEXTS = Set.of("AU", "Mf");
+    /** What the manual says about MYCALL: 6 letters and digits, and an SSID up to 15. */
+    private static final Pattern PACKET_CALL = Pattern.compile("(?=\\d*[A-Z])([A-Z0-9]{1,6})(-(?:\\d|1[0-5]))?");
 
     /** What a PK-900 has besides, or in another way: {@code 2/2} is for radio port 1 and 2. */
     private static final Map<String, String> PK900 = Map.ofEntries(Map.entry("ML", "PK900/PK900"), Map.entry("AQ", "2/2"),
@@ -103,7 +107,8 @@ final class SimSettings {
     }
 
     private static String value(String key, String has, String value) {
-        if (!has.contains("/")) {
+        // In a callsign for Pactor, a slash is only a part of it.
+        if (!has.contains("/") || key.equals("Mf")) {
             return one(key, has, value);
         }
         // Without a slash it is only for radio port 1.
@@ -121,6 +126,10 @@ final class SimSettings {
         }
         if (has.startsWith("$")) {
             return value.matches("\\$[0-7][0-9A-F]") ? value : null;
+        }
+        if (key.equals("ML")) {
+            Matcher call = PACKET_CALL.matcher(value.toUpperCase());
+            return !call.matches() ? null : call.group(2) == null || call.group(2).equals("-0") ? call.group(1) : call.group();
         }
         if (TEXTS.contains(key)) {
             return value.equals("%") ? "" : value.length() > most(key) ? null

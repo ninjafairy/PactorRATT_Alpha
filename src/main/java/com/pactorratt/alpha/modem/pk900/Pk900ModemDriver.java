@@ -13,6 +13,7 @@ import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OnAirSignal;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.SettingsBackup;
 import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.ToolHost;
@@ -223,24 +224,17 @@ final class Pk900ModemDriver implements ModemDriver {
     // ---- the connection
 
     @Override
-    public OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
+    public OpenResult open(OwnCalls own, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException {
         this.listener = listener;
-        String own = PactorCall.single(callsign);
+        String problem = own.pactor().isEmpty() ? null : Calls.pactorProblem(own.pactor());
+        if (problem == null && !own.callsign().isEmpty()) {
+            problem = Calls.packetProblem(own.callsign());
+        }
+        if (problem != null) {
+            return OpenResult.failed(problem);
+        }
         try {
-            if (PactorCall.tooLong(own)) {
-                prompts.warn("Callsign too long", "The PK-900 takes at most " + PactorCall.MOST + " characters as your "
-                        + "callsign for Pactor, and " + own + " has " + own.length() + ".\n"
-                        + "Change Local callsign under Settings → Program, then connect again.");
-                return OpenResult.cancelled();
-            }
-            if (callsign != null && !own.equalsIgnoreCase(callsign.strip())) {
-                debugLog.info("Callsign " + callsign.strip() + " trimmed to " + own);
-                prompts.warn("Callsign trimmed", "The PK-900 only supports Pactor on port 1, and MYPTCALL does not "
-                        + "accept the dual-port callsign format.\n"
-                        + "Using " + own + " instead of " + callsign.strip() + ".\n\n"
-                        + "To stop this message, change Local callsign under Settings → Program.");
-            }
             TncInitializer.InitResult result = reach(own, options, prompts, false);
             if (result == null) {
                 return OpenResult.cancelled();
@@ -262,10 +256,10 @@ final class Pk900ModemDriver implements ModemDriver {
      * @param onlySettings only read its settings, and change nothing
      * @return null when the user said no to a question
      */
-    private TncInitializer.InitResult reach(String callsign, OptionValues options, ModemPrompts prompts,
+    private TncInitializer.InitResult reach(OwnCalls own, OptionValues options, ModemPrompts prompts,
                                             boolean onlySettings) throws InterruptedException {
         displayStartup = options.get(Pk900Modem.DISPLAY_STARTUP);
-        TncInitializer.Setup setup = new TncInitializer.Setup(Pk900Modem.PORT.settings(options), callsign,
+        TncInitializer.Setup setup = new TncInitializer.Setup(Pk900Modem.PORT.settings(options), own,
                 options.get(Pk900Modem.WRAP_COLUMNS), options.get(Pk900Modem.XMIT_ENABLE_ON_LAUNCH), onlySettings);
         this.prompts = prompts;
         TncInitializer.InitResult result = initializer.connect(setup);
@@ -660,8 +654,8 @@ final class Pk900ModemDriver implements ModemDriver {
 
     @Override
     public void call(String callsign, boolean longPath) throws IOException, InterruptedException {
-        if (PactorCall.tooLong(callsign)) {
-            throw new IOException("The PK-900 can call a callsign of at most " + PactorCall.MOST + " characters, and "
+        if (Calls.tooLong(callsign)) {
+            throw new IOException("The PK-900 can call a callsign of at most " + Calls.MOST + " characters, and "
                     + callsign + " has " + callsign.length() + ". Nothing was sent.");
         }
         begin();
@@ -1321,7 +1315,7 @@ final class Pk900ModemDriver implements ModemDriver {
      */
     SettingsVisit visit(OptionValues options, ModemPrompts prompts) throws IOException, InterruptedException {
         try {
-            TncInitializer.InitResult result = reach("", options, prompts, true);
+            TncInitializer.InitResult result = reach(OwnCalls.onlyPactor(""), options, prompts, true);
             if (result == null) {
                 close(false);
                 return null;

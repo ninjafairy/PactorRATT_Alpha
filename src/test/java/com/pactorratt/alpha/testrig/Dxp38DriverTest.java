@@ -14,6 +14,7 @@ import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.dxp38.Dxp38Modem;
@@ -104,7 +105,7 @@ class Dxp38DriverTest {
     private OpenResult open(ByteLink to) throws InterruptedException {
         options.set(Dxp38Modem.PORT.port, "COM5");
         driver = driver(to);
-        return driver.open("n0aaa", options, prompts, heard);
+        return driver.open(OwnCalls.onlyPactor("n0aaa"), options, prompts, heard);
     }
 
     /** Connects, and forgets what that took. */
@@ -569,14 +570,14 @@ class Dxp38DriverTest {
     @Test
     void callsigns() throws Exception {
         driver = driver(modem);
-        OpenResult result = driver.open("N0AAA/MOBILE", options, prompts, heard);
+        OpenResult result = driver.open(OwnCalls.onlyPactor("N0AAA/MOBILE"), options, prompts, heard);
         assertEquals(OpenResult.Outcome.FAILED, result.outcome());
         assertTrue(result.message().contains("up to 8 characters"), result.message());
         assertEquals(List.of(), written);
 
         // Without one it can listen and send FEC, but not call.
         driver = driver(modem);
-        assertEquals(OpenResult.connected("DXP38 1.0", ""), driver.open(" ", options, prompts, heard));
+        assertEquals(OpenResult.connected("DXP38 1.0", ""), driver.open(OwnCalls.onlyPactor(" "), options, prompts, heard));
         assertEquals("", modem.mycall());
         assertThrows(IOException.class, () -> driver.call("N0BBB", false));
         driver.close(false);
@@ -755,7 +756,7 @@ class Dxp38DriverTest {
         SimPtc2 theirModem = new SimPtc2(air[1]);
         other = new Ptc2Modem().driver(theirContext(theirFolder, theirModem));
         drivers.add(other);
-        assertTrue(other.open("N0BBB", new OptionValues(), new RecordingPrompts(true), theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), new OptionValues(), new RecordingPrompts(true), theirs).connected());
     }
 
     private void withPk232() throws Exception {
@@ -764,7 +765,7 @@ class Dxp38DriverTest {
         SimTnc theirTnc = new SimTnc(air[1], false);
         other = new Pk232Modem().driver(theirContext(theirFolder, theirTnc));
         drivers.add(other);
-        assertTrue(other.open("N0BBB", new OptionValues(), prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), new OptionValues(), prompts, theirs).connected());
     }
 
     private void link(ModemDriver caller, String to, RecordingListener callers, RecordingListener calleds)
@@ -1603,7 +1604,7 @@ class Dxp38DriverTest {
         other = new Dxp38Modem().driver(theirContext(folder, theirModem));
         drivers.add(other);
         options.set(Dxp38Modem.PORT.port, "COM5");
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         connect();
         linkUp();
         chat(driver, heard, other, theirs);

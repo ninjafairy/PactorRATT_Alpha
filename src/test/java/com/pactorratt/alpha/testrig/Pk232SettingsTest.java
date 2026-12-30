@@ -14,6 +14,7 @@ import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.SettingsVisit;
@@ -84,8 +85,19 @@ class Pk232SettingsTest {
     }
 
     private OpenResult open(String callsign) throws InterruptedException {
+        return open(OwnCalls.onlyPactor(callsign));
+    }
+
+    private OpenResult open(OwnCalls own) throws InterruptedException {
         driver = type.driver(context());
-        return driver.open(callsign, options, prompts, heard);
+        return driver.open(own, options, prompts, heard);
+    }
+
+    /** What the TNC has now, but with the callsign of {@link #open()}. That one stays. */
+    private Map<String, String> ownWithTheCallsign() {
+        Map<String, String> own = tnc.settings.all();
+        own.put("Mf", "N0AAA");
+        return own;
     }
 
     private void init(String settings, String commands) throws Exception {
@@ -111,7 +123,7 @@ class Pk232SettingsTest {
     void theTncGetsItsOwnSettingsBack() throws Exception {
         init("ADELAY = 6\nPT200 = OFF\nUCMD 0 = 5\nUCMD 3 = 10\nAAB = DE N0AAA\nRXREV = on\nERRCHAR = $2A\nPTROUND = ON",
                 "");
-        Map<String, String> own = tnc.settings.all();
+        Map<String, String> own = ownWithTheCallsign();
         assertTrue(open().connected());
         for (String[] now : new String[][] {{"AD", "6"}, {"PB", "N"}, {"UC0", "5"}, {"UC1", "6"}, {"UC3", "10"},
                 {"AU", "DE N0AAA"}, {"RX", "Y"}, {"ER", "$2A"}, {"Pr", "Y"}, {"ML", "N0CALL"}, {"Mf", "N0AAA"}, {"AA", "80"},
@@ -125,31 +137,82 @@ class Pk232SettingsTest {
         assertFalse(Files.exists(folder.resolve(RESTORE)));
     }
 
-    /** {@code MYCALL} takes a callsign for each radio port, and {@code MYPTCALL} doesn't. */
+    /** They stay in the TNC, also after a crash. */
     @Test
-    void theSameCallTwiceIsTrimmed() throws Exception {
-        assertEquals("N0AAA", open("N0AAA/n0aaa-1").callsign());
-        assertEquals("N0AAA", tnc.settings.get("Mf"));
-        assertEquals("N0CALL", tnc.settings.get("ML"));
-        assertEquals(1, prompts.warnings.size(), prompts.warnings.toString());
-        assertTrue(prompts.warnings.getFirst().contains("does not accept the dual-port callsign format"), prompts.warnings.toString());
+    void bothCallsignsAreSetAndStay() throws Exception {
+        assertEquals("N0AAA/P", open(new OwnCalls("n0aaa-7", "n0aaa/p")).callsign());
+        assertEquals("N0AAA-7", tnc.settings.get("ML"));
+        assertEquals("N0AAA/P", tnc.settings.get("Mf"));
+        // Before the rest, so a connect that stops halfway has them too.
+        assertEquals(List.of("MLN0AAA-7", "MfN0AAA/P"), tnc.settings.changes.subList(0, 2));
+        String toPutBack = file("settings-backup-restore").split("\\[CHANGED BY PACTORRATT]")[1];
+        assertFalse(toPutBack.contains("CALL"), toPutBack);
+        // The backup has the ones from before.
+        assertTrue(file("settings-backup.1").contains("MYCALL = N0CALL\nMYPTCALL = N0CALL\n"), file("settings-backup.1"));
+        driver.close(false);
+        assertEquals("N0AAA-7", tnc.settings.get("ML"));
+        assertEquals("N0AAA/P", tnc.settings.get("Mf"));
+        tnc.settings.changes.clear();
+        assertTrue(open(new OwnCalls("N0AAA-7", "N0AAA/P")).connected());
+        assertTrue(tnc.settings.changes.stream().noneMatch(change -> change.startsWith("M")), tnc.settings.changes.toString());
+        assertEquals(List.of(), prompts.warnings);
     }
 
+    /** Nothing in Pactor needs it. */
     @Test
-    void aPortableCallIsUsedAsItIs() throws Exception {
+    void withoutACallsignForPacketTheTncKeepsItsOwn() throws Exception {
         assertEquals("K6RFK/ZL", open("K6RFK/ZL").callsign());
         assertEquals("K6RFK/ZL", tnc.settings.get("Mf"));
         assertEquals("N0CALL", tnc.settings.get("ML"));
         assertEquals(List.of(), prompts.warnings);
     }
 
+    /** It is the same without it, so it isn't sent again at each connect. */
     @Test
-    void aCallsignThatIsTooLongStopsTheConnect() throws Exception {
-        assertEquals(OpenResult.cancelled(), open("WX2BBB/QRP"));
-        assertFalse(tnc.isOpen());
-        assertEquals(List.of(), tnc.settings.changes);
+    void anSsidOfZeroIsLeftOut() throws Exception {
+        assertTrue(open(new OwnCalls("N0AAA-0", "N0AAA")).connected());
+        assertEquals("N0AAA", tnc.settings.get("ML"));
+        driver.close(false);
+        tnc.settings.changes.clear();
+        assertTrue(open(new OwnCalls("N0AAA-0", "N0AAA")).connected());
+        assertTrue(tnc.settings.changes.stream().noneMatch(change -> change.startsWith("M")), tnc.settings.changes.toString());
+        assertEquals(List.of(), prompts.warnings);
+    }
+
+    /** As when it is the same as MYMAIL. Pactor works without it. */
+    @Test
+    void aCallsignThatTheTncRefusesIsNamed() throws Exception {
+        tnc.settings.stuck.add("ML");
+        assertTrue(open(new OwnCalls("N0AAA", "N0AAA")).connected());
+        assertEquals("N0AAA", tnc.settings.get("Mf"));
         assertEquals(1, prompts.warnings.size(), prompts.warnings.toString());
-        assertTrue(prompts.warnings.getFirst().contains("at most 8 characters"), prompts.warnings.toString());
+        assertTrue(prompts.warnings.getFirst().contains("didn't take N0AAA as its MYCALL, and has N0CALL."), prompts.warnings.getFirst());
+    }
+
+    @Test
+    void aPactorCallsignThatTheTncRefusesIsNamed() throws Exception {
+        tnc.settings.stuck.add("Mf");
+        assertEquals("N0CALL", open().callsign());
+        assertEquals(1, prompts.warnings.size(), prompts.warnings.toString());
+        assertTrue(prompts.warnings.getFirst().contains("didn't take N0AAA as its MYPTCALL, and has N0CALL."), prompts.warnings.getFirst());
+        driver.close(false);
+        prompts.warnings.clear();
+        tnc.settings.set("Mf", "");
+        assertEquals("N0CALL", open().callsign());
+        assertTrue(prompts.warnings.getFirst().contains("has none. It uses MYCALL, N0CALL, in Pactor."), prompts.warnings.getFirst());
+    }
+
+    @Test
+    void callsignsThatBreakTheRulesStopTheConnect() throws Exception {
+        for (OwnCalls wrong : List.of(OwnCalls.onlyPactor("WX2BBB/QRP"), new OwnCalls("N0AAA/N0AAA", "N0AAA"),
+                new OwnCalls("N0AAA-16", "N0AAA"))) {
+            OpenResult result = open(wrong);
+            assertEquals(OpenResult.Outcome.FAILED, result.outcome(), wrong.toString());
+            assertTrue(result.message().contains("PK-232"), result.message());
+            assertFalse(tnc.isOpen());
+        }
+        assertEquals(List.of(), tnc.settings.changes);
+        assertEquals(List.of(), prompts.warnings);
     }
 
     @Test
@@ -163,12 +226,11 @@ class Pk232SettingsTest {
 
     /** The TNC shows that as "none", and would take the word for a callsign. */
     @Test
-    void aTncWithoutAPactorCallsignHasNoneAgain() throws Exception {
+    void aTncWithoutAPactorCallsignGetsOne() throws Exception {
         tnc.settings.set("Mf", "");
         assertEquals("N0AAA", open().callsign());
-        assertEquals("N0AAA", tnc.settings.get("Mf"));
         driver.close(false);
-        assertEquals("", tnc.settings.get("Mf"));
+        assertEquals("N0AAA", tnc.settings.get("Mf"));
         assertFalse(Files.exists(folder.resolve(RESTORE)));
     }
 
@@ -180,7 +242,7 @@ class Pk232SettingsTest {
         driver.close(false);
         assertEquals("N0AAA", open().callsign());
         driver.close(false);
-        assertEquals("", tnc.settings.get("Mf"));
+        assertEquals("N0AAA", tnc.settings.get("Mf"));
     }
 
     /** Without a callsign in the settings, the TNC's own shows. */
@@ -193,15 +255,15 @@ class Pk232SettingsTest {
         assertEquals("N0BBB/P", open("").callsign());
     }
 
-    /** Only what isn't right already is set. */
+    /** Only what isn't right already is set. The callsign is set first, and stays. */
     @Test
     void theSecondConnectChangesOnlyWhatItHasTo() throws Exception {
         init("PT200 = ON\nPTHUFF = 0", "");
         assertTrue(open().connected());
-        assertEquals(List.of("HPN", "MfN0AAA", "AA80", "UB10 Y"), tnc.settings.changes);
+        assertEquals(List.of("MfN0AAA", "HPN", "AA80", "UB10 Y"), tnc.settings.changes);
         tnc.settings.changes.clear();
         driver.close(false);
-        assertEquals(List.of("MfN0CALL", "AA0", "UB10 N", "HPY"), tnc.settings.changes);
+        assertEquals(List.of("AA0", "UB10 N", "HPY"), tnc.settings.changes);
     }
 
     /** What another program changed is what the program needs, and that program finds it again. */
@@ -211,7 +273,7 @@ class Pk232SettingsTest {
                 {"TR", "Y"}, {"WI", "Y"}, {"Ar", "Y"}, {"UB11", "N"}, {"HR", "$03"}, {"TM", "$15"}, {"CL", "$19"}}) {
             tnc.settings.set(other[0], other[1]);
         }
-        Map<String, String> own = tnc.settings.all();
+        Map<String, String> own = ownWithTheCallsign();
         assertTrue(open().connected());
         for (String[] now : new String[][] {{"RE", "$04"}, {"PV", "$1A"}, {"CW", "$06"}, {"EA", "N"}, {"WO", "N"},
                 {"TR", "N"}, {"WI", "N"}, {"Ar", "N"}, {"UB11", "Y"}, {"HR", "$02"}, {"TM", "$14"}, {"CL", "$18"}}) {
@@ -224,7 +286,7 @@ class Pk232SettingsTest {
     @Test
     void afterACrashTheNextConnectPutsThemBackFirst() throws Exception {
         init("ADELAY = 6\nPT200 = OFF", "");
-        Map<String, String> own = tnc.settings.all();
+        Map<String, String> own = ownWithTheCallsign();
         assertTrue(open().connected());
         tnc.close();
         for (int i = 0; i < 100 && heard.events.stream().noneMatch(event -> event.startsWith("lost")); i++) {
@@ -259,6 +321,10 @@ class Pk232SettingsTest {
                 }
             });
             assertThrows(InterruptedException.class, this::open, at);
+            if (!at.equals("OAT")) {
+                // Set by then, and it stays.
+                own.put("Mf", "N0AAA");
+            }
             assertEquals(own, tnc.settings.all(), at);
             assertFalse(tnc.isOpen(), at);
             assertFalse(Files.exists(folder.resolve(RESTORE)), at);
@@ -310,7 +376,7 @@ class Pk232SettingsTest {
     @Test
     void whichOnesAreRisky() {
         assertEquals(List.of(), keys(Access.RISKY));
-        assertEquals(List.of("MYPTCALL", "ACRDISP"), keys(Access.ELSEWHERE));
+        assertEquals(List.of("MYPTCALL", "MYCALL", "ACRDISP"), keys(Access.ELSEWHERE));
     }
 
     /** With {@code UBIT 17} on, a real one sent on top of the other station, and PactorRATT took its FEC for over. */
@@ -318,7 +384,7 @@ class Pk232SettingsTest {
     void waitingForAClearChannelIsOffWhileConnected() throws Exception {
         tnc.settings.set("UB17", "Y");
         tnc.settings.set("SQ", "Y");
-        Map<String, String> own = tnc.settings.all();
+        Map<String, String> own = ownWithTheCallsign();
         assertTrue(open().connected());
         assertEquals("N", tnc.settings.get("UB17"));
         assertEquals("N", tnc.settings.get("SQ"));
@@ -339,7 +405,7 @@ class Pk232SettingsTest {
         tnc = used(new SimTnc(SimAir.pair()[0], false, MARCH_1993).withoutGateway());
         assertTrue(parameters().all().stream().anyMatch(p -> p.key().equals("PTROUND")), "nobody was connected yet");
         init("PTROUND = ON", "");
-        Map<String, String> own = tnc.settings.all();
+        Map<String, String> own = ownWithTheCallsign();
         assertTrue(open().connected());
         assertEquals(1, prompts.warnings.size());
         assertTrue(prompts.warnings.getFirst().contains("PTROUND = ON: this TNC's firmware doesn't have it."),
@@ -366,7 +432,7 @@ class Pk232SettingsTest {
     @Test
     void whatAMacroOrACommandChangesGoesBackToo() throws Exception {
         init("", "AD 7\nUB 9 N");
-        Map<String, String> own = tnc.settings.all();
+        Map<String, String> own = ownWithTheCallsign();
         assertTrue(open().connected());
         assertEquals("7", tnc.settings.get("AD"));
         assertEquals("N", tnc.settings.get("UB9"));
@@ -397,7 +463,7 @@ class Pk232SettingsTest {
     @Test
     void aCommandTheTncRefusesStopsTheConnect() throws Exception {
         init("", "XQ 1");
-        Map<String, String> own = tnc.settings.all();
+        Map<String, String> own = ownWithTheCallsign();
         OpenResult result = open();
         assertFalse(result.connected());
         assertTrue(result.message().contains("Your command failed: XQ1"), result.message());

@@ -70,7 +70,7 @@ class OnAirReportsTest {
         server.start();
         fake.answers.countDown();
         config.setModem("fake");
-        config.setCallsign("N0AAA");
+        config.setPactorCallsign("N0AAA");
         config.setFrequency(new Frequency(new BigDecimal("14088")));
     }
 
@@ -157,6 +157,15 @@ class OnAirReportsTest {
         exit();
         assertEquals(id, expect(6, "QRT", "7102.5").get("station").getAsString());
         assertEquals(6, got.size());
+    }
+
+    /** The list knows a station by its callsign alone. */
+    @Test
+    void theListOnlyGetsTheCallsign() throws Exception {
+        config.setPactorCallsign("N0AAA/P");
+        start(true);
+        assertEquals("N0AAA/P", app.tncMycall());
+        assertEquals("N0AAA", expect(1, "Idle", "14089.5").get("callsign").getAsString());
     }
 
     @Test

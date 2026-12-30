@@ -33,6 +33,7 @@ import com.pactorratt.alpha.onair.OnAirReporter;
 import com.pactorratt.alpha.onair.ReportSender;
 import com.pactorratt.alpha.onair.ReportServer;
 import com.pactorratt.alpha.onair.StatusText;
+import com.pactorratt.alpha.radio.Callsign;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.GridSquare;
 import com.pactorratt.alpha.serial.SerialByteListener;
@@ -371,7 +372,7 @@ public final class AppController {
     private void loadMonitorLists() {
         heardCalls.clear();
         mentionedCalls.clear();
-        String own = ownCallsign();
+        String own = bareCallsign();
         for (String call : configStore.loadMonitorList(configStore.heardFile())) {
             if (!call.equals(own)) {
                 heardCalls.add(call);
@@ -581,14 +582,35 @@ public final class AppController {
         return call == null ? "" : call.trim().toUpperCase(Locale.ROOT);
     }
 
-    /** The saved callsign, or while connected what the modem made of it. Empty when none is saved. */
+    /** The saved Pactor callsign, or while connected what the modem made of it. Empty when none is saved. */
     private String ownCallsign() {
-        String own = config.getCallsign();
+        String own = config.getPactorCallsign();
         if (own == null || own.isBlank()) {
             return "";
         }
         String used = tncMycall;
         return (used == null || used.isBlank() ? own : used).trim().toUpperCase(Locale.ROOT);
+    }
+
+    /** {@link #ownCallsign} without {@code /P} and the like: what logs and lists go by. */
+    public String bareCallsign() {
+        return Callsign.bare(ownCallsign());
+    }
+
+    /** The modems the user's callsigns have to suit: the selected one, or all until one was set up. */
+    public List<ModemType> callsignModems() {
+        return modemDrivers.usersOrAll(config.getModem(), config.modemOptions(config.getModem()));
+    }
+
+    /** Tells the user when the saved callsigns don't suit the modem. EDT. @return true when they do */
+    public boolean checkCallsigns(Component over) {
+        String problem = config.ownCalls().problem(callsignModems());
+        if (problem == null) {
+            return true;
+        }
+        JOptionPane.showMessageDialog(over, problem + "\n\nChange it under Settings → Program before you connect.",
+                "Callsign", JOptionPane.WARNING_MESSAGE);
+        return false;
     }
 
     private DebugSettingsDialog debugSettingsDialog;
@@ -969,7 +991,7 @@ public final class AppController {
         });
     }
 
-    /** Program callsign, or the modem's own when Program is blank. */
+    /** The Pactor callsign, or the modem's own when none is saved. */
     private String closeSignoffText() {
         String call = ownCallsign();
         if (call.isEmpty() && tncMycall != null) {
@@ -2137,6 +2159,9 @@ public final class AppController {
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
+        if (!checkCallsigns(mainWindow)) {
+            return;
+        }
         if (!tncBusy.compareAndSet(false, true)) {
             return;
         }
@@ -2178,7 +2203,7 @@ public final class AppController {
                     return;
                 }
                 next = newDriver(type, options);
-                OpenResult result = next.open(config.getCallsign(), options, modemPrompts, events);
+                OpenResult result = next.open(config.ownCalls(), options, modemPrompts, events);
                 if (result.connected()) {
                     noteRiskySettings(type);
                 }
@@ -2419,7 +2444,7 @@ public final class AppController {
             return false;
         }
         String u = call.toUpperCase(Locale.ROOT);
-        if (u.equals(ownCallsign())) {
+        if (u.equals(bareCallsign())) {
             return false;
         }
         int existing = list.indexOf(u);
@@ -2589,7 +2614,7 @@ public final class AppController {
             return null;
         }
         String locator = GridSquare.tidy(config.getGridSquare());
-        String why = !OnAirReport.isCallsign(ownCallsign()) ? "the callsign in the settings can't be used"
+        String why = !OnAirReport.isCallsign(bareCallsign()) ? "the callsign in the settings can't be used"
                 : locator == null ? "the grid square in the settings is empty or wrong"
                 : frequency() == null ? "no frequency is set" : "";
         if (!why.equals(noReportsWhy)) {
@@ -2602,7 +2627,7 @@ public final class AppController {
             return null;
         }
         OnAirSignal signal = connected.onAir();
-        return new OnAirReport(ownCallsign(), config.getStationId(),
+        return new OnAirReport(bareCallsign(), config.getStationId(),
                 OnAirReport.centerKhz(frequency(), signal.centerHz()), onAirActivity(), onAirStatus(), locator,
                 signal.highestLevel(), modemType().folder(), "PactorRATT_Alpha " + BuildInfo.displayBuild(), simulated);
     }

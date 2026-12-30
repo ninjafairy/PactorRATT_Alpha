@@ -15,7 +15,7 @@
     <h1>Pick your modem</h1>
     <div class="wide-l pick">
       <div class="glass">
-        <p class="lead">Open <span class="ui">Settings → Modem…</span></p>
+        <p class="lead">At the first start, PactorRATT asks for your callsign. After that, open <span class="ui">Settings → Modem…</span></p>
         <ol class="steps">
           <li><b>Modem.</b> [[pk]]Choose <b>PK-232</b> or <b>PK-900</b>, whichever you have.[[/pk]][[scs]]Choose the SCS model you have.[[/scs]]</li>
           <li><b>COM port.</b> Choose the one your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] is on.</li>
@@ -52,7 +52,7 @@
         <ol class="steps">
           <li>Switch the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] on.</li>
           <li>Choose <span class="ui">TNC → Connect</span>. It takes [[pk]]about 10 seconds[[/pk]][[scs]]5 to 10 seconds at 9600 baud[[/scs]].</li>
-          <li>Wait for <b style="color:#008a00">TNC: connected</b>, and look at <b>MYCall:</b>. It should be your callsign.</li>
+          <li>Wait for <b style="color:#008a00">TNC: connected</b>, and look at <b>Pactor call:</b>. It should be your callsign.</li>
         </ol>
         [[pk]]<p>The first time, PactorRATT checks how your TNC sends FEC. That takes up to 15 seconds and nothing is transmitted, but the TNC makes sound. <b>If VOX keys your radio, turn VOX off first.</b></p>[[/pk]]
         [[scs]]<p>If the modem is linked or sending when you connect, the program leaves it alone and tells you so.</p>[[/scs]]
@@ -61,14 +61,14 @@
     </div>
     <div class="glass"><h2>What happens at connect</h2>
       {{art:connect}}
-      <p>Your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] gets its own settings back when you disconnect or close the program. After a crash that happens at the next connect. So always leave with <span class="ui">File → Exit</span>.</p>
+      <p>Your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] gets its own settings back when you disconnect or close the program.[[pk]] Only your callsigns stay in it.[[/pk]] After a crash that happens at the next connect. So always leave with <span class="ui">File → Exit</span>.</p>
     </div>
     <div class="glass"><h2>If it doesn’t connect</h2>
       <table><tr><th style="width:38%">You see</th><th>Try this</th></tr>
         <tr><td>Select a COM port…</td><td>Pick the port under <span class="ui">Settings → Modem…</span></td></tr>
         <tr><td>[[pk]]Could not enter Host Mode[[/pk]][[scs]]No answer from a PTC…[[/scs]]</td><td>Is it switched on, and is it the right COM port? Switch it off and on again, then connect.</td></tr>
         <tr><td>Failed to open COM port</td><td>Another program has the port. Close it.</td></tr>
-        <tr><td>MYCall: is wrong</td><td>Type your callsign under <span class="ui">Settings → Program…</span>[[pk]], 8 characters at most[[/pk]], then <span class="ui">TNC → Disconnect</span> and connect again.</td></tr>
+        <tr><td>Pactor call: is wrong</td><td>Change <b>Pactor Callsign</b> under <span class="ui">Settings → Program…</span>, then <span class="ui">TNC → Disconnect</span> and connect again.</td></tr>
         [[pk]]<tr><td>This is a PK-900… or PK-232…</td><td>Pick the other one under <span class="ui">Settings → Modem…</span></td></tr>[[/pk]]
         [[scs]]<tr><td>This is a PTC-IIe… or another model</td><td>Pick that model under <span class="ui">Settings → Modem…</span></td></tr>[[/scs]]
       </table>
@@ -188,7 +188,7 @@
       <p>Pactor-III needs 3, 4 or 5. You can change it under <span class="ui">Settings → Modem… → Edit modem settings…</span> Tick <span class="ui">Unlock risky settings</span> first.</p>[[/scs]]
     </div>
     <div class="two">
-      [[pk]]<div class="glass"><h2>Portable callsigns</h2><p><code>N0AAA/P</code> and <code>ZL/N0AAA</code> work, up to 8 characters in all. If you type the same call twice, as in <code>N0AAA/N0AAA</code>, one is used and a message tells you.</p></div>
+      [[pk]]<div class="glass"><h2>Your two callsigns</h2><p><b>Pactor Callsign</b> is what other stations see. <code>N0AAA/P</code> and <code>ZL/N0AAA</code> work, up to 8 characters in all. <b>Callsign</b> is for packet, with an SSID if you like. On a PK-900 it can be one for each radio port: <code>N0AAA/N0AAA-1</code>.</p></div>
       <div class="glass"><h2>Your TNC’s mailbox</h2><p>If the TNC’s own MailDrop is on, it can answer callers for you. The ARQ window then shows a button to turn it off.</p></div>[[/pk]]
       [[scs]]<div class="glass"><h2>Audio level</h2><p>An SCS modem has two transmit levels: <b>FSK</b> for Pactor-I and <b>PSK</b> for Pactor-II and III. Both are under <span class="ui">Settings → Modem…</span> Leave them empty to use the modem’s own.</p></div>
       <div class="glass"><h2>Calls never link?</h2><p>If only long path calls work, the modem’s delays are too long. Under <span class="ui">Edit modem settings…</span> set <code>TXDELAY</code> to 4 and <code>CSDELAY</code> to 5.</p></div>[[/scs]]

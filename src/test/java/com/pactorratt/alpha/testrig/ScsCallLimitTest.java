@@ -6,6 +6,7 @@ import com.pactorratt.alpha.modem.ModemParameter;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.dragon.DragonModem;
@@ -84,7 +85,7 @@ class ScsCallLimitTest {
     private void connect(Kind kind) throws Exception {
         driver = type.driver(new DriverContext(new DebugLog(folder), folder, () -> port, null, note -> {
         }));
-        var result = driver.open("N0AAA", new OptionValues(), prompts, heard);
+        var result = driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), prompts, heard);
         assertTrue(result.connected(), result.message());
     }
 

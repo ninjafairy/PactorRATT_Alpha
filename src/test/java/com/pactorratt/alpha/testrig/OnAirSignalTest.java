@@ -7,6 +7,7 @@ import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OnAirSignal;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.dragon.DragonModem;
@@ -60,7 +61,7 @@ class OnAirSignalTest {
         OptionValues options = new OptionValues();
         setPort(type, options);
         try {
-            OpenResult result = driver.open("N0AAA", options, new RecordingPrompts(true), new RecordingListener());
+            OpenResult result = driver.open(OwnCalls.onlyPactor("N0AAA"), options, new RecordingPrompts(true), new RecordingListener());
             assertTrue(result.connected(), result.message());
             check.with(driver);
         } finally {

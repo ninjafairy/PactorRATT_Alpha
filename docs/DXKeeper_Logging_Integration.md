@@ -147,7 +147,7 @@ Uploads publish the contact to outside services, and DXKeeper already has its ow
 | `RST_SENT`, `RST_RCVD` | Sent, Received | |
 | `NAME`, `QTH` | Name, QTH | Accents are dropped, since ADIF allows only plain ASCII |
 | `TX_PWR` | Power | Left out when blank, so DXKeeper's default applies |
-| `STATION_CALLSIGN` | `tncMycall()`, else the saved callsign | Not a field on the window. It is what the TNC is really using on the air |
+| `STATION_CALLSIGN` | `bareCallsign()`: the TNC's callsign for Pactor, else the saved one, without `/P` and the like | Not a field on the window. `N7ML/P` and `ZL/K6RFK` are logged as `N7ML` and `K6RFK`, as the owner decided on 2026-12-30 |
 
 **Mode.** `PAC` is right for the PK-232. ADIF lists `PAC2`, `PAC3`, and `PAC4` as submodes, and none of those apply to 100/200 baud PACTOR. DXKeeper's stock mode list includes `PAC`, so users need no setup for it, unless they replaced that list with a custom `Modes.txt` that leaves it out **[Spec]**.
 

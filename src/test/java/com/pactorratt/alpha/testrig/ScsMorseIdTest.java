@@ -4,6 +4,7 @@ import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.dragon.DragonModem;
@@ -77,7 +78,7 @@ class ScsMorseIdTest {
             throws Exception {
         ModemDriver driver = type.driver(new DriverContext(new DebugLog(folder), folder, () -> port, null, note -> {
         }));
-        var result = driver.open(callsign, new OptionValues(), new RecordingPrompts(true), heard);
+        var result = driver.open(OwnCalls.onlyPactor(callsign), new OptionValues(), new RecordingPrompts(true), heard);
         assertTrue(result.connected(), result.message());
         return driver;
     }

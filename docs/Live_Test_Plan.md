@@ -8,7 +8,7 @@ Every test on real modems that was open on 2026-12-29, from all sessions, in one
 
 | Modems | New since the last real run |
 |---|---|
-| PK-232 | The status check every 15 seconds, and the sorting of settings into locked, unlock first and free |
+| PK-232 | The status check every 15 seconds, and the sorting of settings into locked, unlock first and free. Since 2026-12-30, `MYCALL` and `MYPTCALL` are both set at connect and stay after it |
 | PTC-II, PTC-IIe | `TONES` 4 and `ARX` 0 at each connect, at most `MAXERR` 254, a warning when the modem doesn't stop sending, and the same sorting. Since 2026-12-30, Listen is off while the settings are read, and a changeover that the other station was faster than is taken out of the modem |
 
 ## Before you start
@@ -36,8 +36,8 @@ The 7.0a on the first port, the 7.2 on the second.
 
 | Part | What | Time, from earlier runs | Look at |
 |---|---|---|---|
-| 1 | Each by itself: settings, crash, backup | 2 to 3 min | |
-| 2 | All 44 scenarios against the recordings, both ways round | 38 min | Any difference. None is expected: the 15-second check only asks with `OP`, which the comparison leaves out |
+| 1 | Each by itself: settings, crash, backup | 2 to 3 min | Since 2026-12-30: `N0AAA-7` and `N0AAA/P` stay in the TNC through all of it, and part 9 puts its own callsigns back |
+| 2 | All 44 scenarios against the recordings, both ways round | 38 min | Any difference. Seven are expected, because the recordings are from when PactorRATT still put the TNC's own `MYPTCALL` back: `connect`, `connect-init-lines`, `connect-cancel`, `connect-first-time`, `program-exit`, `exit-linked-iss` and `exit-linked-irs`. In these, `Mf` is no longer sent at disconnect and at the next connect, and simulated TNCs show nothing else. If real ones don't either, record the seven again, in both baselines. The other 37 should be the same: the 15-second check only asks with `OP`, which the comparison leaves out |
 | 3 | A link of 6 minutes, a long FEC, text left over after a broken link, and TNC → Disconnect while sending | 15 min | These last long enough for the 15-second check to come up. It must not disturb them, and no "doesn't know why" warning may appear |
 | 4 | Three scenarios with on-air reports on | 2 min | The TNC gets the same commands |
 | 5 | The five `try-…` settings, both ways round | About 12 min | The table below |
@@ -226,6 +226,19 @@ The owner decided on 2026-12-29: these come after the build has passed the above
 | Pull the audio cable during a link, with text waiting | Both ends notice after a while. After the next link, the old text doesn't arrive |
 | Set **Seconds to call before giving up** to 120 on a PK-232, then start a call from the Debug Monitor | After about a minute, one warning that the TNC is on the air and the program doesn't know why. Nothing is stopped. With the usual 60 seconds the call is over before that |
 | TNC → Disconnect during a link | It asks first. SEND goes off within a second or two |
+
+### Your two callsigns
+
+New on 2026-12-30, and only tried on simulated TNCs. On a PK-232, with a terminal program for the last column. Put your own callsigns back afterwards, by connecting with them.
+
+| Do | Expect | At `cmd:` after disconnecting |
+|---|---|---|
+| Start in a new folder | A window asks for the callsign. While you type `N0AAA-7`, Pactor Callsign shows `N0AAA`. Exit closes the program | |
+| Connect with `N0AAA-7` and `N0AAA` | `Pactor call: N0AAA`, and no message | `MYCALL N0AAA-7`, `MYPTCALL N0AAA` |
+| Pactor Callsign `N0AAA/ZL`, then a link, then **Log QSO** | The other station shows all 8 characters. DXKeeper gets `N0AAA` | `MYPTCALL N0AAA/ZL` |
+| `MYMAIL N0AAA-7` in the terminal, then connect with Callsign `N0AAA-7`. Put `MYMAIL` back afterwards | Not known. If the TNC refuses it: "Callsign not set", and the connect goes on | |
+| Leave Callsign empty, and connect | No message | `MYCALL` as before |
+| `N0AAA/N0AAA` as Callsign, and **Save** | A message, and nothing is saved | |
 
 ### Settings editor
 

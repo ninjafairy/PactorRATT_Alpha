@@ -6,11 +6,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.ModemType;
+import com.pactorratt.alpha.radio.Callsign;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 
@@ -38,7 +40,7 @@ import java.util.Locale;
  * settings from a newer build survive whatever their type. The reader is lenient, so files the old
  * hand-written writer produced, raw tabs and all, still load; the writer always produces strict JSON.
  * A file that can't be parsed at all is never rewritten in place: startup sets it aside as
- * {@code settings.bad.json}. The launcher reads {@code callsign} from this file with a strict parser.
+ * {@code settings.bad.json}.
  */
 public final class ConfigStore {
 
@@ -255,6 +257,9 @@ public final class ConfigStore {
         }
         JsonObject settings = root.getAsJsonObject();
         List<KnownSettings.Setting> toPrompt = new ArrayList<>(readAll(known.program(), settings, config, notes));
+        if (!(settings.get(KnownSettings.CALLSIGN) instanceof JsonPrimitive saved && saved.isString())) {
+            splitCallsign(config, notes);
+        }
         Map<String, List<KnownSettings.Setting>> optionsToPrompt = new LinkedHashMap<>();
         for (ModemType type : modems.types()) {
             // Another modem's are only of interest once it is picked.
@@ -268,6 +273,25 @@ public final class ConfigStore {
         }
         settingsBase = settings;
         return new LoadResult(LoadState.LOADED, config, List.copyOf(toPrompt), optionsToPrompt, notes, strict);
+    }
+
+    /**
+     * Files of versions up to 0.0.122 have one callsign, for everything. In Pactor, it stays what it was on the air. As the
+     * other one, it also has to be what the modem takes there.
+     */
+    private void splitCallsign(AppConfig config, List<String> notes) {
+        String one = config.getPactorCallsign();
+        if (one.isEmpty()) {
+            return;
+        }
+        config.setCallsign(one);
+        config.setPactorCallsign(Callsign.withoutPacketParts(one));
+        ModemType modem = modems.type(config.getModem());
+        if (config.ownCalls().callsignProblem(modem.callsignUse() == null ? modems.types() : List.of(modem)) != null) {
+            config.setCallsign(Callsign.bare(one));
+        }
+        notes.add("The callsign was " + one + ". Now Callsign is " + config.getCallsign() + " and Pactor Callsign "
+                + config.getPactorCallsign());
     }
 
     /** Reads these settings into {@code config}. @return the ones to ask the user for */

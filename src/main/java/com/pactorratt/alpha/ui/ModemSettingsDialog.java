@@ -25,7 +25,8 @@ import java.util.Objects;
 
 /**
  * Which modem to use, and that modem's own options. Another modem can only be picked while disconnected.
- * Changing how the modem is reached disconnects it. Everything else takes effect at the next connect.
+ * Changing how the modem is reached disconnects it. Everything else takes effect at the next connect. Another modem may not
+ * take the user's callsigns, and then the user is told when it is saved.
  */
 public final class ModemSettingsDialog extends JDialog {
 
@@ -155,6 +156,7 @@ public final class ModemSettingsDialog extends JDialog {
         config.setModem(type.id());
         dispose();
         app.modemSettingsChanged(before, reconnects);
+        app.checkCallsigns(getOwner());
     }
 
     private static <T> boolean isChanged(OptionEditor<T> editor, OptionValues values) {

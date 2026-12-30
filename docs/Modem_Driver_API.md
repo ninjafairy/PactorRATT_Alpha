@@ -35,10 +35,11 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 | Type | What it is |
 |---|---|
-| `ModemType` | One kind of modem: what the program must know without a connection. Its ID, name, options, features, what is sure about FEC, tools, wording, and how to make a driver |
+| `ModemType` | One kind of modem: what the program must know without a connection. Its ID, name, options, features, what it takes as callsigns, what is sure about FEC, tools, wording, and how to make a driver |
 | `ModemDriver` | One connection to one modem, and everything it can be asked to do |
 | `ModemListener` | What a connected modem reports: text, a connect frame heard, link up, link down, call failed, FEC ended, FEC choices changed, state changed, connection lost |
 | `LinkState` | Mode, ISS or IRS, activity and speed. Any part is null when it isn't known, or when an event has no news of it |
+| `OwnCalls` | The user's two callsigns: one for Pactor, and one for anything else |
 | `OpenResult` | Connected (model, callsign read back), refused, failed or cancelled |
 | `Feature` | What only some modems can do |
 | `Fec`, `FecMode`, `FecAbility` | One way to send FEC (Pactor level, speed, cycle, repeats), one with a name of its own, and all that a modem can do |
@@ -52,6 +53,8 @@ The API grows as code moves, so it never has an action that no driver performs y
 | `ModemDrivers` | The list of modem types |
 
 **Opening.** The driver reaches the modem, checks it, then sets it up. A question to the user comes between the check and the setup, so "no" leaves the modem as it was. After a failed open the connection may stay up, so a monitor window can still show its traffic.
+
+**The user's callsigns.** `open` gets both (`OwnCalls`). Every modem has one for Pactor, and the program goes by that one everywhere else too. A modem that also has one for other modes, such as packet, says what it is for in `ModemType.callsignUse`. Without that, the user can't type it. `pactorCallsignProblem` and `callsignProblem` say in words for the user why the modem can't take one. The program asks them before it saves the settings, when another modem is picked, and before it connects. A driver checks again, and an empty callsign means that the modem keeps its own.
 
 **Closing.** `close(programExit)` says whether the program is ending, because the PK-232 turns UBIT 10 off only then. A driver takes the modem off the air before anything else. If the modem doesn't confirm that it has stopped, the driver warns the user to look at the radio and switch the modem off, except when the program is ending.
 
@@ -240,8 +243,8 @@ What the program sends, taken from the recordings in `src/test/resources/pk232-b
 
 | Action | Sent |
 |---|---|
-| Connect | Autobaud `*`, Host Mode entry if needed, `AE6` and four `MM`, all settings read, those set that aren't right already and each read back, `Pt`, `XOY` if XMIT enable on launch is set, the `[COMMANDS]` lines, then `Mf` (and `ML` if that is empty) and `XO` to read back. More in [Alpha_Init_Sequence.md](Alpha_Init_Sequence.md) |
-| Disconnect from the TNC menu, program exit | `TC`, `RC` if `OP` shows a call, link or FEC, up to 4 rounds. Then the TNC's own value for each setting that was changed, `HON` |
+| Connect | Autobaud `*`, Host Mode entry if needed, `AE6` and four `MM`, all settings read, `ML` and `Mf` with the user's callsigns, those set that aren't right already and each read back, `Pt`, `XOY` if XMIT enable on launch is set, the `[COMMANDS]` lines, then `Mf` (and `ML` if that is empty) and `XO` to read back. More in [Alpha_Init_Sequence.md](Alpha_Init_Sequence.md) |
+| Disconnect from the TNC menu, program exit | `TC`, `RC` if `OP` shows a call, link or FEC, up to 4 rounds. Then the TNC's own value for each setting that was changed except the two callsigns, `HON` |
 | Listen on / off | `PN` / `Pt` |
 | The end of a link in which text was sent | `TC`, because a TNC keeps what it hasn't sent and sends it to the next station. Not after an abort, which has a `TC` already |
 | Call | `PG` + callsign, with `!` in front for long path |

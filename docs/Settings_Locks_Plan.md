@@ -94,6 +94,7 @@ Nothing that was locked gets unlocked, unless a try shows that it can.
 | `EAS` `TRACE` | Locked | Locked until tried | Not known what the TNC sends in Pactor. It could show up as the other station's text |
 | `WORDOUT` | Locked | Locked, no effect | PactorRATT sends whole lines anyway |
 | `MYPTCALL` `ACRDISP` | Locked | Set elsewhere | Program settings, and the wrap columns in Modem settings |
+| `MYCALL` | Not shown, left alone | Set elsewhere, since 2026-12-30 | Program settings. Pactor doesn't use it, and packet does |
 | `UBIT 17` (PK-232) | Open | Locked | It doesn't make the TNC wait in Pactor: two real ones sent on top of the other station, once so late that PactorRATT took the FEC for over while it was still going out ([what was seen](Live_Test_Plan.md#pk-232-with-pk-232-2026-12-29)). The owner's decision after the try |
 | `SQUELCH` (PK-232) | Open | Locked | In Pactor it only counts with `UBIT 17` |
 | `UBIT 17` (PK-900) | Open | **Unlock first** | The TNC only starts sending when the channel is clear. With the threshold set wrong it never starts, and PactorRATT can't tell why. Its manual names Pactor for this, the PK-232's doesn't. Nobody has tried it |

@@ -113,7 +113,7 @@ class ModemLogTest {
         log.whenClosed(() -> closed[0]++);
         ModemDriver driver = log.watch(fake.driver(null));
         RecordingListener heard = new RecordingListener();
-        assertTrue(driver.open("N0AAA", new OptionValues(), new RecordingPrompts(true), heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(true), heard).connected());
         driver.call("N0BBB", true);
         fake.listener.linkUp("N0BBB", true);
         fake.listener.textReceived("hello\r");
@@ -126,7 +126,7 @@ class ModemLogTest {
         // It got through to the program as well.
         assertEquals(List.of("up N0BBB via LONGPATH"), heard.only("up"));
         List<String> lines = lines(log);
-        assertEquals("ASK  open(N0AAA, OptionValues, …, …)", lines.getFirst());
+        assertEquals("ASK  open(OwnCalls[callsign=, pactor=N0AAA], OptionValues, …, …)", lines.getFirst());
         assertTrue(lines.get(1).startsWith("DONE open in "), lines.get(1));
         assertEquals(List.of("NEWS linkUp(N0BBB, true)", "NEWS textReceived(hello\\r)"),
                 lines.stream().filter(line -> line.startsWith("NEWS")).toList());

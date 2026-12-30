@@ -11,6 +11,7 @@ import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.ModemOption;
 import com.pactorratt.alpha.modem.ModemType;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.SettingsBackup;
 import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.SettingsVisit.Difference;
@@ -366,7 +367,7 @@ public final class Ptc2Check {
             }, null, note -> {
             }));
             started = System.nanoTime();
-            OpenResult result = driver.open("N0AAA", options, PROMPTS, new Events());
+            OpenResult result = driver.open(OwnCalls.onlyPactor("N0AAA"), options, PROMPTS, new Events());
             callsign = result.callsign();
             if (cutAt != null) {
                 check("cut off after \"" + cutAt.strip() + "\": " + result.message().replace("\n", " "),

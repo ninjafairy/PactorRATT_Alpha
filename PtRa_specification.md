@@ -42,7 +42,7 @@ Station A and Station B each run PactorRATT_Alpha on a supported PK-232. A confi
 | Host protocol | Whatever the modem's driver uses. PK-232: Host Mode framing and commands |
 | UI | Swing, AIM 3.x spirit, main + connection windows |
 | Chat | ARQ App TX + Send + Flush ISS (Line/Message commit); Listen App TX + FEC; combined transcript |
-| Identity | One configured callsign written to `MYPTCALL` |
+| Identity | Two configured callsigns: one for Pactor (`MYPTCALL`), and one for what isn't Pactor (`MYCALL`), for a modem that has both |
 | Compat | Fingerprint check at `$0006..$0009` per `docs/Compat_Memory_Map.md` |
 | Packaging | Maven uberjar in a portable folder |
 | License | AGPL-3.0 |
@@ -92,8 +92,9 @@ Licensed amateur radio operators using PK-232 Pactor over HF (or compatible RF s
 
 ### 3.3 Callsign rules
 
-- **Local callsign:** single persistent Program/config setting (no SSID required in Alpha config UI).
-- On TNC init, write that value to `MYPTCALL` — Host mnemonic `Mf`. `MYCALL` is left alone.
+- **Pactor Callsign:** persistent Program setting. PactorRATT doesn't start without one. On TNC init, write it to `MYPTCALL` — Host mnemonic `Mf`. The rest of the program goes by it, and logs and lists leave out `/P` and the like.
+- **Callsign:** persistent Program setting, may be empty. On TNC init, write it to `MYCALL` — Host mnemonic `ML`. It fills in Pactor Callsign while that is empty, without an SSID or a second callsign. Not used with a modem that has only one callsign.
+- Both are checked against what the modem's manual allows, and both stay in the TNC after disconnect.
 - **Remote callsign:** typed in main window field, or chosen from Buddy / Heard / Mentioned lists; used with `PTConn` (`PG`).
 - Long path: main-window **LP:** (right of Listen; session-only). When checked, Connect reads **Connect Longpath** and outbound `PG` is prefixed with `!` unless the call already starts with `!`. The callsign field is not rewritten. Typing `!CALL` still works with LP off.
 
@@ -482,7 +483,8 @@ Program settings store reusable strings for “with text” actions (handover wi
 | PTHUFF | `PH` | OFF |
 | WORDOUT | `WO` | OFF |
 | Mode | `Pt` | Pactor standby |
-| MYPTCALL | `Mf` | From config |
+| MYCALL | `ML` | Callsign, unless empty |
+| MYPTCALL | `Mf` | Pactor Callsign |
 | ACRDisp / wrap | `AA` | Mirror configured wrap |
 
 Large “dump all TNC params on connect” UI is **not** Alpha; coded init only.
@@ -573,7 +575,8 @@ Note: Host Mode still sends `AWLEN 8` / `PARITY 0` on the TNC during Connect. Fi
 
 | Setting | Values / notes |
 |---|---|
-| Local callsign | String |
+| Callsign | String, may be empty |
+| Pactor Callsign | String |
 | Commit mode | Line (Enter commits line) or Message (Send commits compose) |
 | Listen on start | Boolean |
 | Debug log | Boolean |
@@ -669,7 +672,7 @@ Do not implement stubbed protocol behaviors by guessing.
 - [ ] GUI usable with no TNC
 - [ ] COM settings persist; Host session opens on supported unit
 - [ ] Compat hard-fail / warn-continue behaviors match §11
-- [ ] Callsign written to `ML` and `Mf`
+- [ ] Callsign written to `ML`, and Pactor Callsign to `Mf`
 - [ ] Listen window create/destroy; inactive during ARQ; restore after
 - [ ] ARQ connect from field or list; one active ARQ max; dead windows retained
 - [ ] Line/Message commit; IRS hold in App TX; ISS flush → grey transcript (stays grey)

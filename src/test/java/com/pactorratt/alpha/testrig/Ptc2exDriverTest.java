@@ -13,6 +13,7 @@ import com.pactorratt.alpha.modem.ModemParameter;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.SettingsBackup;
@@ -110,7 +111,7 @@ class Ptc2exDriverTest {
 
     private OpenResult open(ByteLink to) throws InterruptedException {
         driver = driver(to, folder);
-        return driver.open("n0aaa", options, prompts, heard);
+        return driver.open(OwnCalls.onlyPactor("n0aaa"), options, prompts, heard);
     }
 
     private static void await(String what, BooleanSupplier done) throws InterruptedException {
@@ -750,7 +751,7 @@ class Ptc2exDriverTest {
         assertEquals(List.of(), modem.commands);
         driver = driver(modem, folder);
         assertEquals(OpenResult.connected("PTC-IInet 4.0", "N0AAA"),
-                driver.open("N0AAA", options, new RecordingPrompts(true), heard));
+                driver.open(OwnCalls.onlyPactor("N0AAA"), options, new RecordingPrompts(true), heard));
         // Only a PTC-IIex is known to have it. Another could take it for the P of Packet.
         assertFalse(sent().contains("PT"));
     }
@@ -824,7 +825,7 @@ class Ptc2exDriverTest {
     @Test
     void aCallsignTheModemWouldCutOff() throws Exception {
         driver = driver(modem, folder);
-        assertEquals(OpenResult.Outcome.FAILED, driver.open("N0AAA/MOBILE", options, prompts, heard).outcome());
+        assertEquals(OpenResult.Outcome.FAILED, driver.open(OwnCalls.onlyPactor("N0AAA/MOBILE"), options, prompts, heard).outcome());
         assertEquals(List.of(), modem.typed);
         assertTrue(open().connected());
         assertThrows(IOException.class, () -> driver.call("N0AAA/MOBILE", false));
@@ -1006,7 +1007,7 @@ class Ptc2exDriverTest {
         SimPtc2 theirModem = new SimPtc2(air[1]).model("D");
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         link(other, theirs);
         assertEquals("P-II 100", heard.states.stream().filter(s -> s.speed() != null).toList().getLast().speed().label());
@@ -1036,7 +1037,7 @@ class Ptc2exDriverTest {
         SimPtc2 theirModem = new SimPtc2(air[1]).model("D");
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         other.call("N0AAA", false);
         await("the link", () -> heard.only("up").size() == 1 && theirs.only("up").size() == 1);
@@ -1063,7 +1064,7 @@ class Ptc2exDriverTest {
                 () -> theirTnc, null, note -> {
         }));
         drivers.add(other);
-        assertTrue(other.open("N0BBB", new OptionValues(), prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), new OptionValues(), prompts, theirs).connected());
         assertTrue(open().connected());
         link(other, theirs);
         assertEquals("P-I 100", heard.states.stream().filter(s -> s.speed() != null).toList().getLast().speed().label());

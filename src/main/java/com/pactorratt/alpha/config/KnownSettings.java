@@ -49,6 +49,13 @@ import java.util.function.Function;
  */
 public final class KnownSettings {
 
+    static final String CALLSIGN = "packetCallsign";
+    /**
+     * Under the name of the only callsign there was up to 0.0.122. Such a version sends it in Pactor, so it has the right one
+     * when the user goes back to it.
+     */
+    static final String PACTOR_CALLSIGN = "callsign";
+
     public enum Kind { PROMPT, SILENT }
 
     /** Result of reading one setting from the file. */
@@ -246,8 +253,11 @@ public final class KnownSettings {
 
     private static List<Setting> programSettings(ModemDrivers modems) {
         return List.of(
-            text("callsign", Kind.PROMPT, "Local callsign", Editor.TEXT,
+            // SILENT: without a Pactor callsign there is a window of its own at startup, and it asks for both.
+            text(CALLSIGN, Kind.SILENT, "Callsign", Editor.NONE,
                     AppConfig::getCallsign, AppConfig::setCallsign),
+            text(PACTOR_CALLSIGN, Kind.SILENT, "Pactor Callsign", Editor.NONE,
+                    AppConfig::getPactorCallsign, AppConfig::setPactorCallsign),
             new Setting("modem", null, Kind.SILENT, "Modem (this version doesn't have the saved one)",
                     Editor.MODEM,
                     (c, v) -> {

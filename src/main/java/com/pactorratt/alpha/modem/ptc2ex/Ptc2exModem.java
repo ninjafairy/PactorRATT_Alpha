@@ -182,6 +182,12 @@ public final class Ptc2exModem implements ModemType {
         return PORT.notReady(options);
     }
 
+    @Override
+    public String pactorCallsignProblem(String callsign) {
+        return Ptc2exModemDriver.CALLSIGN.matcher(callsign).matches() ? null
+                : "The PTC-IIex takes callsigns of 2 to 8 characters: letters, digits, / and -.";
+    }
+
     /**
      * Not {@link Feature#CONNECT_FRAMES}: the modem hears others calling, but the manual mentions that only for its
      * prompt (6.49). In Hostmode, a PTC-II and a PTC-IIe never say so. That was tried with every setting that could

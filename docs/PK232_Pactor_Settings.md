@@ -53,25 +53,34 @@ Which settings matter for Pactor, and which firmware has them. Read on 2026-12-2
 
 ## Settings PactorRATT sets itself
 
-`MYPTCALL` from the user's callsign, and `ACRDISP` from the wrap columns. `HPOLL` `EAS` `WORDOUT` `TRACE` `WIDESHFT` `ARXTOR` `UBIT 17` `SQUELCH` off. `UBIT 10` and `UBIT 11` on. The characters it sends as commands to their factory values: `RECEIVE` `$04`, `PTOVER` `$1A`, `CWID` `$06`, `HEREIS` `$02`, `TIME` `$14`, `CANLINE` `$18`.
+`MYCALL` and `MYPTCALL` from the user's [two callsigns](#the-two-callsigns), and `ACRDISP` from the wrap columns. `HPOLL` `EAS` `WORDOUT` `TRACE` `WIDESHFT` `ARXTOR` `UBIT 17` `SQUELCH` off. `UBIT 10` and `UBIT 11` on. The characters it sends as commands to their factory values: `RECEIVE` `$04`, `PTOVER` `$1A`, `CWID` `$06`, `HEREIS` `$02`, `TIME` `$14`, `CANLINE` `$18`.
 
-Only what isn't like this already is sent. All of it is put back at disconnect. An empty `MYPTCALL` reads as `none`, in small letters, and only a space empties it: `Mf` and a space. `Mfnone`, `MfNONE` and `Mf%` make a callsign of the word or sign. Seen on a real 7.0a and 7.2 on 2026-12-28. Test builds up to on-air-test3 left `NONE` as the callsign, so the driver takes that for none too.
+Only what isn't like this already is sent. All of it but the two callsigns is put back at disconnect. An empty `MYPTCALL` reads as `none`, in small letters, and only a space empties it: `Mf` and a space. `Mfnone`, `MfNONE` and `Mf%` make a callsign of the word or sign. Seen on a real 7.0a and 7.2 on 2026-12-28. Test builds up to on-air-test3 left `NONE` as the callsign, so the driver takes that for none too.
 
-### The callsign
+### The two callsigns
 
-`MYCALL` is left alone. It is for packet and the Morse ID. For Pactor all four firmware versions use `MYPTCALL`, and only when that is empty do they copy the 6 characters of `MYCALL` into it, without the SSID.
+`MYCALL` is for packet and the Morse ID. For Pactor all four firmware versions use `MYPTCALL`, and only when that is empty do they copy the 6 characters of `MYCALL` into it, without the SSID.
 
 | | `MYCALL` | `MYPTCALL` |
 |---|---|---|
-| Characters | 6 and an SSID | 8. The manuals of the PK-232 and PK-900 give no number, the DSP-2232's says 8, and the PK-232's firmware sends 8 at most. A real 7.0a and 7.2 take 8 and refuse 9 (status 04) |
+| **Settings → Program** | Callsign, `packetCallsign` in `settings.json` | Pactor Callsign, `callsign`. Versions up to 0.0.122 only read this one, and send it in Pactor |
+| Characters | 6 letters and digits with at least one letter, and an SSID from 0 to 15. One of 0 isn't shown | 8. The manuals of the PK-232 and PK-900 give no number, the DSP-2232's says 8, and the PK-232's firmware sends 8 at most. A real 7.0a and 7.2 take 8 and refuse 9 (status 04) |
 | Punctuation | Only the dash of the SSID | Any, as in `K6RFK/ZL` |
-| A callsign for each radio port, `N7ML/N7ML-1` | On a PK-900 | No |
+| A callsign for each radio port, `N7ML/N7ML-1` | On a PK-900. A single one is for port 1, and port 2 keeps its own | No |
+| New from the factory | `PK232`, or `PK900/PK900` | By the manuals `PK232` or `PK900`. Real PK-232s have none |
 
-So at connect, in the drivers of the PK-232 and PK-900 (`PactorCall`):
+**Since 2026-12-30** the program has a setting for each, and the drivers of the PK-232 and PK-900 set both at connect (`TncInitializer.setCallsigns`, with the limits in `Calls`):
 
-- The same call twice, with or without SSIDs, is trimmed to one, and a message says so. The saved setting stays as it was typed.
-- More than 8 characters stops the connect with a message. A station with more than 8 isn't called either: `PTCONN` takes 1 to 8.
-- Other modems have other limits, so Program settings takes any callsign.
+- **Both stay in the TNC** after disconnect, because nothing PactorRATT does uses `MYCALL`. It only matters to what uses the TNC afterwards. The backup of the first connect still has the callsigns from before.
+- Callsign can be empty. Then `MYCALL` is left alone. Pactor Callsign can't.
+- While Pactor Callsign is empty, it is filled in from Callsign as the user types: `AA6DW/AA6DW` becomes `AA6DW`, and `KJ7RBS-7` becomes `KJ7RBS` (`Callsign.bare`). After that it only changes when the user changes it.
+- What the modem can't take is refused in Program settings, at connect, and with a message when another modem is picked (`ModemType.callsignProblem` and `pactorCallsignProblem`). Nothing is cut off or trimmed at connect any more.
+- Everything else in the program goes by Pactor Callsign. Logs, on-air reports and the lists of heard stations use it without `/P` and the like.
+- `MYCALL` can't be the same as `MYMAIL`, and on a PK-900 as `MYGATE`. If the TNC refuses it, a message says so and the connect goes on. If it refuses `MYPTCALL`, the message says not to transmit.
+- A station with more than 8 characters isn't called: `PTCONN` takes 1 to 8.
+- A `settings.json` from before has one callsign for both. It becomes Pactor Callsign without SSIDs or the same call again, and stays in Callsign if `MYCALL` takes it (`ConfigStore.splitCallsign`).
+
+From 2026-12-28 to then only `MYPTCALL` was set, and before that both were set to the same.
 
 ## How Host Mode shows them
 

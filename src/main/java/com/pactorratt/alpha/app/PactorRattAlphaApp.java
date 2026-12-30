@@ -4,7 +4,9 @@ import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.onair.ReportServer;
+import com.pactorratt.alpha.radio.Callsign;
 import com.pactorratt.alpha.serial.SerialPortService;
+import com.pactorratt.alpha.ui.CallsignDialog;
 import com.pactorratt.alpha.ui.MainWindow;
 import com.pactorratt.alpha.ui.MissingSettingsDialog;
 import com.pactorratt.alpha.ui.StartupWarningDialog;
@@ -123,7 +125,7 @@ public final class PactorRattAlphaApp {
         AppConfig config = loaded.config();
 
         status.setWaitingForUserInput(true);
-        if (!StartupWarningDialog.confirmContinue(config.getCallsign(),
+        if (!StartupWarningDialog.confirmContinue(Callsign.bare(config.getPactorCallsign()),
                 modems.type(config.getModem()).startupWarning())) {
             return Started.CANCELLED;
         }
@@ -140,6 +142,14 @@ public final class PactorRattAlphaApp {
         } else if (loaded.state() == ConfigStore.LoadState.LOADED && !loaded.toPrompt().isEmpty()) {
             status.setWaitingForUserInput(true);
             if (!MissingSettingsDialog.ask(config, loaded, configStore, modems)) {
+                return Started.CANCELLED;
+            }
+            saved = true;
+            status.setWaitingForUserInput(false);
+        }
+        if (config.getPactorCallsign().isEmpty()) {
+            status.setWaitingForUserInput(true);
+            if (!CallsignDialog.ask(config, configStore, modems)) {
                 return Started.CANCELLED;
             }
             saved = true;

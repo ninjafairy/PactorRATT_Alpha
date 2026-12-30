@@ -5,6 +5,7 @@ import com.pactorratt.alpha.modem.LinkState;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.dragon.DragonModem;
@@ -71,7 +72,7 @@ class ScsStatusNewsTest {
         TestLink port = dragon != null ? dragon : modem;
         driver = kind.type.driver(new DriverContext(new DebugLog(folder), folder, () -> port, null, note -> {
         }));
-        var result = driver.open("N0AAA", new OptionValues(), new RecordingPrompts(true), heard);
+        var result = driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), new RecordingPrompts(true), heard);
         assertTrue(result.connected(), result.message());
     }
 

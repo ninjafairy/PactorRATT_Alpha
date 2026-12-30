@@ -61,7 +61,7 @@ class SettingsEditorTest {
         assumeFalse(GraphicsEnvironment.isHeadless());
         AppConfig config = new AppConfig();
         config.setModem(Ptc2Modem.ID);
-        config.setCallsign("N0AAA");
+        config.setPactorCallsign("N0AAA");
         config.setDebugLogEnabled(true);
         config.modemOptions(Ptc2Modem.ID).set(Ptc2Modem.PORT.port, "COM99");
         ModemDrivers all = new ModemDrivers(List.of(new Ptc2Modem()), () -> modem);
@@ -341,7 +341,7 @@ class SettingsEditorTest {
             return null;
         });
         JDialog elsewhere = setting(editor, "MYCALL");
-        assertEquals("Set your callsign under Settings → Program.", find(elsewhere, JTextArea.class, "why").getText());
+        assertEquals("It is Pactor Callsign under Settings → Program.", find(elsewhere, JTextArea.class, "why").getText());
         onScreen(() -> {
             button(elsewhere, "Close").doClick(0);
             button(editor, "Close").doClick(0);

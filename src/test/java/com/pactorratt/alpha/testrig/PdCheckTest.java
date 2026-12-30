@@ -6,6 +6,7 @@ import com.pactorratt.alpha.modem.FecMode;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.ToolHost;
@@ -77,7 +78,7 @@ class PdCheckTest {
         driver = new Pk232Modem().driver(new DriverContext(new DebugLog(folder), folder,
                 () -> new RigLink(port -> tnc, capture), null, note -> {
         }));
-        assertTrue(driver.open("N0AAA", new OptionValues(), prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), prompts, heard).connected());
     }
 
     /** What was sent since the last time the driver opened, after the setup and without what puts the settings back. */

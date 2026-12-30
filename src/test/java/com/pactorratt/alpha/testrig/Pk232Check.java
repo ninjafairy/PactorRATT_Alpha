@@ -9,6 +9,7 @@ import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.SettingsBackup;
 import com.pactorratt.alpha.modem.SettingsVisit;
 import com.pactorratt.alpha.modem.SettingsVisit.Difference;
@@ -31,7 +32,8 @@ import java.util.TreeMap;
 
 /**
  * Tries how the driver handles the settings of one real PK-232 or PK-900, with no other station: that it understands all
- * of them, that Host Mode really changes each, and that the TNC has its own back at the end, also after crashes.
+ * of them, that Host Mode really changes each, and that the TNC has its own back at the end, also after crashes. The callsigns
+ * have to stay in it after each connection. It gets its own at the very end.
  * Nothing is transmitted. {@code testStations.ps1 -CheckPk232 COM13}
  *
  * <p>The debug log in the output folder has every command and answer, and {@code capture.log} every byte.
@@ -58,6 +60,8 @@ public final class Pk232Check {
     private final ModemType type;
     private final Path files;
     private final OptionValues options = new OptionValues();
+    /** What the driver sets. The slash may only be in the one for Pactor. */
+    private final OwnCalls calls;
     private final List<String> warnings = new ArrayList<>();
     /** Says no to anything that needs the user. */
     private final ModemPrompts prompts = new ModemPrompts() {
@@ -95,6 +99,7 @@ public final class Pk232Check {
 
     private Pk232Check(String port, Path out, boolean pk900) throws IOException {
         type = pk900 ? new Pk900Modem() : new Pk232Modem();
+        calls = new OwnCalls(pk900 ? "N0AAA/N0AAA-7" : "N0AAA-7", "N0AAA/P");
         this.out = out;
         files = Files.createDirectories(out.resolve("modems").resolve(type.folder()));
         capture = new CaptureLog(out.resolve(StationMain.CAPTURE));
@@ -117,8 +122,25 @@ public final class Pk232Check {
     private void run() throws Exception {
         init("");
         ModemDriver driver = open("1 connect");
-        Map<String, String> own = ownNow();
-        say("  its own settings: " + own);
+        Map<String, String> before = ownNow();
+        say("  its own settings: " + before);
+        try {
+            tryAll(driver, before);
+        } finally {
+            start("9 its own callsigns");
+            PkCallsigns.before(type, out).own().forEach((name, value) -> say("  " + name + " " + value));
+            new PkCallsigns(type, out, before).putBack(options, this::port, prompts);
+            log.close();
+        }
+        compare(before);
+    }
+
+    /** @param before what the TNC had */
+    private void tryAll(ModemDriver driver, Map<String, String> before) throws Exception {
+        // What it should have from now on, whenever nothing is connected.
+        Map<String, String> own = new TreeMap<>(before);
+        own.put(PkCallsigns.PACKET, calls.callsign());
+        own.put(PkCallsigns.PACTOR, calls.pactor());
         check("standby with Listen off", driver.linkState().mode() == LinkState.Mode.STANDBY);
         driver.setListen(true);
         check("Listen", driver.linkState().mode() == LinkState.Mode.LISTEN);
@@ -235,27 +257,29 @@ public final class Pk232Check {
     }
 
     private DriverContext context() {
-        return new DriverContext(log, out, () -> {
-            ByteLink made = new RigLink(name -> simulated != null ? simulated : new SerialPortService(), capture);
-            made.addByteListener((transmit, data, offset, length) -> {
-                String text = cutAt;
-                if (transmit && text != null
-                        && new String(data, offset, length, StandardCharsets.ISO_8859_1).contains(text)) {
-                    cutAt = null;
-                    made.close();
-                }
-            });
-            link = made;
-            return made;
-        }, null, note -> {
+        return new DriverContext(log, out, this::port, null, note -> {
         });
+    }
+
+    private ByteLink port() {
+        ByteLink made = new RigLink(name -> simulated != null ? simulated : new SerialPortService(), capture);
+        made.addByteListener((transmit, data, offset, length) -> {
+            String text = cutAt;
+            if (transmit && text != null
+                    && new String(data, offset, length, StandardCharsets.ISO_8859_1).contains(text)) {
+                cutAt = null;
+                made.close();
+            }
+        });
+        link = made;
+        return made;
     }
 
     private ModemDriver open(String title) throws Exception {
         start(title);
         ModemDriver driver = type.driver(context());
         long started = System.nanoTime();
-        OpenResult result = driver.open("N0AAA", options, prompts, heard);
+        OpenResult result = driver.open(calls, options, prompts, heard);
         check("connected in " + (System.nanoTime() - started) / 1_000_000 + " ms. " + result.message().replace("\n", " "),
                 result.connected());
         if (!result.connected()) {
@@ -285,7 +309,7 @@ public final class Pk232Check {
         start(title);
         cutAt = at;
         ModemDriver driver = type.driver(context());
-        OpenResult result = driver.open("N0AAA", options, prompts, heard);
+        OpenResult result = driver.open(calls, options, prompts, heard);
         check("cut off at " + at + ": " + result.message().replace("\n", " "), cutAt == null && !result.connected());
         cutAt = null;
         driver.close(false);

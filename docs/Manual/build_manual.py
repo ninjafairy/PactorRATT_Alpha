@@ -1273,7 +1273,7 @@ def check_text(path: Path) -> None:
         "Disc. when finished",
         "Version",
         "Longpath?",
-        "MYCall:",
+        "Pactor call:",
         "Contents",
         "Operator Manual",
     ]

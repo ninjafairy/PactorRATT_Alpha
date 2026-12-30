@@ -272,9 +272,9 @@ public final class MainWindow extends JFrame {
         }
         String mycall = app.tncMycall();
         if (online && mycall != null && !mycall.isBlank()) {
-            mycallLabel.setText("MYCall: " + mycall);
+            mycallLabel.setText("Pactor call: " + mycall);
         } else {
-            mycallLabel.setText("MYCall: connect to tnc");
+            mycallLabel.setText("Pactor call: connect to tnc");
         }
         connectButton.setEnabled(online && !app.isXmitInhibited());
         listenToggle.setEnabled(online);
@@ -537,7 +537,7 @@ public final class MainWindow extends JFrame {
         top.setBackground(UiColors.PANEL_BG);
         modeLabel.setFont(modeLabel.getFont().deriveFont(Font.BOLD));
         mycallLabel.setFont(modeLabel.getFont());
-        mycallLabel.setText("MYCall: connect to tnc");
+        mycallLabel.setText("Pactor call: connect to tnc");
         callingLabel.setVisible(false);
         cancelCallingButton.setVisible(false);
         cancelCallingButton.addActionListener(e -> app.cancelOutboundCall());

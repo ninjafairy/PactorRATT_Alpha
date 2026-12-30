@@ -36,7 +36,7 @@ One JSON object for one station, in UTF-8 without a byte order mark. Every field
 
 | Field | What it is |
 |---|---|
-| `callsign` | The user's own, in capitals: 3 to 16 of `A-Z`, `0-9` and `/`, with at least one letter and one digit |
+| `callsign` | The user's own, in capitals: 3 to 16 of `A-Z`, `0-9` and `/`, with at least one letter and one digit. PactorRATT leaves out `/P` and the like, so it sends `N7ML` for `N7ML/P` |
 | `station` | 8 random characters of `A-Z`, `a-z` and `0-9`. Upper and lower case count as different. Made once for each copy of PactorRATT and then kept, also through updates. It tells two stations with the same callsign apart |
 | `cf_khz` | A number: the center of the signal in kHz, to 1 Hz at most. It is the dial frequency plus the middle of the modem's two tones, for a radio on USB |
 | `activity` | One of the texts below, at most 40 characters |

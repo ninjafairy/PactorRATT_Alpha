@@ -44,7 +44,7 @@ class UntestedModemTest {
         fake.answers.countDown();
         AppConfig config = new AppConfig();
         config.setModem("fake");
-        config.setCallsign("N0AAA");
+        config.setPactorCallsign("N0AAA");
         ModemDrivers all = FakeModem.only(fake);
         app = new AppController(folder, new ConfigStore(folder, all), config, all);
     }

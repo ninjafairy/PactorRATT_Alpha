@@ -15,6 +15,7 @@ import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.pk900.Pk900Modem;
 import com.pactorratt.alpha.radio.Frequency;
+import com.pactorratt.alpha.serial.SerialPortService;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -23,8 +24,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -106,6 +109,8 @@ final class Rig {
     private Setup current;
     /** Those that have been asked about their untested modem since they were started. */
     private final Set<Station> agreed = new HashSet<>();
+    /** What real PK modems had before this run. */
+    private final Map<Station, PkCallsigns> ownCallsigns = new HashMap<>();
 
     Rig(Station a, Station b, String portA, String portB, Kind modemA, Kind modemB, int baud, boolean real,
         ReportCatcher reports) {
@@ -173,13 +178,11 @@ final class Rig {
         ConfigStore store = new ConfigStore(s.folder, ModemDrivers.builtIn(() -> null));
         AppConfig config = new AppConfig();
         config.setCallsign(s.call);
+        config.setPactorCallsign(s.call);
         Kind kind = s == a ? modemA : modemB;
         config.setModem(kind.id);
         OptionValues modem = config.modemOptions(kind.id);
-        set(kind.type, modem, "comPort", setup.badPort() ? NO_SUCH_PORT : port);
-        if (baud != 0) {
-            set(kind.type, modem, "baudRate", baud);
-        }
+        reachedOn(setup.badPort() ? NO_SUCH_PORT : port, kind, modem);
         if (kind.isAea()) {
             set(kind.type, modem, Pk232Modem.XMIT_ENABLE_ON_LAUNCH.key(), setup.xmitEnable());
         }
@@ -230,6 +233,13 @@ final class Rig {
         macros.add(MACRO, lines);
     }
 
+    private void reachedOn(String port, Kind kind, OptionValues modem) {
+        set(kind.type, modem, "comPort", port);
+        if (baud != 0) {
+            set(kind.type, modem, "baudRate", baud);
+        }
+    }
+
     /** Safe, because each of these options has the type its value is given with here. */
     @SuppressWarnings("unchecked")
     private static void set(ModemType type, OptionValues values, String key, Object value) {
@@ -276,6 +286,36 @@ final class Rig {
             pressConnect(s);
             s.waitFor("TNC connection", 60, Station.State::connected);
         }
+        Kind kind = s == a ? modemA : modemB;
+        if (real && kind.isAea() && !ownCallsigns.containsKey(s)) {
+            try {
+                ownCallsigns.put(s, PkCallsigns.before(kind.type, ConfigStore.configDir(s.folder)));
+            } catch (IOException e) {
+                throw new Station.Failed("the callsigns that " + s.name + "'s TNC had can't be read: " + e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Gives real PK modems the callsigns they had before the run. Only once both stations have ended.
+     *
+     * @return what went wrong
+     */
+    List<String> putCallsignsBack() throws InterruptedException {
+        List<String> problems = new ArrayList<>();
+        for (Map.Entry<Station, PkCallsigns> one : ownCallsigns.entrySet()) {
+            Station s = one.getKey();
+            OptionValues modem = new OptionValues();
+            reachedOn(s == a ? portA : portB, s == a ? modemA : modemB, modem);
+            try {
+                one.getValue().putBack(modem, SerialPortService::new, new PtcDelays.Said());
+                System.out.println("      " + s.name + "'s TNC has its own callsigns again: " + one.getValue().own());
+            } catch (IOException e) {
+                problems.add(s.name + "'s TNC still has the callsign " + s.call + " instead of its own, " + one.getValue().own()
+                        + ". Connect it in PactorRATT with your own callsign. " + e.getMessage());
+            }
+        }
+        return problems;
     }
 
     void disconnect(Station s) {

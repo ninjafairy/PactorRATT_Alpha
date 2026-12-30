@@ -14,6 +14,7 @@ import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemPrompts;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.SettingsBackup;
@@ -106,7 +107,7 @@ class Ptc3usbDriverTest {
 
     private OpenResult open() throws InterruptedException {
         driver = driver(modem, folder);
-        return driver.open("n0aaa", options, prompts, heard);
+        return driver.open(OwnCalls.onlyPactor("n0aaa"), options, prompts, heard);
     }
 
     private static void await(String what, BooleanSupplier done) throws InterruptedException {
@@ -269,7 +270,7 @@ class Ptc3usbDriverTest {
                 });
         driver = driver(modem, folder);
         assertEquals("warn", assertThrows(InterruptedException.class,
-                () -> driver.open("N0AAA", options, closing, heard)).getMessage());
+                () -> driver.open(OwnCalls.onlyPactor("N0AAA"), options, closing, heard)).getMessage());
         assertEquals(own, modem.settings());
         assertFalse(modem.isInHostmode());
         assertFalse(modem.isOpen());
@@ -666,7 +667,7 @@ class Ptc3usbDriverTest {
         assertEquals(List.of(), modem.commands);
         driver = driver(modem, folder);
         assertEquals(OpenResult.connected("PTC-IInet 4.0", "N0AAA"),
-                driver.open("N0AAA", options, new RecordingPrompts(true), heard));
+                driver.open(OwnCalls.onlyPactor("N0AAA"), options, new RecordingPrompts(true), heard));
     }
 
     // ---- Pactor-III
@@ -699,7 +700,7 @@ class Ptc3usbDriverTest {
         SimPtc2 odd = new SimPtc2(air[0]).model("L");
         odd.set("MYLEVEL", "3");
         driver = driver(odd, folder);
-        assertTrue(driver.open("N0AAA", options, prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard).connected());
         assertEquals("2", odd.get("MYLEVEL"));
         assertTrue(driver.fec().custom().stream().noneMatch(fec -> fec.level() == 3));
         assertThrows(IOException.class, () -> driver.sendFec("no", new Fec(3, 1, Cycle.SHORT, 1)));
@@ -767,7 +768,7 @@ class Ptc3usbDriverTest {
                 return "";
             }
         }, folder);
-        OpenResult result = driver.open("N0AAA", options, prompts, heard);
+        OpenResult result = driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard);
         assertEquals(OpenResult.Outcome.FAILED, result.outcome());
         assertTrue(result.message().startsWith("COM port not found: COM13.\n" + WHAT_TO_CHECK), result.message());
         assertFalse(Files.exists(folder.resolve(FILES)));
@@ -813,7 +814,7 @@ class Ptc3usbDriverTest {
     @Test
     void aCallsignTheModemWouldCutOff() throws Exception {
         driver = driver(modem, folder);
-        assertEquals(OpenResult.Outcome.FAILED, driver.open("N0AAA/MOBILE", options, prompts, heard).outcome());
+        assertEquals(OpenResult.Outcome.FAILED, driver.open(OwnCalls.onlyPactor("N0AAA/MOBILE"), options, prompts, heard).outcome());
         assertEquals(List.of(), modem.typed);
         assertTrue(open().connected());
         assertThrows(IOException.class, () -> driver.call("N0AAA/MOBILE", false));
@@ -995,7 +996,7 @@ class Ptc3usbDriverTest {
         SimPtc2 theirModem = ptc3usb(air[1]);
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         link(other, theirs);
         assertEquals("P-III SL1", heard.states.stream().filter(s -> s.speed() != null).toList().getLast().speed()
@@ -1026,7 +1027,7 @@ class Ptc3usbDriverTest {
         SimPtc2 theirModem = ptc3usb(air[1]);
         RecordingListener theirs = new RecordingListener();
         ModemDriver other = driver(theirModem, Files.createDirectory(folder.resolve("other")));
-        assertTrue(other.open("N0BBB", options, prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), options, prompts, theirs).connected());
         assertTrue(open().connected());
         other.call("N0AAA", false);
         await("the link", () -> heard.only("up").size() == 1 && theirs.only("up").size() == 1);
@@ -1053,7 +1054,7 @@ class Ptc3usbDriverTest {
                 () -> theirTnc, null, note -> {
         }));
         drivers.add(other);
-        assertTrue(other.open("N0BBB", new OptionValues(), prompts, theirs).connected());
+        assertTrue(other.open(OwnCalls.onlyPactor("N0BBB"), new OptionValues(), prompts, theirs).connected());
         assertTrue(open().connected());
         link(other, theirs);
         assertEquals("P-I 100", heard.states.stream().filter(s -> s.speed() != null).toList().getLast().speed().label());

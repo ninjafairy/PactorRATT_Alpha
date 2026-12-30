@@ -3,6 +3,7 @@ package com.pactorratt.alpha.config;
 import com.pactorratt.alpha.modem.FakeModem;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -15,6 +16,8 @@ import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -140,7 +143,7 @@ class ConfigStoreTest {
         writeSettings(settings.toString());
         ConfigStore store = new ConfigStore(root, MODEMS);
         ConfigStore.LoadResult loaded = store.read();
-        loaded.config().setCallsign("n0call");
+        loaded.config().setPactorCallsign("n0call");
         store.save(loaded.config());
 
         JsonObject saved = parseStrictly(Files.readString(settingsFile(), StandardCharsets.UTF_8)).getAsJsonObject();
@@ -167,7 +170,7 @@ class ConfigStoreTest {
     @Test
     void unreadableValuesPromptOrFallBackByMark() throws IOException {
         JsonObject settings = complete();
-        settings.addProperty("callsign", 123);               // not a string
+        settings.addProperty("callsign", 123);               // silent, not a string: asked for in a window of its own
         settings.addProperty("baudRate", "9600");            // string, not a number
         settings.addProperty("listenOnStart", "yes");        // not a boolean
         settings.addProperty("wrapColumns", 80.5);           // not a whole number
@@ -178,7 +181,7 @@ class ConfigStoreTest {
         settings.addProperty("outgoingText", "#GGGGGG");     // silent, bad colour
         ConfigStore.LoadResult loaded = read(settings);
 
-        assertEquals(List.of("callsign", "commitMode", "listenOnStart", "baudRate", "dataBits", "parity", "wrapColumns"),
+        assertEquals(List.of("commitMode", "listenOnStart", "baudRate", "dataBits", "parity", "wrapColumns"),
                 keys(loaded.toPrompt()));
         AppConfig config = loaded.config();
         assertEquals(9600, pk232(loaded).get(Pk232Modem.PORT.baud));
@@ -208,6 +211,63 @@ class ConfigStoreTest {
             settings.add("modem", other);
             assertEquals(List.of("modem"), keys(read(settings).toPrompt()), () -> "for " + other);
         }
+    }
+
+    // ---- the two callsigns
+
+    /** A PK-900 with one for each radio port keeps both. A PK-232 can't have that, and nothing but Pactor can have /P. */
+    @ParameterizedTest
+    @CsvSource({"KJ7RBS, pk232, KJ7RBS, KJ7RBS", "KJ7RBS-7, pk232, KJ7RBS-7, KJ7RBS", "AA6DW/AA6DW, pk232, AA6DW, AA6DW",
+            "AA6DW/AA6DW, pk900, AA6DW/AA6DW, AA6DW", "AA6DW/AA6DW-1, pk900, AA6DW/AA6DW-1, AA6DW",
+            "N7ML/P, pk900, N7ML, N7ML/P", "ZL/K6RFK, pk232, K6RFK, ZL/K6RFK", "AA6DW/AA6DW, ptc2e, AA6DW/AA6DW, AA6DW",
+            "N7ML/P, dxp38, N7ML, N7ML/P", "WX2BBB/QRP, pk232, WX2BBB, WX2BBB/QRP"})
+    void theCallsignOfAnOlderFileBecomesTwo(String old, String modem, String callsign, String pactor) throws IOException {
+        JsonObject settings = complete();
+        settings.remove("packetCallsign");
+        settings.addProperty("callsign", old);
+        settings.addProperty("modem", modem);
+        ConfigStore.LoadResult loaded = read(settings);
+        assertEquals(new OwnCalls(callsign, pactor), loaded.config().ownCalls());
+        assertTrue(loaded.notes().contains("The callsign was " + old + ". Now Callsign is " + callsign + " and Pactor Callsign "
+                + pactor), () -> "" + loaded.notes());
+        // Whatever becomes of the other one later, this one stays.
+        ConfigStore store = new ConfigStore(root, MODEMS);
+        loaded.config().setCallsign("N0CALL");
+        store.save(loaded.config());
+        assertEquals(new OwnCalls("N0CALL", pactor), new ConfigStore(root, MODEMS).read().config().ownCalls());
+    }
+
+    /** Startup asks for it then, because {@link AppConfig#getPactorCallsign} is empty. */
+    @Test
+    void withoutACallsignThereIsNoPactorCallsignEither() throws IOException {
+        JsonObject settings = complete();
+        settings.remove("packetCallsign");
+        assertEquals(new OwnCalls("", ""), read(settings).config().ownCalls());
+        // Taken out by hand: what the file has counts.
+        settings.addProperty("packetCallsign", "N0AAA");
+        assertEquals(new OwnCalls("N0AAA", ""), read(settings).config().ownCalls());
+        settings.addProperty("packetCallsign", 7);
+        settings.addProperty("callsign", "N0AAA");
+        assertEquals(new OwnCalls("N0AAA", "N0AAA"), read(settings).config().ownCalls());
+    }
+
+    /** Versions up to 0.0.122 only read {@code callsign}, and send it in Pactor. The user can go back to one. */
+    @Test
+    void anOlderVersionHasThePactorCallsign() throws IOException {
+        ConfigStore store = new ConfigStore(root, MODEMS);
+        AppConfig config = store.read().config();
+        config.setCallsign("KJ7RBS-7");
+        config.setPactorCallsign("KJ7RBS");
+        store.save(config);
+        JsonObject saved = parseStrictly(Files.readString(settingsFile(), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("KJ7RBS", saved.get("callsign").getAsString());
+        assertEquals("KJ7RBS-7", saved.get("packetCallsign").getAsString());
+        // It keeps what it doesn't know. What the user changed there is what goes on the air here too.
+        saved.addProperty("callsign", "N0CALL");
+        assertEquals(new OwnCalls("KJ7RBS-7", "N0CALL"), read(saved).config().ownCalls());
+        // Without a Callsign, there is none from the older version either.
+        saved.addProperty("packetCallsign", "");
+        assertEquals(new OwnCalls("", "N0CALL"), read(saved).config().ownCalls());
     }
 
     // ---- a second modem
@@ -277,7 +337,7 @@ class ConfigStoreTest {
         assertEquals(1, loaded.config().getCqRepeat());
         assertEquals(AppConfig.MIN_TEXT_SIZE, loaded.config().getTextSize());
         assertEquals(72, pk232(loaded).get(Pk232Modem.WRAP_COLUMNS));
-        assertEquals("KJ7RBS", loaded.config().getCallsign());
+        assertEquals("KJ7RBS", loaded.config().getPactorCallsign());
     }
 
     @Test

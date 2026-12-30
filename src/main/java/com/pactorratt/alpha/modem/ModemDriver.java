@@ -29,12 +29,13 @@ public interface ModemDriver {
      * <p>Unless the result is connected, the connection may still be open, so its raw traffic can be
      * examined. {@link #close} ends that.
      *
-     * @param callsign the station's own; may be empty
+     * @param own      the user's callsigns. With one that {@link ModemType} has something against, it fails before anything
+     *                 is sent.
      * @param options  this modem's, as they were when connecting started
      * @param listener told what the modem reports, from the end of setup until {@link #close}
      * @throws InterruptedException when the user cancelled. The connection is closed.
      */
-    OpenResult open(String callsign, OptionValues options, ModemPrompts prompts, ModemListener listener)
+    OpenResult open(OwnCalls own, OptionValues options, ModemPrompts prompts, ModemListener listener)
             throws InterruptedException;
 
     /** True while the connection to the modem is up, set up or not. Never blocks. */

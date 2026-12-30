@@ -4,6 +4,7 @@ import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.pk232.HostFrameCodec;
@@ -86,7 +87,7 @@ class PkStatusCheckTest {
                 statusChecks.incrementAndGet();
             }
         }));
-        assertTrue(driver.open("N0AAA", new OptionValues(), prompts, heard).connected());
+        assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), new OptionValues(), prompts, heard).connected());
         tnc.forget();
     }
 

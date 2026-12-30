@@ -243,6 +243,16 @@ Use the MYPTCALL command to load your call sign into your PK-900. Only radio por
 
 If you have not loaded a call into the PK-900 with MYPTCALL the call loaded in MYCALL will be used. The difference between MYCALL and MYPTCALL is that MYCALL allows only the dash (-) to be used while MYPTCALL will allow any punctuation with the call. […]
 
+== MYCALL = PK900/PK900
+Mode: Packet, PACTOR
+
+- call - Your call sign
+- "n" - 0 - 15, indicating an optional substation ID, (SSID)
+
+Use the MYCALL command to load your call signs into your PK-900. Radio Port 1 and Radio Port 2 may each have their own Packet callsign. […] The callsign for each Port may be the same or different, but bear in mind that two or more stations cannot use the same call and SSID on the same frequency. Use a different SSID for each Radio Port if both Ports are on the same band or frequency.
+
+On PACTOR, MYCALL is only used if MYPTCALL is not entered. An SSID in MYCALL is not used in PACTOR and will be ignored.
+
 == ACRDISP = 0
 Mode: ALL
 

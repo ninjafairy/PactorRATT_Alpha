@@ -53,6 +53,27 @@ public interface ModemType {
     /** Why these can't be used to connect yet, in words for the user, or null when they can. */
     String notReady(OptionValues options);
 
+    /**
+     * What it does with the user's Callsign, for the tip of that field, with {@code \n} between lines. Null when it only has
+     * a callsign for Pactor. Then the user can't type another one.
+     */
+    default String callsignUse() {
+        return null;
+    }
+
+    /**
+     * Why it can't take this as its callsign for anything but Pactor, in words for the user, or null when it can. Only asked
+     * when there is a {@link #callsignUse}.
+     *
+     * @param callsign in capitals, and never empty
+     */
+    default String callsignProblem(String callsign) {
+        return null;
+    }
+
+    /** The same for its callsign for Pactor. */
+    String pactorCallsignProblem(String callsign);
+
     /** What it can do, as far as can be said before it is connected. See {@link ModemDriver#missing}. */
     Set<Feature> features();
 

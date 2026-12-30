@@ -58,13 +58,15 @@ There are two baselines, so each TNC had a turn as station A, which does most of
 | `pk232-baseline` | v7.0a | v7.2 |
 | `pk232-baseline-swapped` | v7.2 | v7.0a |
 
-Without the TNCs at hand, compare a simulated run with the same real baseline. That catches a changed command, but not a TNC that reacts differently to it:
+Without the TNCs at hand, compare a simulated run with the same real baseline. That catches a changed command, but not a TNC that reacts differently to it. The recordings are from before 2026-12-30, when PactorRATT still put the TNC's own `MYPTCALL` back. So seven scenarios that connect or disconnect are without `Mf` now ([which](Live_Test_Plan.md#1-pk-232-with-pk-232)):
 
 ```powershell
 .\testStations.ps1 -Sim -Compare src\test\resources\pk232-baseline
 ```
 
 Leave both sets of windows alone while it runs. They open, close and take the focus.
+
+**The TNCs' own callsigns.** A PK-232 and a PK-900 keep the callsigns that PactorRATT sets, so during a run they have N0AAA and N0BBB. At the end the rig gives each real one its own back, and says so. If a run is cut off before that, connect the TNC once in PactorRATT, which sets yours.
 
 Other options: `-Only a,b` runs some scenarios, `-Baud` sets the port speed (9600), `-Call1` and `-Call2` set the callsigns (N0AAA and N0BBB), `-NoBuild` reuses the last test jar, `-SimNewFirmware` simulates firmware that returns to Listen after FEC, and `-SimPatched` firmware without the PD bug.
 
@@ -85,7 +87,7 @@ What is sent at connect and disconnect depends on the modem's own settings, beca
 .\testStations.ps1 -Sim -Modem ptc2 -Modem2 ptc2e -Compare src\test\resources\ptc2-baseline
 ```
 
-With simulated PTCs, all 35 match. A difference is a real one.
+With simulated PTCs, 30 of the 35 match. `connect`, `connect-cancel`, `program-exit`, `exit-linked-iss` and `exit-linked-irs` also show `TONES`, because the recorded PTC-II already had `TONES` 4, and the simulated one has 2. Any other difference is a real one.
 
 **Recorded on 2026-12-30.** The PTC-IIe had its factory settings then, except `CHOBELL` 0. The recordings from 2026-12-23 no longer fitted: Listen is now switched off at the prompt, before the settings are read, and not in Hostmode. Another `STATUS`, `CMSG` or `REMOTE` of the modem's own shows as a difference in the five scenarios that connect or disconnect (`connect`, `connect-cancel`, `program-exit`, `exit-linked-iss`, `exit-linked-irs`), and is no fault.
 
@@ -154,7 +156,7 @@ With `-NoRadio` it also calls nobody with `MAXERR` 255 as the modem's own, which
 
 ## The settings of one real PK-232 or PK-900
 
-By itself, with no cable, and nothing is transmitted. Every setting that a user can change gets two other values and its own back. Then come a crash, two connects that are cut off halfway, commands typed by hand, and a restored backup. After each part, all settings are read and compared with those at the start.
+By itself, with no cable, and nothing is transmitted. Every setting that a user can change gets two other values and its own back. Then come a crash, two connects that are cut off halfway, commands typed by hand, and a restored backup. After each part, all settings are read and compared with those at the start. Only the two callsigns have to be the ones that were set, `N0AAA-7` and `N0AAA/P`, because they stay in the TNC. It gets its own back at the very end, also after a failure.
 
 ```powershell
 .\testStations.ps1 -CheckPk232 COM13

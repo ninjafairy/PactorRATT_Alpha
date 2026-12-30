@@ -6,7 +6,6 @@ import com.pactorratt.alpha.config.Buddy;
 import com.pactorratt.alpha.config.CommitMode;
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.Feature;
-import com.pactorratt.alpha.onair.OnAirReport;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 import com.pactorratt.alpha.radio.GridSquare;
 
@@ -46,7 +45,6 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.util.Locale;
 
 public final class ProgramSettingsDialog extends JDialog {
 
@@ -58,7 +56,7 @@ public final class ProgramSettingsDialog extends JDialog {
         super(owner, "Settings — Program", ModalityType.APPLICATION_MODAL);
         AppConfig config = app.config();
 
-        JTextField callsign = new JTextField(config.getCallsign(), 12);
+        CallsignFields callsigns = new CallsignFields(config, app.callsignModems());
         JRadioButton line = new JRadioButton("Line (Enter commits line)", config.getCommitMode() == CommitMode.LINE);
         JRadioButton message = new JRadioButton("Message (Send commits compose)", config.getCommitMode() == CommitMode.MESSAGE);
         ButtonGroup commitGroup = new ButtonGroup();
@@ -179,7 +177,8 @@ public final class ProgramSettingsDialog extends JDialog {
         JPanel form = new JPanel();
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
         form.setBorder(new EmptyBorder(10, 10, 10, 10));
-        addRow(form, labeled("Local callsign", callsign));
+        addRow(form, sideBySide(compactLabeled(CallsignFields.CALLSIGN, callsigns.callsign),
+                compactLabeled(CallsignFields.PACTOR_CALLSIGN, callsigns.pactor)));
         addRow(form, sideBySide(line, message));
         addRow(form, sideBySide(
                 new JLabel("Text outgoing color"), outgoingSwatch,
@@ -210,20 +209,18 @@ public final class ProgramSettingsDialog extends JDialog {
         boolean[] committed = {false};
         JButton save = new JButton("Save");
         save.addActionListener(e -> {
+            if (callsigns.wrong() != null) {
+                refuse(callsigns.wrong(), "Callsign", callsigns.problem());
+                return;
+            }
             String locator = GridSquare.tidy(gridSquare.getText());
-            if (onAirReports.isSelected()) {
-                if (!OnAirReport.isCallsign(callsign.getText().trim().toUpperCase(Locale.ROOT))) {
-                    refuse(callsign, "On-air reports need your callsign.");
-                    return;
-                }
-                if (locator == null) {
-                    refuse(gridSquare, GridSquare.problem(gridSquare.getText()));
-                    return;
-                }
+            if (onAirReports.isSelected() && locator == null) {
+                refuse(gridSquare, "On-air reports", GridSquare.problem(gridSquare.getText()));
+                return;
             }
             config.setOnAirReports(onAirReports.isSelected());
             config.setGridSquare(locator == null ? gridSquare.getText() : locator);
-            config.setCallsign(callsign.getText());
+            callsigns.save(config);
             config.setCommitMode(line.isSelected() ? CommitMode.LINE : CommitMode.MESSAGE);
             config.setListenOnStart(listenOnStart.isSelected());
             config.setAutoConnectTnc(autoConnectTnc.isSelected());
@@ -291,8 +288,8 @@ public final class ProgramSettingsDialog extends JDialog {
     }
 
     /** Nothing is saved, and the window stays open to put it right. */
-    private void refuse(JTextField field, String why) {
-        JOptionPane.showMessageDialog(this, why, "On-air reports", JOptionPane.WARNING_MESSAGE);
+    private void refuse(JTextField field, String title, String why) {
+        JOptionPane.showMessageDialog(this, why, title, JOptionPane.WARNING_MESSAGE);
         field.requestFocusInWindow();
         field.selectAll();
     }

@@ -59,7 +59,7 @@ Done in the night of 2026-12-28: all 44 passed both ways, and both sets of recor
 - **Settings → Modem → Edit modem settings…** Are the names clear? Is something missing?
 - Change **Transmit delay** while connected and idle. It should say that it counts at once.
 - Change it during a link. It should say that it counts from the next connect.
-- **The callsign.** It goes to `MYPTCALL` only now, and `MYCALL` stays as it is. So this shows whether a real TNC works like that. Change **Local callsign** under **Settings → Program**, then connect:
+- **The callsign.** Out of date since 2026-12-30, because there are two now: see [Live_Test_Plan.md](Live_Test_Plan.md#your-two-callsigns). It goes to `MYPTCALL` only now, and `MYCALL` stays as it is. So this shows whether a real TNC works like that. Change **Local callsign** under **Settings → Program**, then connect:
 
   | Local callsign | Expect |
   |---|---|

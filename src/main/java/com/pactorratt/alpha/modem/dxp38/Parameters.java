@@ -58,7 +58,7 @@ final class Parameters implements ModemParameters {
 
         group = "Locked, or set in another window";
         shown(manual, group, "MYCALL", "Callsign");
-        elsewhere("Set your callsign under Settings → Program.");
+        elsewhere("It is Pactor Callsign under Settings → Program.");
         shown(manual, group, "FEC RATE", "FEC speed");
         elsewhere("Pick it in the FEC window.");
         shown(manual, group, "FEC REPEAT", "FEC repeats");

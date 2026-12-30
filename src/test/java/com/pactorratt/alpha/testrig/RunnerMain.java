@@ -146,6 +146,10 @@ public final class RunnerMain {
                 failed++;
                 say("FAIL  a station had to be stopped by force at the end");
             }
+            for (String problem : rig.putCallsignsBack()) {
+                failed++;
+                say("FAIL  " + problem);
+            }
             say(failed == 0 ? "All " + chosen.size() + " passed." : failed + " failed.");
             if (reporting) {
                 Files.writeString(out.resolve("on-air-reports.txt"), reports.log(), StandardCharsets.UTF_8);

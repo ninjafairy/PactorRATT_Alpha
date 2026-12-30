@@ -92,7 +92,7 @@ In **Settings → Program**, below the frequency unit:
   - `dn22RN` becomes `DN22rn`, and `dn22` becomes `DN22mm`.
   - The first two letters go from A to R, and the last two from a to x. Anything else, and an empty box, keeps the window open and says why.
   - Unticking reports hides the box and keeps what was in it, and then it isn't checked.
-- Without a usable callsign, saving with the box ticked says so and keeps the window open too.
+- The window can't be saved without a usable Pactor Callsign, whether the box is ticked or not (since 2026-12-30). Reports have it without `/P` and the like.
 
 On the main window, under the frequency and only while reports are on: **On-air status**.
 

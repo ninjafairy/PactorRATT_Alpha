@@ -2386,7 +2386,7 @@ public final class ConnectionWindow extends JFrame {
         if (tncCall != null && !tncCall.isBlank()) {
             return tncCall.trim();
         }
-        String configured = app.config().getCallsign();
+        String configured = app.config().getPactorCallsign();
         if (configured != null && !configured.isBlank()) {
             return configured.trim();
         }

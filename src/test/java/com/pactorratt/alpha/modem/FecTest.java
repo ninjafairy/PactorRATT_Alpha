@@ -88,6 +88,7 @@ class FecTest {
         modem.answers.countDown();
         AppConfig config = new AppConfig();
         config.setModem("fake");
+        config.setPactorCallsign("N0AAA");
         ModemDrivers all = FakeModem.only(modem);
         app = new AppController(folder, new ConfigStore(folder, all), config, all);
         window = onEdt(() -> {

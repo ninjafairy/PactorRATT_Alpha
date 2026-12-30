@@ -262,11 +262,10 @@ final class DxKeeperLogWindow extends JFrame {
     }
 
     private Contact contact() {
-        String station = app.tncMycall().isBlank() ? app.config().getCallsign() : app.tncMycall();
         return new Contact(callsign(), name.getText(), qth.getText(), mode.getText(),
                 Frequency.parse(frequency.getText(), FrequencyUnit.MHZ), (String) band.getSelectedItem(),
                 begin.value(), end.value(), sent.getText(), received.getText(), power.getText().trim(),
-                station.trim());
+                app.bareCallsign());
     }
 
     private void logContact() {

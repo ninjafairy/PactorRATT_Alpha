@@ -15,7 +15,7 @@ The PK-232 keys the radio. Connecting changes settings stored in the TNC. Exit t
 
 The startup dialog says the program will wipe all settings on the PK-232, and that it may leave the radio in transmit.
 
-Connect writes your callsign and a fixed set of Pactor and Host settings. It is not a full factory-reset command.
+Connect writes your callsigns and a fixed set of Pactor and Host settings. It is not a full factory-reset command.
 :::
 
 ![Operator to radio](assets/quickstart-signal-path.png)
@@ -47,18 +47,24 @@ The first window is **PactorRATT_Alpha — Warning**. Read it. The close box doe
 1. **Dont break my stuff** is the default. It exits. The TNC is not opened.
 2. **Risk it for the Biscuit** continues.
 
-## COM port and your callsign
+## Your callsign
 
-A missing settings file does not ask questions. It starts blank: no callsign, no COM port, 9600 8N1, and flow control NONE. Autoconnect is on, so the program tries **TNC → Connect** as soon as the main window opens. With no port saved, it stops and tells you to select a COM port under **Settings → Modem** before connecting.
+The first time, **PactorRATT — Your callsign** comes up next. PactorRATT does not start without it.
+
+1. Type your callsign in **Callsign**. **Pactor Callsign** is filled in from it by itself. That is the one other stations see.
+2. Click **OK**.
+
+You can change both later under **Settings → Program…** The TNC gets them on the next **TNC → Connect**, not at the moment you click **Save**, and keeps them after you disconnect.
+
+The **Callsign:** box on the main window is the station you want to call. It is not your own callsign.
+
+## The COM port
+
+The rest starts at its defaults: no COM port, 9600 8N1, and flow control NONE. Autoconnect is on, so the program tries **TNC → Connect** as soon as the main window opens. With no port saved, it stops and tells you to select a COM port under **Settings → Modem** before connecting.
 
 The main window title is **PactorRATT_Alpha** and the version. A packaged jar shows **{{version}}**. If this run did not come from a jar, the same place shows **dev**.
 
-1. Open **Settings → Modem…** The dialog is **Settings — Modem**. It already shows the PK-232, 9600 baud, 8 data bits, 1 stop bit, parity NONE, and flow control NONE. Choose the **COM port**. If the list is empty, type the port name. Click **Save**.
-2. Open **Settings → Program…** The dialog is **Settings — Program**. In **Local callsign**, type your callsign. Click **Save**.
-
-**Save** stores the callsign next to the program. The TNC receives it on the next **TNC → Connect** (the program sends it with the rest of the connect), not at the moment you click **Save**.
-
-The **Callsign:** box on the main window is the station you want to call. It is not your own callsign.
+Open **Settings → Modem…** The dialog is **Settings — Modem**. It already shows the PK-232, 9600 baud, 8 data bits, 1 stop bit, parity NONE, and flow control NONE. Choose the **COM port**. If the list is empty, type the port name. Click **Save**.
 
 ## Connect the TNC
 
@@ -66,13 +72,13 @@ The **Callsign:** box on the main window is the station you want to call. It is 
 
 1. Choose **TNC → Connect**.
 2. Wait until the status reads **TNC: connected**.
-3. Check **MYCall:**. It should be your callsign.
+3. Check **Pactor call:**. It should be your callsign.
 
 The first time, a message titled **New TNC firmware** comes up before that. The program checks once how your TNC sends FEC. Transmitting is blocked during the check, but the TNC still makes sound, so if your radio is keyed by VOX, turn it off first. Click **OK** and wait up to 15 seconds.
 
 The FEC window then opens on its own. Its title starts with **PtR FEC**. Listen on start is the default, so a successful connect opens that window. **FEC/Monitor** opens the same window if you need it again.
 
-If **MYCall:** is blank or wrong, set **Local callsign**, choose **TNC → Disconnect**, then **TNC → Connect** again. **TNC → Disconnect** leaves the program open.
+If **Pactor call:** is wrong, change **Pactor Callsign** under **Settings → Program…**, choose **TNC → Disconnect**, then **TNC → Connect** again. **TNC → Disconnect** leaves the program open.
 
 :::note If the first connect stops
 A second copy from this same folder shows **PactorRATT is already running from this folder.**
@@ -144,7 +150,7 @@ Right-click a call under **Heard** or **Mentioned** for **Move to buddies** or *
 
 **Begin ARQ** stays off until the status reads **TNC: connected**.
 
-1. Type the other station's callsign in **Callsign:**. This is not your **Local callsign**.
+1. Type the other station's callsign in **Callsign:**. This is not your own callsign.
 2. Click **Begin ARQ**, or double-click a call under **Stations**.
 3. A window titled **Calling** shows **Abort**. The status strip shows the call and **Cancel**. Either one cancels the call, and so does the **Calling** window's close box.
 4. When the link connects, a window opens. The title starts with **PtR ARQ** and the other station's callsign.

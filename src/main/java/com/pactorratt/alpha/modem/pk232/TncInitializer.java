@@ -1,5 +1,6 @@
 package com.pactorratt.alpha.modem.pk232;
 
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.serial.ByteLink;
 import com.pactorratt.alpha.serial.PortSettings;
 import com.pactorratt.alpha.serial.SerialByteListener;
@@ -10,7 +11,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -39,10 +39,11 @@ final class TncInitializer {
     }
 
     /**
+     * @param own            the user's callsigns. The TNC keeps its own for one that is empty.
      * @param enableTransmit clear XMIT Inhibit
      * @param onlySettings   read the TNC's own settings and change nothing
      */
-    public record Setup(PortSettings port, String callsign, int wrapColumns, boolean enableTransmit,
+    public record Setup(PortSettings port, OwnCalls own, int wrapColumns, boolean enableTransmit,
                         boolean onlySettings) {
     }
 
@@ -276,6 +277,7 @@ final class TncInitializer {
         }
         found.backUp(tnc);
         found.putBackLeftovers();
+        setCallsigns(found, config.own());
 
         List<String> problems = new ArrayList<>();
         initFile.ensure();
@@ -305,12 +307,30 @@ final class TncInitializer {
     private static Map<String, String> needed(Setup config) {
         Map<String, String> needed = new LinkedHashMap<>(Parameters.NEEDED);
         needed.put(Setting.WRAP, String.valueOf(config.wrapColumns()));
-        String callsign = config.callsign() == null ? "" : config.callsign().strip().toUpperCase(Locale.ROOT);
-        if (!callsign.isEmpty()) {
-            // MYCALL is for packet and the Morse ID. The firmware only looks at it for Pactor when MYPTCALL is empty.
-            needed.put(Setting.PACTOR_CALLSIGN, callsign);
-        }
         return needed;
+    }
+
+    /**
+     * The user's callsigns. The TNC keeps both, so it also has them when another program or a terminal uses it. For Pactor it
+     * only looks at {@code MYCALL} when {@code MYPTCALL} is empty.
+     */
+    private void setCallsigns(TncSettings found, OwnCalls own) throws IOException, InterruptedException {
+        String packet = Calls.asShown(own.callsign());
+        if (!packet.isEmpty() && !found.keep(Setting.CALLSIGN, packet)) {
+            warnInit("Callsign not set", "The TNC didn't take " + own.callsign() + " as its MYCALL, and has "
+                    + found.now().get(Setting.CALLSIGN) + ".\n"
+                    + "Pactor doesn't need it, so PactorRATT goes on.\n\n"
+                    + "MYCALL can't be the same as MYMAIL. Give it another SSID under Settings → Program,\n"
+                    + "or leave Callsign empty there.");
+        }
+        if (!own.pactor().isEmpty() && !found.keep(Setting.PACTOR_CALLSIGN, own.pactor())) {
+            String has = found.now().getOrDefault(Setting.PACTOR_CALLSIGN, "");
+            warnInit("Pactor Callsign not set", "The TNC didn't take " + own.pactor() + " as its MYPTCALL, and has "
+                    + (has.isEmpty() ? "none. It uses MYCALL, " + found.now().get(Setting.CALLSIGN) + "," : has + ". It uses that")
+                    + " in Pactor.\n\n"
+                    + "Don't transmit with a callsign that isn't yours. Change Pactor Callsign under Settings → Program,\n"
+                    + "then connect again.");
+        }
     }
 
     /**

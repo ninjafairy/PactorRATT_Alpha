@@ -7,6 +7,7 @@ import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.RecordingListener;
 import com.pactorratt.alpha.modem.RecordingPrompts;
 import com.pactorratt.alpha.modem.dragon.DragonModem;
@@ -104,7 +105,7 @@ class ScsRiskySettingsTest {
         debugLog.copyTo(log::add);
         driver = type.driver(new DriverContext(debugLog, folder, () -> port, null, note -> {
         }));
-        var result = driver.open("N0AAA", options, prompts, heard);
+        var result = driver.open(OwnCalls.onlyPactor("N0AAA"), options, prompts, heard);
         assertTrue(result.connected(), result.message());
     }
 

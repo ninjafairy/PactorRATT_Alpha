@@ -85,7 +85,7 @@ Copying the jar (typical testbed: Downloads, or `Builds/`) creates `config/` **b
   PactorRATT.lock                      held while this copy runs; a second copy from the folder exits 10
   PactorRATT.status                    build / ready / waitingForUserInput, read by the launcher
   config/                              created on demand; all program I/O
-    settings.json                      COM, callsign, listen-on-start, FEC, OPPOLL, canned text, debug toggle;
+    settings.json                      COM, both callsigns, listen-on-start, FEC, OPPOLL, canned text, debug toggle;
                                        strict JSON via Gson; settings this build doesn't know are kept
     settings.bad.json                  an unparseable settings.json, set aside at startup
     startup-error.log                  the last failed start (exit 1): build and stack trace
@@ -141,7 +141,7 @@ stateDiagram-v2
 
 - Menu: File (Exit), Settings (Modem / Program), Help (About).
 - Collapsible sections (persist expand state): **Buddies**, **Heard** (whole-word `de CALL`), **Mentioned** (bare CALL), **Connect** (session-only connect frames, for a modem that reports them).
-- Callsign field + **Connect**; **Listen** toggle; **LP:** + checkbox; mode label; TNC-connected indicator + **mycall:** as the modem has it (PK-232 and PK-900: Host `Mf`, MYPTCALL).
+- Callsign field + **Connect**; **Listen** toggle; **LP:** + checkbox; mode label; TNC-connected indicator + **Pactor call:** as the modem has it (PK-232 and PK-900: Host `Mf`, MYPTCALL).
 - **Frequency row** (`FrequencyRow`): dial frequency, band, favorites. Never disabled with the TNC. Operator changes go through `AppController.setFrequency`, which is where CAT control will send from.
 
 ### Connection window (Listen or ARQ)

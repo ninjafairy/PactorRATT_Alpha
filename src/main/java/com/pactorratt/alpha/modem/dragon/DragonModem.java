@@ -184,6 +184,12 @@ public final class DragonModem implements ModemType {
         return PORT.notReady(options);
     }
 
+    @Override
+    public String pactorCallsignProblem(String callsign) {
+        return DragonModemDriver.CALLSIGN.matcher(callsign).matches() ? null
+                : "The P4dragon takes callsigns of 2 to 8 characters: letters, digits, / and -.";
+    }
+
     /**
      * Not {@link Feature#CONNECT_FRAMES}: the modem hears others calling, but the manual only has it say so at the
      * prompt (Listen). A PTC-II and a PTC-IIe never do in Hostmode ({@code docs/PTC-II_Plan.md}). One that did would

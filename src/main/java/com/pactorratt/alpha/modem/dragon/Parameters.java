@@ -126,7 +126,7 @@ final class Parameters implements ModemParameters {
 
         group = "Locked, or set in another window";
         shown(manual, group, "MYCALL", "Callsign");
-        elsewhere("Set your callsign under Settings → Program.");
+        elsewhere("It is Pactor Callsign under Settings → Program.");
         shown(manual, group, ModemSettings.LEVEL, "Highest Pactor level");
         elsewhere("Set the highest Pactor level under Settings → Modem.");
         choice(manual, group, "LISTEN", "Listen", "Off", "On");

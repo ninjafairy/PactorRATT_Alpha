@@ -88,6 +88,12 @@ public final class Dxp38Modem implements ModemType {
         return PORT.notReady(options);
     }
 
+    @Override
+    public String pactorCallsignProblem(String callsign) {
+        return Dxp38ModemDriver.CALLSIGN.matcher(callsign).matches() ? null
+                : "The DXP38 takes callsigns of up to 8 characters: letters, digits, / and -.";
+    }
+
     /**
      * Not {@link Feature#CONNECT_FRAMES}: the modem reports others being called only in CLOVER ({@code $8028}, 3.6).
      * Listen can turn out to be missing: {@link ModemDriver#missing}.

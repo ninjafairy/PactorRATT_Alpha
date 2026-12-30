@@ -3,6 +3,7 @@ package com.pactorratt.alpha.config;
 import com.pactorratt.alpha.logging.LoggingProgram;
 import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.radio.FrequencyUnit;
 
@@ -38,7 +39,10 @@ public final class AppConfig {
     // needs an entry there too, marked PROMPT (its default could change what goes on the air or how
     // PactorRATT talks to the TNC) or SILENT (the default is taken quietly when it is missing).
 
+    /** For what isn't Pactor. Only some modems have one for that. */
     private String callsign = "";
+    /** For Pactor. Everything in the program goes by this one. */
+    private String pactorCallsign = "";
     /** Which modem to connect to, by its ID in {@link ModemDrivers}. Read at each connect. */
     private String modem = ModemDrivers.DEFAULT_ID;
     /** Each modem's own options, by its ID. Kept when another modem is picked. */
@@ -117,6 +121,19 @@ public final class AppConfig {
 
     public void setCallsign(String callsign) {
         this.callsign = callsign == null ? "" : callsign.trim().toUpperCase(Locale.ROOT);
+    }
+
+    public String getPactorCallsign() {
+        return pactorCallsign;
+    }
+
+    public void setPactorCallsign(String pactorCallsign) {
+        this.pactorCallsign = pactorCallsign == null ? "" : pactorCallsign.trim().toUpperCase(Locale.ROOT);
+    }
+
+    /** Both, for the modem. */
+    public OwnCalls ownCalls() {
+        return new OwnCalls(callsign, pactorCallsign);
     }
 
     public String getModem() {

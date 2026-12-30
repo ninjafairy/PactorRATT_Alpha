@@ -57,7 +57,7 @@ class OtherModemTest {
     private AppController controller(ModemType... modems) {
         AppConfig config = new AppConfig();
         config.setModem(modems[0].id());
-        config.setCallsign("N0AAA");
+        config.setPactorCallsign("N0AAA");
         ModemDrivers all = FakeModem.only(modems);
         return new AppController(folder, new ConfigStore(folder, all), config, all);
     }
@@ -86,6 +86,26 @@ class OtherModemTest {
         await(() -> app.isTncConnected() && !app.isTncBusy());
         app.shutdown();
         assertEquals(List.of("made", "open", "close", "made", "open", "close for exit"), calls);
+    }
+
+    /** The modem gets both callsigns, and the program goes by the one for Pactor. */
+    @Test
+    void theModemGetsBothCallsigns() throws Exception {
+        answers.countDown();
+        AppConfig config = new AppConfig();
+        config.setModem("fake");
+        config.setCallsign("n0aaa-7");
+        config.setPactorCallsign("n0aaa/p");
+        fake.callsignUse = "For the test.";
+        ModemDrivers all = FakeModem.only(fake);
+        AppController app = new AppController(folder, new ConfigStore(folder, all), config, all);
+        assertEquals("N0AAA", app.bareCallsign());
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        assertEquals(new OwnCalls("N0AAA-7", "N0AAA/P"), fake.own);
+        assertEquals("N0AAA/P", app.tncMycall());
+        assertEquals("N0AAA", app.bareCallsign());
+        app.shutdown();
     }
 
     /** Whatever the modem, its news reaches the program, until it is let go. */

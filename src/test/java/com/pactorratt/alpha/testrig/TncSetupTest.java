@@ -3,6 +3,7 @@ package com.pactorratt.alpha.testrig;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.OwnCalls;
 import com.pactorratt.alpha.modem.pk232.PdBugResults;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.DriverContext;
@@ -44,11 +45,11 @@ class TncSetupTest {
             "cmd AE6", "cmd MM", "cmd MM", "cmd MM", "cmd MM");
     private static final String READ = "cmd settings read";
     /** On a TNC with factory settings. Each is read back, and at the end the callsign. */
-    private static final List<String> SET_UP = List.of(READ, "cmd HPN", READ, "cmd Mf{A}", READ,
+    private static final List<String> SET_UP = List.of(READ, "cmd Mf{A}", READ, "cmd HPN", READ,
             "cmd PH1", READ, "cmd AA80", READ, "cmd UB10 Y", READ, "cmd Pt", "cmd XOY", READ);
-    /** The space empties MYPTCALL again. */
-    private static final List<String> PUT_BACK = List.of("cmd Mf ", READ, "cmd PH0", READ, "cmd AA0", READ,
-            "cmd UB10 N", READ, "cmd HPY", READ, "cmd HON");
+    /** The callsign stays. */
+    private static final List<String> PUT_BACK = List.of("cmd PH0", READ, "cmd AA0", READ, "cmd UB10 N", READ,
+            "cmd HPY", READ, "cmd HON");
 
     @TempDir
     Path folder;
@@ -99,7 +100,7 @@ class TncSetupTest {
         try (CaptureLog capture = capture()) {
             ModemDriver driver = driver(SUPPORTED, capture);
             RecordingPrompts prompts = new RecordingPrompts(false);
-            assertEquals(OpenResult.connected("supported v7.1", "N0AAA"), driver.open("N0AAA", options(), prompts, new RecordingListener()));
+            assertEquals(OpenResult.connected("supported v7.1", "N0AAA"), driver.open(OwnCalls.onlyPactor("N0AAA"), options(), prompts, new RecordingListener()));
             assertTrue(driver.isOpen());
             capture.action("disconnect");
             driver.close(false);
@@ -113,7 +114,7 @@ class TncSetupTest {
     void programExitPutsTheSettingsBackToo() throws Exception {
         try (CaptureLog capture = capture()) {
             ModemDriver driver = driver(SUPPORTED, capture);
-            driver.open("N0AAA", options(), new RecordingPrompts(false), new RecordingListener());
+            driver.open(OwnCalls.onlyPactor("N0AAA"), options(), new RecordingPrompts(false), new RecordingListener());
             capture.action("exit");
             driver.close(true);
         }
@@ -126,7 +127,7 @@ class TncSetupTest {
             ModemDriver driver = driver(UNKNOWN, capture);
             RecordingPrompts prompts = new RecordingPrompts(true);
             prompts.onQuestion = () -> capture.action("asked");
-            assertTrue(driver.open("N0AAA", options(), prompts, new RecordingListener()).connected());
+            assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options(), prompts, new RecordingListener()).connected());
             assertEquals(List.of("confirm TNC compatibility warning: Unknown TNC fingerprint 99 01 02 C2"),
                     prompts.said);
             driver.close(false);
@@ -138,7 +139,7 @@ class TncSetupTest {
     void sayingNoLeavesTheTncAsItWas() throws Exception {
         try (CaptureLog capture = capture()) {
             ModemDriver driver = driver(UNKNOWN, capture);
-            assertEquals(OpenResult.cancelled(), driver.open("N0AAA", options(), new RecordingPrompts(false), new RecordingListener()));
+            assertEquals(OpenResult.cancelled(), driver.open(OwnCalls.onlyPactor("N0AAA"), options(), new RecordingPrompts(false), new RecordingListener()));
             assertTrue(driver.isOpen(), "open for a monitor window until it is closed");
             driver.close(false);
         }
@@ -149,7 +150,7 @@ class TncSetupTest {
     void firmwareWithoutPactorIsRefused() throws Exception {
         try (CaptureLog capture = capture()) {
             ModemDriver driver = driver(REFUSED, capture);
-            assertEquals(OpenResult.Outcome.REFUSED, driver.open("N0AAA", options(), new RecordingPrompts(true), new RecordingListener()).outcome());
+            assertEquals(OpenResult.Outcome.REFUSED, driver.open(OwnCalls.onlyPactor("N0AAA"), options(), new RecordingPrompts(true), new RecordingListener()).outcome());
             driver.close(false);
         }
         assertEquals(join(REACH_AND_CHECK, List.of("cmd HON")), sent());

@@ -59,6 +59,17 @@ public final class ModemDrivers {
     }
 
     /**
+     * The modem with this ID, or all of them while nobody has set one up: a new installation has {@link #DEFAULT_ID} without
+     * the user having picked it.
+     *
+     * @param options that modem's
+     */
+    public List<ModemType> usersOrAll(String id, OptionValues options) {
+        ModemType type = type(id);
+        return type.id().equals(DEFAULT_ID) && type.notReady(options) != null ? types : List.of(type);
+    }
+
+    /**
      * The object in {@code settings.json} that holds a modem's options, or empty for the file's own top
      * level. The PK-232's were there before there was a choice, and builds up to 0.0.120 still read them
      * there. No other modem's are, so those builds never open another modem's port.

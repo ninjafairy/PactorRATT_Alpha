@@ -1,8 +1,8 @@
 ---
 title: PactorRATT Operator Manual
 product: PactorRATT_Alpha
-version: 0.0.122
-version_note: 0.0.122, or dev when the program is not running from a packaged jar
+version: 0.0.123
+version_note: 0.0.123, or dev when the program is not running from a packaged jar
 date: December 2026
 audience: Licensed amateur operator, day to day
 license: GNU Affero General Public License, version 3 (AGPL-3.0)
@@ -24,7 +24,7 @@ Chat text on the screen is memory only. It is written to a file only when you us
 
 ## The startup warning
 
-The first window is titled `PactorRATT_Alpha — Warning`. It shows a flashing `!!WARNING!!`, the Java version that is actually running, and a Build line. On a packaged jar that Build line is `0.0.122`. If the program was not started from a packaged jar, the same line reads `dev`.
+The first window is titled `PactorRATT_Alpha — Warning`. It shows a flashing `!!WARNING!!`, the Java version that is actually running, and a Build line. On a packaged jar that Build line is `0.0.123`. If the program was not started from a packaged jar, the same line reads `dev`.
 
 :::dialog Text of the startup dialog
 PactorRATT_Alpha is in active development.
@@ -43,10 +43,10 @@ Those spellings are the program's. The text names the modem that is picked under
 
 The warning window's close box does nothing. You have to press one of the two buttons.
 
-If the saved callsign is AA6DW, KI7QI, or KJ7RBS, the dialog adds one personal line. That line does not change the buttons or anything sent to the TNC.
+If the saved **Pactor Callsign** is AA6DW, KI7QI, or KJ7RBS, the dialog adds one personal line. That line does not change the buttons or anything sent to the TNC.
 
 :::note What happens to your modem's settings
-At each connect the program reads the modem's own settings and keeps a backup of them. It then changes only what it needs, and what you have chosen. The modem gets its own settings back when you disconnect or exit. After a crash or a power cut, the next connect does that. The HAL DXP38 is the exception: it cannot show its settings, and it forgets changed ones when it is switched off. The details are in Connecting the TNC.
+At each connect the program reads the modem's own settings and keeps a backup of them. It then changes only what it needs, and what you have chosen. The modem gets its own settings back when you disconnect or exit. Only your callsigns stay in a PK-232 or PK-900. After a crash or a power cut, the next connect does that. The HAL DXP38 is the exception: it cannot show its settings, and it forgets changed ones when it is switched off. The details are in Connecting the TNC.
 :::
 
 A normal exit is **File → Exit** or the main window's close box. That path stops the TNC, puts its settings back, and leaves Host Mode. **TNC → Disconnect** does the same and keeps the program open. Ending the process from the operating system does none of it.
@@ -55,7 +55,7 @@ A normal exit is **File → Exit** or the main window's close box. That path sto
 
 | You | The program |
 | --- | --- |
-| License, band privileges, frequency, power, and station identification | Writes the callsign you saved. It checks only that the modem can take it |
+| License, band privileges, frequency, power, and station identification | Writes the callsigns you saved. It checks only that the modem can take them |
 | Staying at the radio while the TNC is connected | Can connect and listen at startup if those options are on |
 | Saving a QSO you want to keep | Keeps the transcript on screen until you save it or the window is gone |
 | Disconnecting before you walk away | Stops the TNC, puts its settings back, and leaves Host Mode on **File → Exit**, the main-window close box, and **TNC → Disconnect** |
@@ -126,7 +126,7 @@ The main window separates those jobs. **TNC → Connect** is the serial and Host
 | More than one live ARQ link | A second call is refused while a link is up |
 | Radio control | Frequency and power stay on the radio. The frequency on the main window is one you enter. It does not tune the radio |
 
-Station identification on the air is yours. The program uppercases and trims the local callsign and, on the next connect, writes it to the modem. It does not add an SSID, and it does not check that the text is a real callsign. One that the modem cannot take stops the connect with a message.
+Station identification on the air is yours. The program saves your callsigns in capitals and, on the next connect, writes them to the modem. It checks that there is a letter and a digit, and that the modem can take them. It cannot know whether a callsign is real, or yours.
 
 ## The version on the screen
 
@@ -134,11 +134,11 @@ Trust the version the running program shows.
 
 | Where you look | What it shows |
 | --- | --- |
-| **Help → About**, the line `Version` | `0.0.122`, or `dev` |
+| **Help → About**, the line `Version` | `0.0.123`, or `dev` |
 | Window titles | `PactorRATT_Alpha`, `PtR FEC`, or `PtR ARQ`, then a space and that same tag |
 | The startup dialog, the Build line | The same tag, plus a build time |
 
-`0.0.122` is the operator-facing version of a packaged jar. `dev` means this run did not come from a packaged jar. Other numbers that appear in project files are not the version on the screen. That includes a Maven version of `0.1.0-SNAPSHOT`, older notes that say Build 46, and older notes that say `b105`.
+`0.0.123` is the operator-facing version of a packaged jar. `dev` means this run did not come from a packaged jar. Other numbers that appear in project files are not the version on the screen. That includes a Maven version of `0.1.0-SNAPSHOT`, older notes that say Build 46, and older notes that say `b105`.
 
 ## Help shown in the program
 
@@ -185,7 +185,9 @@ Text you sent is gray by default. Text from the other station is black by defaul
 | Changeover, CHO | Hand the link to the other station. The control character is CTRL-Z |
 | App TX buffer | Text this program is holding. It is separate from the TNC's own transmit buffer |
 | Longpath? | Calls over the long path. Session only |
-| MYCall: | The callsign read back from the TNC after connect, or `connect to tnc` while offline |
+| Pactor Callsign | Your callsign in Pactor. Other stations see it, and the program goes by it |
+| Callsign | Your callsign for what isn't Pactor, such as packet. Only a PK-232 or PK-900 has one |
+| Pactor call: | Your callsign for Pactor, read back from the TNC after connect, or `connect to tnc` while offline |
 
 Host commands are case-sensitive. `Pt` and a different case are not the same command.
 
@@ -212,7 +214,7 @@ The documented launch scripts in this tree are Windows commands. The program doe
 ## Place the jar and start it
 
 1. Install Java 21 or newer so that `java` runs from a command prompt.
-2. Put `PactorRATT_Alpha.jar` in a folder you can write to. The file name may end in the build number, such as `PactorRATT_Alpha_0.0.122.jar`. That folder is the program's home. A second copy of the jar in another folder is a different home, with its own `config`.
+2. Put `PactorRATT_Alpha.jar` in a folder you can write to. The file name may end in the build number, such as `PactorRATT_Alpha_0.0.123.jar`. That folder is the program's home. A second copy of the jar in another folder is a different home, with its own `config`.
 3. Start it with this command, using the real path of your jar:
 
 ```
@@ -258,18 +260,19 @@ Exit code 0 is a clean quit, including **Dont break my stuff** and a normal **Fi
 
 # First start
 
-The first start asks you to accept the warning, then opens the main window. With no settings file it does not ask you to fill in a form. It tries to connect, finds no COM port, and tells you to choose one.
+The first start asks you to accept the warning, asks for your callsign, then opens the main window. It tries to connect, finds no COM port, and tells you to choose one.
 
 ## What happens, in order
 
 1. The program takes the lock in the jar's folder.
-2. It reads `config\settings.json` if that file is already there. A missing file uses every default and does not prompt.
+2. It reads `config\settings.json` if that file is already there. A missing file uses every default.
 3. It shows `PactorRATT_Alpha — Warning`.
 4. If you continue, and the file exists but an on-air or TNC setting is missing or unreadable, it shows `PactorRATT — Check settings`.
-5. It opens the main window. The title is `PactorRATT_Alpha` plus the build tag.
-6. After the window is up, it writes `PactorRATT.status` with `ready=true`.
-7. If **Listen on start** is on, it arms listen for the next successful connect this launch.
-8. If **Autoconnect** is on, it runs **TNC → Connect**.
+5. If no **Pactor Callsign** is saved, as on a new installation, it shows `PactorRATT — Your callsign`.
+6. It opens the main window. The title is `PactorRATT_Alpha` plus the build tag.
+7. After the window is up, it writes `PactorRATT.status` with `ready=true`.
+8. If **Listen on start** is on, it arms listen for the next successful connect this launch.
+9. If **Autoconnect** is on, it runs **TNC → Connect**.
 
 Both of those options default to on. On a brand-new folder the COM port is empty, so autoconnect stops with:
 
@@ -282,16 +285,30 @@ That message is the normal first run, not a failed install. The status line stay
 | Button | Result |
 | --- | --- |
 | **Dont break my stuff** | Exits before any TNC session. Default button |
-| **Risk it for the Biscuit** | Opens the main window and continues the startup steps above |
+| **Risk it for the Biscuit** | Continues the startup steps above, up to the main window |
 | Close box | Does nothing on this dialog |
 
-The main window then shows `Mode: Idle`, `TNC: offline`, and `MYCall: connect to tnc`. The offline and connecting labels pulse so you can see the window is still working.
+## Your callsign at the first start
+
+PactorRATT does not start without your callsign. While none is saved, `PactorRATT — Your callsign` asks for it:
+
+:::dialog Your callsign
+PactorRATT needs your callsign to start. You can change it later under Settings → Program.
+:::
+
+1. Type your callsign in **Callsign**. An SSID can be in it, such as `N0CALL-7`.
+2. **Pactor Callsign** is filled in from it while you type, without the SSID. Change it if you use another one on the air, such as `N0CALL/P`.
+3. **OK** saves both. **Exit** or the close box quits.
+
+What each one is for is under Your two callsigns, in Connecting the TNC.
+
+The main window then shows `Mode: Idle`, `TNC: offline`, and `Pactor call: connect to tnc`. The offline and connecting labels pulse so you can see the window is still working.
 
 ## If settings are missing
 
-A missing `settings.json` is a fresh start. Defaults are used, and the check-settings dialog does not appear.
+A missing `settings.json` is a fresh start. Defaults are used, and only your callsign is asked for.
 
-If the file is present and a prompted setting is missing, blank in the JSON sense (`null`), the wrong JSON type, or not one of the allowed choices, the dialog `PactorRATT — Check settings` opens. An empty string is a real value. You are not asked again just because the callsign is blank.
+If the file is present and a prompted setting is missing, blank in the JSON sense (`null`), the wrong JSON type, or not one of the allowed choices, the dialog `PactorRATT — Check settings` opens. An empty string is a real value. An empty **Pactor Callsign** has the window of its own described above.
 
 The dialog says:
 
@@ -320,12 +337,9 @@ The tooltips say the same thing: autoconnect runs **TNC → Connect** after the 
 
 They apply to the next launch after you change them. They do not connect by themselves if you turn them on in the middle of a session.
 
-Before you rely on autoconnect, set two things:
+Before you rely on autoconnect, pick your modem and its COM port under **Settings → Modem…**, then **Save**. The rest is already right for the modem you pick.
 
-1. **Settings → Modem…** — your modem and its COM port. The rest is already right for the modem you pick. **Save**.
-2. **Settings → Program…** — **Local callsign**, then **Save**.
-
-The callsign is stored when you save. It is sent to the modem on the next **TNC → Connect**, not at the moment you press **Save**.
+You change your callsigns under **Settings → Program…**. They are stored when you save. The modem gets them on the next **TNC → Connect**, not at the moment you press **Save**.
 
 # Connecting the TNC
 
@@ -365,10 +379,10 @@ If the port list cannot be read, you can still type a name, for example `COM3`.
 1. Confirm the radio is on the frequency you intend, at the power you intend, and that you are at the station.
 2. **TNC → Connect**. The menu item is enabled when the TNC is not already connected and the program is not busy connecting.
 3. The status line becomes `TNC: connecting…`, then `TNC: connected`. That takes about 10 seconds with a PK-232, and 5 to 10 with a PTC at 9600 baud.
-4. `MYCall:` is filled from the modem.
+4. `Pactor call:` is filled from the modem.
 5. If listen was armed, or **FEC/Monitor** is already checked, the program opens listen when the mode allows it.
 
-An empty port produces `Select a COM port under Settings → Modem before connecting.` A second connect while one is up produces `TNC is already connected.` A connect right after a disconnect waits until the modem has its settings back.
+An empty port produces `Select a COM port under Settings → Modem before connecting.` A callsign that the modem cannot take produces a message that says why, and nothing is sent to the modem. A second connect while one is up produces `TNC is already connected.` A connect right after a disconnect waits until the modem has its settings back.
 
 What happens with a PK-232 or PK-900:
 
@@ -377,9 +391,9 @@ What happens with a PK-232 or PK-900:
 3. Probes for Host Mode. If the probe fails, it sends `AWLEN 8`, `PARITY 0`, `8BITCONV ON`, `RESTART`, another asterisk, and `HOST ON`, then probes again. `RESTART` is not sent when the TNC is already in Host Mode.
 4. Reads the firmware fingerprint and applies the compatibility rules below.
 5. Reads the TNC's own settings, the ones that matter for Pactor, and saves them as a backup. If the last session ended without a disconnect, what it left changed goes back first.
-6. Sets what the program needs and what you have chosen, but only where the TNC has something else. Each setting is read back.
+6. Sets your callsigns, what the program needs, and what you have chosen, but only where the TNC has something else. Each setting is read back.
 7. Sends `XOY` if **XMIT enable on launch** is on, and then the Host commands of your own, if you have any.
-8. On success, sets `TNC: connected` and reads MYPTCALL (`Mf`) for the `MYCall:` label, or MYCALL (`ML`) if that is empty, and `XO` for **TNC → XMIT Inhibit**. If XMITOK is OFF, the status reads `TNC: XMIT inhib` instead.
+8. On success, sets `TNC: connected` and reads MYPTCALL (`Mf`) for the `Pactor call:` label, or MYCALL (`ML`) if that is empty, and `XO` for **TNC → XMIT Inhibit**. If XMITOK is OFF, the status reads `TNC: XMIT inhib` instead.
 
 If **Display Startup** is on, a `TNC Firmware / Hardware` window also appears and closes after about 4 seconds, or when you press **OK**.
 
@@ -387,13 +401,14 @@ An SCS modem goes the same way, but its settings are read and set at its own pro
 
 ## What connect changes on the modem
 
-Only for the time of the connection. A PK-232 or PK-900 gets these where it has something else:
+Only for the time of the connection, except your callsigns in a PK-232 or PK-900. A PK-232 or PK-900 gets these where it has something else:
 
 | Setting | While connected |
 | --- | --- |
 | `HPOLL`, `EAS`, `WORDOUT`, `TRACE`, `WIDESHFT`, `ARXTOR` | Off |
 | `UBIT 10`, `UBIT 11` | On, so that the TNC reports each change of its state |
-| `MYPTCALL` | Your callsign for Pactor, only if **Local callsign** is not blank. `MYCALL` is for packet and is left alone |
+| `MYPTCALL` | **Pactor Callsign**. It stays in the TNC after you disconnect |
+| `MYCALL` | **Callsign**, unless that is empty. It stays in the TNC after you disconnect |
 | `ACRDISP` | **Wrap columns**. Default 80 |
 | `RECEIVE`, `PTOVER` | The standard characters, because the program sends them |
 | `CWID`, `HEREIS`, `TIME`, `CANLINE` | The standard characters, which the program takes out of your text so that they set nothing off |
@@ -405,7 +420,7 @@ An SCS modem gets these where it has something else:
 
 | Setting | While connected |
 | --- | --- |
-| `MYCALL` | Your callsign, only if **Local callsign** is not blank |
+| `MYCALL` | **Pactor Callsign**. The modem gets its own back when you disconnect |
 | `MYLEVEL` | **Highest Pactor level**. Without a license in the modem, no more than Pactor-II |
 | `PSKAMPL`, `FSKAMPL` | The audio levels, only if you have set them |
 | `TONES` | 4, because Pactor-III does not work with the factory value |
@@ -415,9 +430,29 @@ An SCS modem gets these where it has something else:
 
 Whatever you choose in the settings editor counts instead of `TONES` 4 and `MODEM` 4. A modem that does not take one of them keeps its own.
 
-**Your callsign** can have 8 characters at most on a PK-232 or PK-900, including a slash as in `K6RFK/ZL`. A longer one stops the connect with a message. The dual-port format with the same call twice, such as `N7ML/N7ML`, is trimmed to one call, and a message says so. An SCS modem takes 2 to 8 characters, and a DXP38 up to 8.
+## Your two callsigns
 
-With a blank local callsign the modem keeps whatever callsign it already had. Set the callsign and connect again before you identify on the air.
+**Settings → Program…** has two, because a PK-232 and a PK-900 have two.
+
+{cols: 16,42,42}
+| | Callsign | Pactor Callsign |
+| --- | --- | --- |
+| **What for** | What isn't Pactor: packet, and the Morse ID of a PK-232. PactorRATT itself does not use it | Pactor. Other stations see it, and everything else in the program goes by it |
+| **Can be empty** | Yes. The modem then keeps the one it has | No |
+| **PK-232** | `MYCALL`: one callsign of up to 6 letters and digits, with or without an SSID from `-0` to `-15`, such as `KJ7RBS-7` | `MYPTCALL`: up to 8 characters, punctuation too, such as `K6RFK/ZL` |
+| **PK-900** | `MYCALL`: the same, or one for each radio port with a slash between them, such as `AA6DW/AA6DW` or `AA6DW/AA6DW-1`. A single one is for port 1, and port 2 keeps its own | `MYPTCALL`: as on a PK-232 |
+| **SCS modems** | Gray, because these modems have only one callsign | `MYCALL`: 2 to 8 letters, digits, `/` and `-` |
+| **HAL DXP38** | Gray, for the same reason | Up to 8 letters, digits, `/` and `-` |
+
+**While Pactor Callsign is empty,** it is filled in from **Callsign** as you type, and only with the callsign itself: `AA6DW/AA6DW` becomes `AA6DW`, and `KJ7RBS-7` becomes `KJ7RBS`. After that it only changes when you change it.
+
+**A portable callsign,** such as `N7ML/P` or `ZL/K6RFK`, only goes in **Pactor Callsign**. In **Callsign** a PK-900 would take what is behind the slash for the callsign of radio port 2. Other stations see all of it. Your log and on-air reports get only the callsign, `N7ML` or `K6RFK`.
+
+**A callsign that the modem cannot take** is refused when you save, with the reason. If you pick another modem that cannot take it, a message says so when you save the modem, and **TNC → Connect** does not go on until you change it.
+
+**After you disconnect,** a PK-232 or PK-900 keeps both, so another program or a terminal finds your callsigns in it. An SCS modem gets its own callsign back. A DXP38 has yours until it is switched off.
+
+**From an older version,** your callsign is used for both the first time you start this one, without an SSID or a second callsign in **Pactor Callsign**. You do not have to do anything. If you go back to that version, it uses your **Pactor Callsign**.
 
 ## Edit the modem's settings
 
@@ -436,7 +471,7 @@ Click a setting to change it. The window that opens has the text of the modem's 
 
 A gray setting with a lock cannot be changed. Click it to see why. There are two kinds:
 
-- **PactorRATT does not work with another value,** or the setting is in another window, such as your callsign. These always stay locked.
+- **PactorRATT does not work with another value,** or the setting is in another window, such as your callsigns. These always stay locked.
 - **Another value can cause trouble.** Tick **Unlock risky settings** below the list to change these. A question tells you what that means, and each setting says what can go wrong.
 
 | Modem | Risky settings |
@@ -667,10 +702,10 @@ Closing the ARQ window is a different disconnect from those buttons. The dialog 
 | Choice | What happens |
 | --- | --- |
 | **Abort** | One click runs the abort sequence. You do not need the two-press button. The window closes once the link is down. If the abort fails, it stays open and says so |
-| **Disconnect** | If you are IRS, `AG` first. Then `TC`, then a sign-off `de CALL SK` and CTRL-D. With no callsign available, the sign-off is `de SK` |
+| **Disconnect** | If you are IRS, `AG` first. Then `TC`, then a sign-off `de CALL SK` and CTRL-D |
 | **Cancel** | The window stays |
 
-That sign-off uses the TNC callsign if the program has one, otherwise the local callsign you saved. The window is not removed at the instant you press **Disconnect**. It closes when the link ends.
+That sign-off has your callsign as it is on the air, such as `N7ML/P`. The window is not removed at the instant you press **Disconnect**. It closes when the link ends.
 
 After a call or a link, an SCS modem sends your callsign in Morse, unless its `CWID` setting is off. That takes a few seconds.
 
@@ -713,7 +748,7 @@ The button opens a window titled `Log QSO — DXKeeper`. You can change every fi
 
 Times are your PC's time, and DXKeeper gets them in UTC. Type a date and time such as `2026-12-21 18:32`, or a time alone such as `18:32`, which means the last time the clock read that.
 
-**Log** needs a call, a mode, a frequency, **Begin**, and **End**. Anything else you leave blank is not sent. DXKeeper then uses its own defaults, which can include power. If **QTH** ends in a US state's two letters, such as `Portland ME`, DXKeeper fills in the state too.
+**Log** needs a call, a mode, a frequency, **Begin**, and **End**. Anything else you leave blank is not sent. DXKeeper then uses its own defaults, which can include power. Your own callsign goes along by itself, without `/P` and the like. If **QTH** ends in a US state's two letters, such as `Portland ME`, DXKeeper fills in the state too.
 
 | What you see | What it means |
 | --- | --- |
@@ -729,10 +764,10 @@ PactorRATT keeps no copy of a contact, and it does not remind you to log one.
 PactorRATT can tell a server which station is on the air, for a public list. This is off until you turn it on.
 
 1. Open **Settings → Program…** and tick **Enable on-air reports**. A **Grid square** box appears beside it.
-2. Type your Maidenhead grid square, such as `DN22rn`. The case is put right for you. With only `DN22`, `mm` is added, the middle of that square. The box can't be left empty, and **Local callsign** has to be a real callsign.
+2. Type your Maidenhead grid square, such as `DN22rn`. The case is put right for you. With only `DN22`, `mm` is added, the middle of that square. The box can't be left empty.
 3. Press **Save**.
 
-**What becomes public:** your callsign, your grid square, the frequency, what you are doing, the type of your modem, such as PK-232, the highest Pactor level it is set up to reach, the PactorRATT build, the time, and 8 random characters that stand for this copy of the program. While you are linked, the callsign of the other station is in it too: `QSO with W1AW`. The text you send and receive is never in it.
+**What becomes public:** your callsign without `/P` and the like, your grid square, the frequency, what you are doing, the type of your modem, such as PK-232, the highest Pactor level it is set up to reach, the PactorRATT build, the time, and 8 random characters that stand for this copy of the program. While you are linked, the callsign of the other station is in it too: `QSO with W1AW`. The text you send and receive is never in it.
 
 **On-air status** is a text box that appears under the frequency on the main window while reports are on. What you write there is public too, so write it for everyone: `100W, dipole. Back at 20:00Z`. Press **Enter** to accept it. It goes out 5 seconds later and stays until you change it, also after a restart, and in the `QRT` when you go off the air. It takes up to 60 letters, digits and `. , ? ! ' - : / ( ) @ # + = % *`. Anything else can't be typed.
 
@@ -800,7 +835,7 @@ Operator settings live in `config\settings.json` next to the running jar. The ta
 
 **Ask?** in the tables means the check-settings dialog includes that key when the file already exists and the value is missing or unreadable. **On** and **Off** are the checkboxes. The file stores `true` and `false`.
 
-**Settings → Program…** is titled `Settings — Program`. **Save** writes the file and applies commit mode, colors, canned text, CQ, timestamps, the frequency unit, on-air reports, **Logging program**, **Suppress connect frames**, **Send all on CHO**, **Only 1 ARQ window**, and **Close FEC on ARQ** to the running session. **Text size** changes as you move the spinner. **Cancel** puts the previous size back if you did not save. **Local callsign** is stored at **Save** and is used for the modem on the next **TNC → Connect**. **Autoconnect** and **Listen on start** apply on the next launch.
+**Settings → Program…** is titled `Settings — Program`. **Save** writes the file and applies commit mode, colors, canned text, CQ, timestamps, the frequency unit, on-air reports, **Logging program**, **Suppress connect frames**, **Send all on CHO**, **Only 1 ARQ window**, and **Close FEC on ARQ** to the running session. **Text size** changes as you move the spinner. **Cancel** puts the previous size back if you did not save. **Callsign** and **Pactor Callsign** are stored at **Save**, and the modem gets them on the next **TNC → Connect**. **Autoconnect** and **Listen on start** apply on the next launch.
 
 **Settings → Modem…** is titled `Settings — Modem`. Everything in it applies on the next connect. **Save** disconnects a TNC that is up only if you changed something under **Connection**.
 
@@ -846,7 +881,8 @@ A file with no `modem` key is from an older version, so the PK-232 is used witho
 {cols: 20,24,13,8,35}
 | Setting | Key | Default | Ask? | Takes effect |
 | --- | --- | --- | --- | --- |
-| Local callsign | `callsign` | (empty) | Yes | Stored on **Save**. Sent to the modem on the next connect if not blank, to a PK-232 as MYPTCALL. Also used in the close-window sign-off |
+| Callsign | `packetCallsign` | (empty) | No | Next connect, as MYCALL of a PK-232 or PK-900, unless it is empty |
+| Pactor Callsign | `callsign` | (empty) | Own window | Next connect, as the modem's callsign for Pactor. Logs, on-air reports and the sign-off use it too. While it is empty, each start asks for it |
 | Commit mode | `commitMode` | Line (`LINE`) | Yes | Program **Save**. The other value is Message (`MESSAGE`) |
 | Listen on start | `listenOnStart` | On | Yes | Next launch |
 | Autoconnect | `autoConnectTnc` | On | Yes | Next launch |
@@ -915,7 +951,7 @@ Timestamp radios are **Off**, **Hour and minute**, and **Date and time**. Any st
 
 # Screens and controls
 
-The program is the main window plus a FEC window and an ARQ window. Menus have no accelerators and no underlined shortcuts. Titles include a space and the build tag, `0.0.122` or `dev`.
+The program is the main window plus a FEC window and an ARQ window. Menus have no accelerators and no underlined shortcuts. Titles include a space and the build tag, `0.0.123` or `dev`.
 
 ## Main window
 
@@ -925,7 +961,7 @@ The title is `PactorRATT_Alpha` plus the build tag.
 | --- | --- |
 | `Mode:` | `Idle`, `Listen`, `FEC`, or `ARQ` |
 | `TNC:` | `offline`, `connecting…`, or `connected`. Offline and connecting pulse |
-| `MYCall:` | The TNC callsign, or `connect to tnc` |
+| `Pactor call:` | The callsign the TNC has for Pactor, or `connect to tnc` |
 | Calling strip | `Calling` and the callsign, with **Cancel**, while an outbound call is in progress. Then the callsign and `no answer` |
 | **Stations** | The list described below. The border title is `Stations` |
 | **Callsign:** | The outbound call. Right-click **Add Buddy** is disabled when the field is blank or only `!` |
@@ -976,7 +1012,7 @@ The tree has the folders **Buddies**, **Heard**, **Mentioned**, and, with a PK-2
 | **Mentioned** | Callsigns mentioned in those lines, same cap and same save |
 | **Connect** | Stations that someone is calling. A PK-232 prints such a call as a line ending in `<C>`. This session only |
 
-The parser that fills Heard and Mentioned accepts a token of one or two letters, one digit, and one to three letters. The local callsign setting is not checked against that pattern.
+The parser that fills Heard and Mentioned accepts a token of one or two letters, one digit, and one to three letters. Your own callsigns are not checked against that pattern.
 
 Buddy rows show the callsign, the name, and the note, each in a column of its own. **Buddy name width** under **Settings → Program…** sets how much of the name shows. The note fills the rest of the line, so a wider window shows more of it. Text that is cut off ends in `…`. Hover shows all of it. An empty file shows `(no buddies yet)`. A file that cannot be read shows `(failed to read buddies.json)`, and is then not overwritten. Neither row starts a call.
 
@@ -1026,7 +1062,7 @@ The title is `PtR ARQ`, the build tag, ` — `, and the other station. Transcrip
 
 While a handover is pending and the mode still says ISS, the buffer title becomes `App TX buffer (queued until next ISS)`. Otherwise it stays `App TX buffer (IRS hold)`.
 
-The status row shows `IRS`, `ISS`, or `checking`, the link chip, speed, your call (as the TNC has it, otherwise the program callsign, otherwise `----`), four chevrons stepping toward the receiving station, the other call or `----`, and `TNC connected` or `TNC offline`. The chevrons step left when you are IRS and right when you are ISS. They step faster at a higher speed.
+The status row shows `IRS`, `ISS`, or `checking`, the link chip, speed, your call (as the TNC has it, otherwise your **Pactor Callsign**), four chevrons stepping toward the receiving station, the other call or `----`, and `TNC connected` or `TNC offline`. The chevrons step left when you are IRS and right when you are ISS. They step faster at a higher speed.
 
 | Box | Buttons |
 | --- | --- |
@@ -1186,7 +1222,8 @@ A FEC send is watched until the TNC reports that it is over. After five minutes 
 | `PactorRATT is already running from this folder.` | This home folder's lock is held. Exit code 10 | Use the copy that is already open, or exit it. A second folder is a different config |
 | `PactorRATT couldn't start.` and `startup-error.log` | Start failed before the window was ready. Exit code 1 | Read the log. Typical causes are a folder that cannot be written |
 | `settings.json couldn't be read`, and `settings.bad.json` appears | The settings file was not valid JSON | The run uses defaults. Repair the bad file only if you need something from it. Do not treat `settings.bad.json` as live |
-| Check-settings dialog you did not expect | A prompted key was missing or not a legal value | Read the filled-in defaults, especially callsign, port, and baud. **OK** saves them. **Exit** quits |
+| Check-settings dialog you did not expect | A prompted key was missing or not a legal value | Read the filled-in defaults, especially port and baud. **OK** saves them. **Exit** quits |
+| `PactorRATT — Your callsign` at a start | No **Pactor Callsign** is saved | Type it, then **OK**. If it comes up at every start, `settings.json` cannot be written |
 | `Select a COM port under Settings → Modem before connecting.` | Autoconnect or **TNC → Connect** found an empty port | Set the port and connect again |
 | `Failed to open COM port` or `COM port not found` | The name is wrong, or another program already has the port. A second copy in another folder can cause the second open to fail | Free the port. Connect once |
 | `Could not enter Host Mode.` | A PK-232 or PK-900 did not answer the Host probe, including after one `RESTART` attempt | Power and cable, then 9600 8N1. Switch it off and on. Close Debug Monitor or Status Monitor if they are holding the port |
@@ -1194,7 +1231,9 @@ A FEC send is watched until the TNC reports that it is over. After five minutes 
 | `Unsupported TNC` | Another modem than the one that is picked, or firmware without Pactor. Nothing was changed | Pick the modem that the message names. Firmware without Pactor needs new chips |
 | Compatibility warning, `You may continue at your own risk.` | The program does not know this firmware | **No** cancels before anything is changed. **Yes** goes on, on hardware the program does not claim |
 | `Untested modem` | The driver was written from the manual, and nobody has tried it | **Yes** connects. Please send the log |
-| `Callsign too long` | The modem cannot take your callsign | Shorten **Local callsign** under **Settings → Program…**, then connect again |
+| `… can't be your Callsign` or `… can't be your Pactor Callsign` | The modem that is picked cannot take it. The message says what it takes | Change it under **Settings → Program…**, then connect again |
+| `Callsign not set` | The TNC did not take **Callsign** as its `MYCALL`, most likely because its `MYMAIL` is the same | Pactor works without it. Give it another SSID, or leave **Callsign** empty |
+| `Pactor Callsign not set` | The TNC did not take **Pactor Callsign**, and would send with the one it has | Do not transmit. Change it, then connect again |
 | `TNC settings not used` or `Modem settings not used` | Lines of `init.ini` cannot be used, or the modem did not take a value | The connect goes on, and the modem keeps its own for those. Fix the lines, or choose again under **Edit modem settings…** |
 | `Your command failed:` or `Host command failed:` | The TNC refused a Host command | If it is yours, fix it under `[COMMANDS]` in `init.ini`. Then connect again |
 | `The TNC is not in Pactor standby.` | Listen was not turned on because the mode was neither standby nor listen | Disconnect and connect again, then open **FEC/Monitor** |
@@ -1241,7 +1280,7 @@ The startup dialog is the short form of this chapter. The limits below are the o
 | --- | --- |
 | Frequency, band, power, duty cycle, license | You follow your license. The program never reads the radio |
 | Unattended operation | After the warning, autoconnect and listen-on-start can go onward with no further click. An incoming connect opens ARQ with no extra confirm. Do not leave it |
-| Whether a callsign is real | Anything you save that the modem can take is what goes on the air, once you connect again |
+| Whether a callsign is real, or yours | What you save as **Pactor Callsign** goes on the air, once you connect again |
 | A live update of the callsign | **Save** writes the file. The modem gets it on the next **TNC → Connect** |
 | A baud rate the modem cannot do | The dialog allows them all. Stay on the default unless you know the modem |
 | Data bits, parity, and flow control other than the defaults | They can be saved. No modem in the list needs them |
