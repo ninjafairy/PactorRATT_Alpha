@@ -2,7 +2,7 @@
 
 Every test on real modems that was open on 2026-12-29, from all sessions, in one list. Off the air: two modems on an audio cable, no radio. It takes the place of the open parts of [Test_Plan_Monday.md](Test_Plan_Monday.md), [Test_Plan_PK232_Settings.md](Test_Plan_PK232_Settings.md) and [Settings_Locks_Plan.md](Settings_Locks_Plan.md#what-has-to-be-tried). Those keep the results so far and the background.
 
-**Done means:** each of the three setups ends with `0 failed twice`, the notes under "Look at" are filled in, and all modems have their own settings again. Then the build can become the stable one, and the tests [by hand](#later-by-hand) follow.
+**Done means:** each of the three setups ends with `0 failed twice`, what failed once is explained, the notes under "Look at" are filled in, and all modems have their own settings again. Then the build can become the stable one, and the tests [by hand](#later-by-hand) follow.
 
 **Why run everything again:** the last runs on real modems were in the night of 2026-12-28. Since then the drivers have changed:
 
@@ -20,7 +20,7 @@ Every test on real modems that was open on 2026-12-29, from all sessions, in one
 
 Leave out `-NoBuild` the first time. All unit tests then run before anything goes to a modem, which takes about 7 minutes. Leave the PC alone while it runs, because the windows open, close and take the focus.
 
-A scenario that fails is run once more. One that fails twice is listed at the end, and the rest goes on. Everything shown is also in `target\teststation\live-…\summary.txt`. `mvn clean` deletes that, so copy what you want to keep.
+A scenario that fails is run once more, and the rest goes on. The end lists what failed twice, and what failed only once. **Look at both:** the false alarm of 2026-12-29 passed the second time. Everything shown is also in `target\teststation\live-…\summary.txt`. `mvn clean` deletes that, so copy what you want to keep.
 
 If a run is stopped, `-From 4` goes on at part 4.
 
@@ -37,10 +37,10 @@ The 7.0a on the first port, the 7.2 on the second.
 | Part | What | Time, from earlier runs | Look at |
 |---|---|---|---|
 | 1 | Each by itself: settings, crash, backup | 2 to 3 min | |
-| 2 | All 44 scenarios against the recordings, both ways round | 35 min | Any difference. None is expected: the 15-second check only asks with `OP`, which the comparison leaves out |
-| 3 | A link of 6 minutes, a long FEC, text left over after a broken link, and TNC → Disconnect while sending | 17 min | These last long enough for the 15-second check to come up. It must not disturb them, and no "doesn't know why" warning may appear |
+| 2 | All 44 scenarios against the recordings, both ways round | 38 min | Any difference. None is expected: the 15-second check only asks with `OP`, which the comparison leaves out |
+| 3 | A link of 6 minutes, a long FEC, text left over after a broken link, and TNC → Disconnect while sending | 15 min | These last long enough for the 15-second check to come up. It must not disturb them, and no "doesn't know why" warning may appear |
 | 4 | Three scenarios with on-air reports on | 2 min | The TNC gets the same commands |
-| 5 | The six `try-…` settings, both ways round | Not known | The table below |
+| 5 | The six `try-…` settings, both ways round | 14 min, and 6 more each time `try-ubit17` fails | The table below |
 
 | Try | Look at |
 |---|---|
@@ -116,9 +116,32 @@ There are no times and no recordings for this pair yet.
 
 | Setup | Date | Commit | Failed twice | Noticed |
 |---|---|---|---|---|
-| PK-232 with PK-232 | | | | |
+| PK-232 with PK-232 | 2026-12-29, 19:23 to 21:00 | `325cd84` | `try-ubit17`, both ways round | [Two findings](#pk-232-with-pk-232-2026-12-29). All 44 scenarios sent the same as in the recordings, both ways round |
 | PTC-II with PTC-IIe | | | | |
 | PK-232 with PTC-II | | | | |
+
+### PK-232 with PK-232, 2026-12-29
+
+Each by itself: 42 of 42 on both. The 7.0a's was repeated at 21:00, because its port couldn't be opened at 19:23. Both checks had started in the same instant, and the script now starts them 5 seconds apart.
+
+**Fixed, retest open: a false alarm from the 15-second check.** Station B warned "The TNC may be transmitting … PactorRATT doesn't know why" in two ordinary links, `cho-now` with the 7.2 as B and `emergency-iss` with the 7.0a as B. Both passed the second time, so they aren't in the list of what failed twice.
+
+- A called PK-232 already says that it is in ARQ before it sends its `CONNECTED to` message. In 57 of 62 links that took 1.4 seconds at most. In the other 5 it took 10, because the first blocks failed.
+- The check warns when it finds that twice, 15 seconds apart. Here the two were in two different links, with the one before in between.
+- With a weak signal the gap could last longer than 15 seconds. Then one ordinary call would be enough. That hasn't been seen.
+- The PK-900 driver has the same code. Nothing is stopped by the warning, and the links went on.
+- **The fix:** the warning comes only when five checks in a row found it, which takes a minute, and each call or link that begins or ends starts the count again. Unit tests replay what the TNCs sent. They failed before the fix, on both drivers.
+
+**Open: `UBIT 17` doesn't hold FEC back.** The TNC took the setting. Its own FEC still started about 3 seconds after "Send FEC", while the other station was sending, so the other station never got it. Four tries, two with each TNC. The PK-232 manual names Morse, Baudot, ASCII and AMTOR for it, but not Pactor. The note in PactorRATT's text for the setting says that the firmware looks at it in Pactor too, and that isn't what happened here. Whether the TNC saw the channel as busy (its DCD light) wasn't checked. The call was never tried, because the scenario ended at the FEC. It now goes on, and says for both what the TNC did.
+
+**The other tries passed, both ways round:**
+
+| Try | What came |
+|---|---|
+| `try-eas` | The echo comes in the block for echoes (`/`), so nothing is shown twice |
+| `try-trace` | Nothing more than without it |
+| `try-rxrev`, `try-txrev` | Links and FEC worked with either one on at one end |
+| `try-ptround` | Links and FEC worked |
 
 ## Later, by hand
 
@@ -134,7 +157,7 @@ The owner decided on 2026-12-29: these come after the build has passed the above
 | Switch a modem off during a link. On each of the four | The same, sooner on a PTC. The window says that the link is over |
 | Pull a modem's USB cable during a link | The program says so and doesn't hang. After plugging it in, it connects again, and the modem gets its own settings back |
 | Pull the audio cable during a link, with text waiting | Both ends notice after a while. After the next link, the old text doesn't arrive |
-| Start a call on a PK-232 from the Debug Monitor | One warning that the TNC is on the air and the program doesn't know why. Nothing is stopped |
+| Set **Seconds to call before giving up** to 120 on a PK-232, then start a call from the Debug Monitor | After about a minute, one warning that the TNC is on the air and the program doesn't know why. Nothing is stopped. With the usual 60 seconds the call is over before that |
 | TNC → Disconnect during a link | It asks first. SEND goes off within a second or two |
 
 ### Settings editor

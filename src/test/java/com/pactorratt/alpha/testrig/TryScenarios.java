@@ -133,13 +133,17 @@ final class TryScenarios {
                         r.send(r.a, "fec", "The quick brown fox jumps over the lazy dog.\n".repeat(2) + "after the other one");
                         r.a.press("fec", "Send FEC");
                         whileBusy(r);
-                        r.waitForText(r.b, "fec", "after the other one");
                         Scenarios.fecDone(r);
+                        Station.sleep(r.secs(500, 5_000));
+                        // Sent on top of B's own, B can't have heard it. The call is tried all the same.
+                        boolean waited = r.b.state().field("fec", "transcript").contains("after the other one");
+                        System.out.println("      with FEC, A " + (waited ? "waited" : "didn't wait") + " for B");
                         busy(r, r.secs(40, 2));
                         r.startCall(r.a, r.b.call);
                         whileBusy(r);
                         bothLinked(r);
                         talk(r, r.a);
+                        Rig.check(waited, "A sent its FEC on top of B's");
                     })),
             new Scenario("try-rxrev", "RXREV on at one end", r -> with(r, r.a, Map.of("RXREV", "ON"), () -> everything(r))),
             new Scenario("try-txrev", "TXREV on at one end", r -> with(r, r.a, Map.of("TXREV", "ON"), () -> everything(r))),

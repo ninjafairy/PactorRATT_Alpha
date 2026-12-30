@@ -108,6 +108,11 @@ final class Pk232ModemDriver implements ModemDriver {
     private static final long CHECK_AGAIN_MS = 2000;
     /** So many checks in a row without an answer, and the TNC is switched off or unplugged. */
     private static final int UNANSWERED_MOST = 3;
+    /**
+     * So many checks in a row that find the TNC on the air for no known reason, which takes a minute, and the user hears
+     * of it. A TNC that is called says {@code CONNECTED} a second or ten after it is in ARQ, and later on a weak signal.
+     */
+    private static final int ON_AIR_MOST = 5;
 
     private final Pk232Modem type;
     private final Path configDir;
@@ -150,7 +155,9 @@ final class Pk232ModemDriver implements ModemDriver {
     // Of the status check, and only used by it.
     private Doubt doubt;
     private int unanswered;
-    private boolean toldOnAir;
+    /** How many checks in a row said {@link Doubt#ON_AIR}, with no news of a call or link in between. */
+    private int onAirChecks;
+    private int newsBefore;
     /** Of the connected TNC, as in {@link CompatResult#hexFingerprint}. */
     private volatile String fingerprint;
     private volatile FecAbility fec = FEC_WITH_PD_BUG;
@@ -461,15 +468,22 @@ final class Pk232ModemDriver implements ModemDriver {
         unanswered = 0;
         Doubt before = doubt;
         doubt = doubt(found);
-        if (doubt != Doubt.ON_AIR) {
-            toldOnAir = false;
-        }
+        int news = linkOrFail().news();
+        onAirChecks = doubt != Doubt.ON_AIR ? 0 : news == newsBefore ? onAirChecks + 1 : 1;
+        newsBefore = news;
         if (doubt == null) {
             return CHECK_MS;
         }
-        if (doubt != before) {
-            // It may just have changed, and its message is on the way. FEC can take a while to end.
-            return doubt == Doubt.ON_AIR ? CHECK_MS : CHECK_AGAIN_MS;
+        if (doubt == Doubt.ON_AIR && onAirChecks != ON_AIR_MOST) {
+            if (onAirChecks < ON_AIR_MOST) {
+                // It may just have changed, and its message is on the way. FEC can take a while to end.
+                debugLog.info("Status check: the TNC is in " + found.modeName() + " for no known reason, " + onAirChecks + " of " + ON_AIR_MOST);
+            }
+            return CHECK_MS;
+        }
+        if (doubt != Doubt.ON_AIR && doubt != before) {
+            // Here too, its message can be on the way.
+            return CHECK_AGAIN_MS;
         }
         debugLog.info("Status check: " + doubt + ", the TNC is in " + found.modeName());
         switch (doubt) {
@@ -478,15 +492,10 @@ final class Pk232ModemDriver implements ModemDriver {
                 // The link looks at every answer itself, and ends after two like this.
             }
             case LISTEN_OFF -> applyListen();
-            case ON_AIR -> {
-                if (!toldOnAir) {
-                    toldOnAir = true;
-                    warnLater("The TNC may be transmitting", (found.mode() == Mode.FEC ? "The TNC is sending FEC"
-                            : "The TNC is calling or linked") + ", and PactorRATT doesn't know why.\n"
-                            + "It may have missed a message from the TNC.\n"
-                            + "To stop it, use TNC → Disconnect, and look at the radio until it has stopped.");
-                }
-            }
+            case ON_AIR -> warnLater("The TNC may be transmitting", (found.mode() == Mode.FEC ? "The TNC is sending FEC"
+                    : "The TNC is calling or linked") + ", and PactorRATT doesn't know why.\n"
+                    + "It may have missed a message from the TNC.\n"
+                    + "To stop it, use TNC → Disconnect, and look at the radio until it has stopped.");
         }
         return CHECK_MS;
     }

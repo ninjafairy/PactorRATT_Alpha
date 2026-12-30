@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,10 +52,12 @@ class PkStatusCheckTest {
     private static final String LISTENING = "PN1R1000";
     private static final String CALLING = "PG1S1000";
     private static final String LINKED = "PG3S1000";
+    /** The TNC is being called. It takes a second or ten until {@code CONNECTED} comes. */
+    private static final String ANSWERING = "PG6R2000";
     private static final String FEC = "PD4S1000";
 
     private static final int ONE_CHECK_MS = 17_000;
-    private static final int TWO_CHECKS_MS = 34_000;
+    private static final int FIVE_CHECKS_MS = 85_000;
 
     @TempDir
     Path folder;
@@ -68,6 +71,8 @@ class PkStatusCheckTest {
     private volatile String state = STANDBY;
     /** It is switched off. */
     private volatile boolean silent;
+    /** Of the driver itself. The link asks with {@code OP} too. */
+    private final AtomicInteger statusChecks = new AtomicInteger();
     /** How many {@code OP} get no answer. */
     private volatile int lost;
 
@@ -77,6 +82,9 @@ class PkStatusCheckTest {
         Rig.knownFirmware(folder);
         tnc = new ScriptedLink(this::answer);
         driver = which.type.driver(new DriverContext(new DebugLog(folder), folder, () -> tnc, null, note -> {
+            if (note.equals("status check")) {
+                statusChecks.incrementAndGet();
+            }
         }));
         assertTrue(driver.open("N0AAA", new OptionValues(), prompts, heard).connected());
         tnc.forget();
@@ -209,7 +217,7 @@ class PkStatusCheckTest {
         connect(which);
         tnc.forget();
         state = FEC;
-        await("the warning", TWO_CHECKS_MS, () -> prompts.warnings.size() == 1);
+        await("the warning", FIVE_CHECKS_MS, () -> prompts.warnings.size() == 1);
         assertTrue(prompts.warnings.getFirst().startsWith("The TNC is sending FEC, and PactorRATT doesn't know why."),
                 prompts.warnings.getFirst());
         long before = checks();
@@ -226,8 +234,41 @@ class PkStatusCheckTest {
         connect(which);
         driver.call("N0BBB", false);
         state = LINKED;
-        await("the warning", TWO_CHECKS_MS, () -> prompts.warnings.size() == 1);
+        await("the warning", FIVE_CHECKS_MS, () -> prompts.warnings.size() == 1);
         assertTrue(prompts.warnings.getFirst().startsWith("The TNC is calling or linked"), prompts.warnings.getFirst());
+    }
+
+    /** On 2026-12-29 two checks fell into that gap, each in another link, and the program warned of an ordinary call. */
+    @ParameterizedTest
+    @EnumSource
+    void linksThatAreJustComingAreNoReasonToWarn(Tnc which) throws Exception {
+        connect(which);
+        state = ANSWERING;
+        for (int i = 1; i <= 6; i++) {
+            int links = i;
+            await("check " + i, ONE_CHECK_MS, () -> statusChecks.get() >= links);
+            Thread.sleep(300);
+            assertEquals(List.of(), prompts.warnings, "after check " + i);
+            tnc.receive(frame(0x50, "CONNECTED to N0BBB\r\n"));
+            await("the link", 3000, () -> heard.only("up").size() == links);
+            tnc.receive(frame(0x50, "DISCONNECTED: N0BBB\r\n"));
+            await("its end", 3000, () -> heard.only("down").size() == links);
+        }
+    }
+
+    /** A real one took 10 s over a cable, because the first blocks failed. A weak signal can take longer. */
+    @ParameterizedTest
+    @EnumSource
+    void aLinkThatComesSlowlyIsNoReasonToWarn(Tnc which) throws Exception {
+        connect(which);
+        tnc.forget();
+        state = ANSWERING;
+        await("three checks", 3 * ONE_CHECK_MS, () -> statusChecks.get() >= 3);
+        Thread.sleep(300);
+        assertEquals(List.of(), prompts.warnings);
+        tnc.receive(frame(0x50, "CONNECTED to N0BBB\r\n"));
+        await("the link", 3000, () -> heard.events.contains("up N0BBB"));
+        assertEquals(List.of(), sent().stream().filter(command -> !command.equals("TL")).toList());
     }
 
     // ---- a TNC that doesn't answer

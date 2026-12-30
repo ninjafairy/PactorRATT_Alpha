@@ -502,7 +502,7 @@ The program notices when the modem no longer does what the screen says. It asks 
 | --- | --- |
 | A call or link is over, and the TNC's message about it was lost | Ends it on the screen, and turns Listen back on |
 | Listen is on, but the TNC is in standby | Turns Listen back on |
-| The TNC is in a call, a link, or FEC that the program knows nothing of | One warning titled `The TNC may be transmitting`. Nothing is stopped. This can also be a call you started with a macro of your own |
+| For a minute, the TNC is in a call, a link, or FEC that the program knows nothing of | One warning titled `The TNC may be transmitting`. Nothing is stopped. This can also be a call you started with a macro of your own |
 | No answer, three times in a row | The connection counts as lost. During a call, a link, or FEC it first tells the TNC to stop, in case it still hears |
 
 # Daily operation

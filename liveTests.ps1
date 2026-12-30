@@ -11,7 +11,8 @@
 #   -Sim           simulated modems, to try this script. It proves nothing about real ones
 #   -PutBack       only give the PTCs their own TXDELAY and CSDELAY back, after a run that was cut off
 #
-# A scenario that fails is run once more. One that fails twice is listed at the end, and the rest goes on.
+# A scenario that fails is run once more, and the rest goes on. The end lists what failed twice, and what failed only once.
+# Look at those too: a fault that comes and goes is still one.
 # Don't add > or 2>&1 to the command: Windows PowerShell then stops at the first harmless message of Java. All of it is in
 # summary.txt anyway.
 param(
@@ -84,6 +85,7 @@ if ($PutBack) {
 # ---- how one part is run
 
 $twice = New-Object System.Collections.Generic.List[string]
+$once = New-Object System.Collections.Generic.List[string]
 $passed = 0
 
 # Turn 1 has the modem on Port1 as station A, turn 2 the one on Port2.
@@ -103,7 +105,11 @@ function Invoke-Scenarios([int]$turn, [hashtable]$more) {
         Write-Line "-- once more: $($failed -join ', ')"
         $again = $more.Clone()
         $again.Only = $failed
+        $first = $failed
         $failed = @(Invoke-Rig $common $again)
+        if ($failed.Count -eq 0 -or $failed[0] -ne "?") {
+            foreach ($name in $first | Where-Object { $failed -notcontains $_ }) { $once.Add("part $part, $($common.Modem) as station A: $name") }
+        }
     }
     foreach ($name in $failed -replace '^\?$', 'the run broke off, see above') { $twice.Add("part $part, $($common.Modem) as station A: $name") }
 }
@@ -127,25 +133,43 @@ function Invoke-Rig([hashtable]$common, [hashtable]$more) {
 # Each modem by itself, both at once, because each has its own port.
 function Invoke-Alone {
     $running = foreach ($one in @(@($modem1, $Port1, "a"), @($modem2, $Port2, "b"))) {
-        $port = if ($Sim) { "SIM1" } else { $one[1].ToUpper() }
-        $out = Join-Path $run "alone-$($one[2])-$($one[0])-$port"
-        $class = if ($one[0] -eq "pk232") { "Pk232Check" } else { "Ptc2Check" }
-        $words = @("--enable-native-access=ALL-UNNAMED", "-cp", "`"$testJar`"", "com.pactorratt.alpha.testrig.$class", $port, "`"$out`"")
-        if ($class -eq "Ptc2Check") { $words += "--no-radio" }
-        if ($one[0] -eq "ptc2e") { $words += "--ptc2e" }
-        $process = Start-Process java -ArgumentList $words -NoNewWindow -PassThru -RedirectStandardOutput "$out.txt" -RedirectStandardError "$out.err"
-        # Without this, Windows PowerShell forgets the exit code.
-        [void]$process.Handle
-        [pscustomobject]@{ Name = "$($one[0]) on $port"; Out = $out; Process = $process }
+        Start-Check $one[0] $one[1] $one[2]
+        # On 2026-12-29 both began in the same instant, and one couldn't open its port.
+        Start-Sleep -Seconds 5
     }
+    $again = @()
     foreach ($check in $running) {
-        $check.Process.WaitForExit()
-        $lines = @(Get-Content "$($check.Out).txt" -Encoding UTF8)
-        $ok = @($lines | Where-Object { $_ -match '^ok' }).Count
-        Write-Line "$($check.Name): $ok ok, exit $($check.Process.ExitCode)"
-        $lines | Where-Object { $_ -match '^FAIL|FAILED|warn' } | ForEach-Object { Write-Line "   $_" }
-        if ($check.Process.ExitCode -ne 0) { $twice.Add("part $part, $($check.Name) by itself. See $($check.Out).txt") } else { $script:passed++ }
+        if (-not (Wait-Check $check)) { $again += @($check) }
     }
+    foreach ($check in $again) {
+        Write-Line "-- once more: $($check.Name)"
+        $second = Start-Check $check.Modem $check.Port "$($check.Letter)2"
+        if (Wait-Check $second) { $once.Add("part $part, $($check.Name) by itself") } else { $twice.Add("part $part, $($check.Name) by itself. See $($second.Out).txt") }
+    }
+}
+
+function Start-Check([string]$modem, [string]$port, [string]$letter) {
+    $name = if ($Sim) { "SIM1" } else { $port.ToUpper() }
+    $out = Join-Path $run "alone-$letter-$modem-$name"
+    $class = if ($modem -eq "pk232") { "Pk232Check" } else { "Ptc2Check" }
+    $words = @("--enable-native-access=ALL-UNNAMED", "-cp", "`"$testJar`"", "com.pactorratt.alpha.testrig.$class", $name, "`"$out`"")
+    if ($class -eq "Ptc2Check") { $words += "--no-radio" }
+    if ($modem -eq "ptc2e") { $words += "--ptc2e" }
+    $process = Start-Process java -ArgumentList $words -NoNewWindow -PassThru -RedirectStandardOutput "$out.txt" -RedirectStandardError "$out.err"
+    # Without this, Windows PowerShell forgets the exit code.
+    [void]$process.Handle
+    return [pscustomobject]@{ Name = "$modem on $name"; Modem = $modem; Port = $port; Letter = $letter; Out = $out; Process = $process }
+}
+
+function Wait-Check($check) {
+    $check.Process.WaitForExit()
+    $lines = @(Get-Content "$($check.Out).txt" -Encoding UTF8)
+    $ok = @($lines | Where-Object { $_ -match '^ok' }).Count
+    Write-Line "$($check.Name): $ok ok, exit $($check.Process.ExitCode)"
+    $lines | Where-Object { $_ -match '^FAIL|FAILED|warn' } | ForEach-Object { Write-Line "   $_" }
+    if ($check.Process.ExitCode -ne 0) { return $false }
+    $script:passed++
+    return $true
 }
 
 # PR is Packet, PT is Pactor. PactorRATT refuses both, so this is done as another program would.
@@ -268,6 +292,10 @@ try {
     Write-Line ""
     Write-Line "== Finished $(Get-Date -Format HH:mm): $passed passed, $($twice.Count) failed twice"
     $twice | ForEach-Object { Write-Line "   $_" }
+    if ($once.Count -gt 0) {
+        Write-Line "Failed once, then passed. Look at why:"
+        $once | ForEach-Object { Write-Line "   $_" }
+    }
     Write-Line "All of this is in $run\summary.txt"
 }
 exit $(if ($twice.Count -eq 0) { 0 } else { 1 })

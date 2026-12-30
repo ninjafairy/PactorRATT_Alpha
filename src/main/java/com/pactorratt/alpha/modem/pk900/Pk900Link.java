@@ -83,6 +83,8 @@ final class Pk900Link {
     private Activity activity;
     /** How many times idle has been pushed. */
     private int idles;
+    /** How many times a call or link has begun or ended. */
+    private int news;
     private ScheduledFuture<?> idleWatch;
 
     Pk900Link(ModemListener listener, Poll poll, Runnable freed, DebugLog debugLog, Consumer<String> monitorNote) {
@@ -103,6 +105,7 @@ final class Pk900Link {
 
     /** A call is starting, so whatever link there was is over. */
     synchronized void calling() {
+        news++;
         calling = true;
         linked = false;
         timedOut = false;
@@ -111,6 +114,7 @@ final class Pk900Link {
 
     /** The call or link was given up from this end. Says so if the TNC hasn't. */
     synchronized void abandoned() {
+        news++;
         calling = false;
         if (linked) {
             end("aborted");
@@ -121,10 +125,16 @@ final class Pk900Link {
     /** The TNC has stopped calling, and what it said about that was missed. */
     synchronized void callOver() {
         if (calling) {
+            news++;
             calling = false;
             listener.callFailed("The TNC has stopped calling (no $50 Timeout)");
             freed.run();
         }
+    }
+
+    /** Another number than before: a call or link has begun or ended since. */
+    synchronized int news() {
+        return news;
     }
 
     synchronized boolean isCalling() {
@@ -162,6 +172,7 @@ final class Pk900Link {
     }
 
     private void end(String detail) {
+        news++;
         linked = false;
         timedOut = false;
         listener.linkDown(detail);
@@ -216,6 +227,7 @@ final class Pk900Link {
             listener.stateChanged(LinkState.of(activity));
             pollSoon();
         } else if (connected != null) {
+            news++;
             calling = false;
             linked = true;
             peer = VIA_LONGPATH.matcher(connected).replaceFirst("");
@@ -233,6 +245,7 @@ final class Pk900Link {
                 timedOut = true;
                 debugLog.info("Link Timeout");
             } else {
+                news++;
                 calling = false;
                 listener.callFailed("Call Timeout ($50)");
                 freed.run();
