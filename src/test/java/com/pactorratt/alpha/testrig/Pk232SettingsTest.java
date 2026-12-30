@@ -109,12 +109,12 @@ class Pk232SettingsTest {
 
     @Test
     void theTncGetsItsOwnSettingsBack() throws Exception {
-        init("ADELAY = 6\nPT200 = OFF\nUCMD 0 = 5\nUCMD 3 = 10\nAAB = DE N0AAA\nUBIT 17 = on\nERRCHAR = $2A\nPTROUND = ON",
+        init("ADELAY = 6\nPT200 = OFF\nUCMD 0 = 5\nUCMD 3 = 10\nAAB = DE N0AAA\nRXREV = on\nERRCHAR = $2A\nPTROUND = ON",
                 "");
         Map<String, String> own = tnc.settings.all();
         assertTrue(open().connected());
         for (String[] now : new String[][] {{"AD", "6"}, {"PB", "N"}, {"UC0", "5"}, {"UC1", "6"}, {"UC3", "10"},
-                {"AU", "DE N0AAA"}, {"UB17", "Y"}, {"ER", "$2A"}, {"Pr", "Y"}, {"ML", "N0CALL"}, {"Mf", "N0AAA"}, {"AA", "80"},
+                {"AU", "DE N0AAA"}, {"RX", "Y"}, {"ER", "$2A"}, {"Pr", "Y"}, {"ML", "N0CALL"}, {"Mf", "N0AAA"}, {"AA", "80"},
                 {"HP", "N"}, {"UB10", "Y"}}) {
             assertEquals(now[1], tnc.settings.get(now[0]), now[0]);
         }
@@ -306,17 +306,25 @@ class Pk232SettingsTest {
         }
     }
 
-    /** What the user can change only after unlocking it, and what is set in other windows. */
+    /** None needs unlocking, and two are set in other windows. */
     @Test
-    void whichOnesAreRisky() throws Exception {
-        assertEquals(List.of("UBIT 17", "SQUELCH"), keys(Access.RISKY));
+    void whichOnesAreRisky() {
+        assertEquals(List.of(), keys(Access.RISKY));
         assertEquals(List.of("MYPTCALL", "ACRDISP"), keys(Access.ELSEWHERE));
-        // They still count at once, and go back.
+    }
+
+    /** With {@code UBIT 17} on, a real one sent on top of the other station, and PactorRATT took its FEC for over. */
+    @Test
+    void waitingForAClearChannelIsOffWhileConnected() throws Exception {
+        tnc.settings.set("UB17", "Y");
+        tnc.settings.set("SQ", "Y");
+        Map<String, String> own = tnc.settings.all();
         assertTrue(open().connected());
-        assertTrue(driver.setParameter("UBIT 17", "ON"));
-        assertEquals("Y", tnc.settings.get("UB17"));
-        driver.close(false);
         assertEquals("N", tnc.settings.get("UB17"));
+        assertEquals("N", tnc.settings.get("SQ"));
+        assertFalse(driver.setParameter("UBIT 17", "ON"));
+        driver.close(false);
+        assertEquals(own, tnc.settings.all());
     }
 
     private List<String> keys(Access access) {

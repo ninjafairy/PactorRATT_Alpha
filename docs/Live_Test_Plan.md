@@ -40,13 +40,12 @@ The 7.0a on the first port, the 7.2 on the second.
 | 2 | All 44 scenarios against the recordings, both ways round | 38 min | Any difference. None is expected: the 15-second check only asks with `OP`, which the comparison leaves out |
 | 3 | A link of 6 minutes, a long FEC, text left over after a broken link, and TNC → Disconnect while sending | 15 min | These last long enough for the 15-second check to come up. It must not disturb them, and no "doesn't know why" warning may appear |
 | 4 | Three scenarios with on-air reports on | 2 min | The TNC gets the same commands |
-| 5 | The six `try-…` settings, both ways round | 14 min, and 6 more each time `try-ubit17` fails | The table below |
+| 5 | The five `try-…` settings, both ways round | About 12 min | The table below |
 
 | Try | Look at |
 |---|---|
 | `try-eas` | Whether the TNC's echo comes in the block for echoes, which PactorRATT leaves out, or as received text |
 | `try-trace` | Whether anything more comes in Pactor |
-| `try-ubit17` | What PactorRATT shows while the TNC waits for a clear channel, for FEC and for a call |
 | `try-rxrev`, `try-txrev` | A link, and FEC. If one fails, it becomes "Unlock first" |
 | `try-ptround` | A hears B's FEC right after its own |
 
@@ -55,6 +54,8 @@ The 7.0a on the first port, the 7.2 on the second.
 ## 2. PTC-II with PTC-IIe
 
 The PTC-II 9902-167 on the first port, the PTC-IIe 0106-1238 on the second. Both 4.1r.
+
+**Before you start:** a PTC that answers `VERSION #` with 2.12 is in its boot loader, and its firmware isn't running. It has a `cmd:` prompt there too, so it looks fine at first.
 
 ```powershell
 .\liveTests.ps1 -Setup ptc -Port1 COM12 -Port2 COM13 -NoRadio
@@ -116,23 +117,34 @@ There are no times and no recordings for this pair yet.
 
 | Setup | Date | Commit | Failed twice | Noticed |
 |---|---|---|---|---|
-| PK-232 with PK-232 | 2026-12-29, 19:23 to 21:00 | `325cd84` | `try-ubit17`, both ways round | [Two findings](#pk-232-with-pk-232-2026-12-29). All 44 scenarios sent the same as in the recordings, both ways round |
-| PTC-II with PTC-IIe | | | | |
+| PK-232 with PK-232 | 2026-12-29, 19:23 to 21:00 | `325cd84` | `try-ubit17`, both ways round | [Two findings](#pk-232-with-pk-232-2026-12-29). One is fixed and tried again, and for the other the setting is locked. All 44 scenarios sent the same as in the recordings, both ways round |
+| PTC-II with PTC-IIe | Not started. On 2026-12-29 the PTC-IIe was in its boot loader, and showed an error after a reset | | | |
 | PK-232 with PTC-II | | | | |
 
 ### PK-232 with PK-232, 2026-12-29
 
 Each by itself: 42 of 42 on both. The 7.0a's was repeated at 21:00, because its port couldn't be opened at 19:23. Both checks had started in the same instant, and the script now starts them 5 seconds apart.
 
-**Fixed, retest open: a false alarm from the 15-second check.** Station B warned "The TNC may be transmitting … PactorRATT doesn't know why" in two ordinary links, `cho-now` with the 7.2 as B and `emergency-iss` with the 7.0a as B. Both passed the second time, so they aren't in the list of what failed twice.
+**Fixed: a false alarm from the 15-second check.** Station B warned "The TNC may be transmitting … PactorRATT doesn't know why" in two ordinary links, `cho-now` with the 7.2 as B and `emergency-iss` with the 7.0a as B. Both passed the second time, so they aren't in the list of what failed twice.
 
 - A called PK-232 already says that it is in ARQ before it sends its `CONNECTED to` message. In 57 of 62 links that took 1.4 seconds at most. In the other 5 it took 10, because the first blocks failed.
 - The check warns when it finds that twice, 15 seconds apart. Here the two were in two different links, with the one before in between.
-- With a weak signal the gap could last longer than 15 seconds. Then one ordinary call would be enough. That hasn't been seen.
+- With a weak signal the gap could last longer than 15 seconds. Then one ordinary call would be enough. In the retest that happened, with 25 seconds over the cable.
 - The PK-900 driver has the same code. Nothing is stopped by the warning, and the links went on.
 - **The fix:** the warning comes only when five checks in a row found it, which takes a minute, and each call or link that begins or ends starts the count again. Unit tests replay what the TNCs sent. They failed before the fix, on both drivers.
+- **Retest at 22:22, with `a476683`:** 18 ordinary links each way round, all as in the recordings, and no warning. Five checks fell into the gap, all on the 7.0a: two in one slow call, and two in two links right after each other. The old code would have warned both times.
 
-**Open: `UBIT 17` doesn't hold FEC back.** The TNC took the setting. Its own FEC still started about 3 seconds after "Send FEC", while the other station was sending, so the other station never got it. Four tries, two with each TNC. The PK-232 manual names Morse, Baudot, ASCII and AMTOR for it, but not Pactor. The note in PactorRATT's text for the setting says that the firmware looks at it in Pactor too, and that isn't what happened here. Whether the TNC saw the channel as busy (its DCD light) wasn't checked. The call was never tried, because the scenario ended at the FEC. It now goes on, and says for both what the TNC did.
+**Locked: `UBIT 17` doesn't make a PK-232 wait in Pactor.** Six tries, three with each TNC, while the other station was sending FEC:
+
+| | What happened |
+|---|---|
+| FEC | It started 0.1 to 3.7 seconds after the command, where it never takes more than 0.15 without the setting. So the TNC does look at something, but all six went out on top of the other station's FEC, and nobody got them |
+| FEC that starts late | PactorRATT waits 3 seconds for the TNC. In the try with 3.7 it took the FEC for over, and showed "not sending" while the TNC sent for 22 seconds |
+| A call, tried twice | The TNC said at once that it was calling. One link came 4 seconds after the other station had finished. In the other, the caller got `CONNECTED` while the called station was still sending FEC and knew nothing of a link. It ended with a timeout after a minute |
+
+The PK-232 manual names Morse, Baudot, ASCII and AMTOR for this setting, but not Pactor. The PK-900 manual does name Pactor, and nobody has tried that.
+
+**The owner's decision:** `UBIT 17` is locked on the PK-232, and `SQUELCH` with it, because in Pactor it only counts together with `UBIT 17`. PactorRATT turns both off while it is connected if the TNC has them on. On the PK-900 both stay at "unlock first". `try-ubit17` now only runs on a PK-900.
 
 **The other tries passed, both ways round:**
 

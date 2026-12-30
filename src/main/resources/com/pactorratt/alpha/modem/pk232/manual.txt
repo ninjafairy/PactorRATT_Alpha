@@ -147,7 +147,7 @@ Still they are important enough to some users or application programs that we ha
 UBIT 17: OFF: Morse, Baudot, ASCII and AMTOR transmissions start when commanded by the user or an application program.
 ON: Morse, Baudot, ASCII and AMTOR transmissions will not begin until the channel is clear of signals. The channel is considered clear when both the DCD and the Squelch input are inactive. The PERSIST and SLOTTIME delay functions are used if PPERSIST is ON, otherwise he DWAIT time is used.
 
-Note by PactorRATT: the firmware looks at it in Pactor too.
+Note by PactorRATT: the firmware looks at it in Pactor too, but two real PK-232s didn't wait for the other station.
 
 == SQUELCH = OFF
 Mode: Packet

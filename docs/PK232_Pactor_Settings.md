@@ -35,8 +35,6 @@ Which settings matter for Pactor, and which firmware has them. Read on 2026-12-2
 | `PTHUFF` | `PH` | 0 or 1. 2 and 3 are reserved, and refused since 2026-12-29 | 0 | Yes |
 | `RXREV` | `RX` | on, off | off | Yes |
 | `TXREV` | `TX` | on, off | off | Not seen there. It works on every sent tone |
-| `UBIT 17` | `UB17` | on, off | off | Yes |
-| `SQUELCH` | `SQ` | on, off | off | Yes |
 | `ACRRTTY` | `AT` | 0 to 255 | 71 | Yes |
 | `ALFDISP` | `AI` | on, off | on | Yes |
 | `ERRCHAR` | `ER` | `$00` to `$7F` | `$5F` | Yes |
@@ -46,7 +44,7 @@ Which settings matter for Pactor, and which firmware has them. Read on 2026-12-2
 
 **The manual names only AMTOR or RTTY for several of these,** such as `ADELAY` and `ACRRTTY`. The Pactor code reads them all the same, so they count in Pactor too. The editor quotes the manual and adds a note.
 
-**`UBIT 17` and `SQUELCH` are risky:** the user has to tick **Unlock risky settings** first. Why, and why the settings below are locked: [Settings_Locks_Plan.md](Settings_Locks_Plan.md).
+**`UBIT 17` (`UB17`) and `SQUELCH` (`SQ`) are locked since 2026-12-29.** The Pactor code reads both, but with `UBIT 17` on, two real PK-232s didn't wait for a clear channel. Why, and why the settings below are locked: [Settings_Locks_Plan.md](Settings_Locks_Plan.md).
 
 **Different from the factory by default:** a new `init.ini` has `PTHUFF = 1`, so compression is on. It also has `PT200 = ON`, which is the factory value.
 
@@ -55,7 +53,7 @@ Which settings matter for Pactor, and which firmware has them. Read on 2026-12-2
 
 ## Settings PactorRATT sets itself
 
-`MYPTCALL` from the user's callsign, and `ACRDISP` from the wrap columns. `HPOLL` `EAS` `WORDOUT` `TRACE` `WIDESHFT` `ARXTOR` off. `UBIT 10` and `UBIT 11` on. The characters it sends as commands to their factory values: `RECEIVE` `$04`, `PTOVER` `$1A`, `CWID` `$06`, `HEREIS` `$02`, `TIME` `$14`, `CANLINE` `$18`.
+`MYPTCALL` from the user's callsign, and `ACRDISP` from the wrap columns. `HPOLL` `EAS` `WORDOUT` `TRACE` `WIDESHFT` `ARXTOR` `UBIT 17` `SQUELCH` off. `UBIT 10` and `UBIT 11` on. The characters it sends as commands to their factory values: `RECEIVE` `$04`, `PTOVER` `$1A`, `CWID` `$06`, `HEREIS` `$02`, `TIME` `$14`, `CANLINE` `$18`.
 
 Only what isn't like this already is sent. All of it is put back at disconnect. An empty `MYPTCALL` reads as `none`, in small letters, and only a space empties it: `Mf` and a space. `Mfnone`, `MfNONE` and `Mf%` make a callsign of the word or sign. Seen on a real 7.0a and 7.2 on 2026-12-28. Test builds up to on-air-test3 left `NONE` as the callsign, so the driver takes that for none too.
 

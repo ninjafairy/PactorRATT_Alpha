@@ -441,12 +441,11 @@ A gray setting with a lock cannot be changed. Click it to see why. There are two
 
 | Modem | Risky settings |
 | --- | --- |
-| PK-232 | `UBIT 17`, `SQUELCH` |
-| PK-900 | The same, and `MODEM`, `MARK`, `SPACE`, `UBIT 0` |
+| PK-900 | `MODEM`, `MARK`, `SPACE`, `UBIT 0`, `UBIT 17`, `SQUELCH` |
 | SCS modems | `TONES`, `MARK`, `SPACE`, `PHASE` |
 | DXP38 | `TONES`, `FILTER`, `+? OVER` |
 
-The box is off again each time you open the window. What you changed stays in use at every connect, shows in orange, and you can take it back at any time without the box.
+The PK-232 has none, so its window has no box. The box is off again each time you open the window. What you changed stays in use at every connect, shows in orange, and you can take it back at any time without the box.
 
 `BOX`, `REMOTE`, `CMSG`, `CTEXT`, `HCR`, `PDUPLEX` and `PDTIMER` on the SCS modems are locked for now, because nobody has tried other values on a real modem yet. The P4dragon's list does not have all of them.
 

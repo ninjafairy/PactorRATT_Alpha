@@ -109,7 +109,7 @@ What was locked is only opened after a try on a real modem. Until then the SCS d
 | Nothing is going on, or still calling | A call, a link or FEC that the program knows nothing of | One warning, when five checks in a row found it. That takes a minute. A call or link that begins or ends in between starts the count again. Nothing is stopped, because it can be a link that the user wants |
 | Anything | No answer, three times in about 12 s | The connection counts as lost. During a call, a link or FEC, `TC` and `RC` go out first, in case the TNC still hears |
 
-**Why a minute:** a TNC that is called is in ARQ before it says `CONNECTED to`. On 2026-12-29 that took a second in most links over a cable, and 10 in 5 of 62. The first version warned after two checks, and did so in two ordinary links.
+**Why a minute:** a TNC that is called is in ARQ before it says `CONNECTED to`. On 2026-12-29 that took a second in most links over a cable, 10 in 5 of 62, and 25 in one later the same night. A link that fails for a minute ends by itself. The first version warned after two checks, and did so in two ordinary links.
 
 The second and third try begin with a double `SOH` and `GG`, in case the TNC is stuck in the middle of a block. The Debug Monitor shows `status check` before each one. The SCS and DXP38 drivers ask their modems all the time anyway.
 

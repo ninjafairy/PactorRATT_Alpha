@@ -165,7 +165,9 @@ final class TryScenarios {
 
     static List<Scenario> all(Kind modemA, Kind modemB) {
         if (modemA.isAea()) {
-            return modemB.isAea() ? AEA : Stream.concat(AEA.stream(), Stream.of(ANSWERBACK)).toList();
+            // Two PK-232s didn't wait on 2026-12-29, so there it is locked. Nobody has tried a PK-900.
+            return Stream.concat(AEA.stream().filter(s -> modemA.id.equals("pk900") || !s.name().equals("try-ubit17")),
+                    modemB.isAea() ? Stream.empty() : Stream.of(ANSWERBACK)).toList();
         }
         if (modemA.id.equals("dxp38") || modemB.id.equals("dxp38") || modemB.isAea()) {
             return List.of();

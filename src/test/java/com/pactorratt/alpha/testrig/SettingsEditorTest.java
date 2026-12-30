@@ -4,7 +4,10 @@ import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.modem.ModemDrivers;
+import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.modem.OptionValues;
+import com.pactorratt.alpha.modem.pk232.Pk232Modem;
+import com.pactorratt.alpha.modem.pk900.Pk900Modem;
 import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
 import com.pactorratt.alpha.ui.ModemSettingsDialog;
 import com.pactorratt.alpha.ui.UiColors;
@@ -253,6 +256,34 @@ class SettingsEditorTest {
 
     private static boolean has(Container in, String button) {
         return all(in).anyMatch(c -> c instanceof JButton b && button.equals(b.getText()));
+    }
+
+    /** On a PK-232 there is nothing to unlock, so the window doesn't speak of it. A PK-900 has some. */
+    @Test
+    void theBoxIsOnlyThereForRiskySettings() throws Exception {
+        for (ModemType type : List.of(new Pk232Modem(), new Pk900Modem())) {
+            boolean some = type instanceof Pk900Modem;
+            Path home = Files.createDirectory(folder.resolve(type.id()));
+            AppConfig config = new AppConfig();
+            config.setModem(type.id());
+            ModemDrivers drivers = new ModemDrivers(List.of(type), () -> modem);
+            AppController other = new AppController(home, new ConfigStore(home, drivers), config, drivers);
+            try {
+                JDialog options = opened("Settings — Modem", () -> new ModemSettingsDialog(null, other).setVisible(true));
+                JDialog editor = opened(type.name() + " — Settings", () -> button(options, "Edit modem settings…").doClick(0));
+                assertEquals(some, find(editor, JCheckBox.class, "unlock").isVisible(), type.name());
+                assertEquals(some, find(editor, JLabel.class, "help").getText().contains("Unlock risky settings"), type.name());
+                assertEquals(some ? "the modem's own" : "OFF (set by PactorRATT)", shown(editor, "UBIT 17", 3));
+                onScreen(() -> {
+                    button(editor, "Close").doClick(0);
+                    options.dispose();
+                    return null;
+                });
+                await(() -> !editor.isShowing() && !options.isShowing());
+            } finally {
+                other.shutdown();
+            }
+        }
     }
 
     /** Locked at first, open after the warning, and locked again in the next window. */

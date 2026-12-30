@@ -94,8 +94,10 @@ Nothing that was locked gets unlocked, unless a try shows that it can.
 | `EAS` `TRACE` | Locked | Locked until tried | Not known what the TNC sends in Pactor. It could show up as the other station's text |
 | `WORDOUT` | Locked | Locked, no effect | PactorRATT sends whole lines anyway |
 | `MYPTCALL` `ACRDISP` | Locked | Set elsewhere | Program settings, and the wrap columns in Modem settings |
-| `UBIT 17` | Open | **Unlock first** | The TNC only starts sending when the channel is clear. With the threshold set wrong it never starts, and PactorRATT can't tell why |
-| `SQUELCH` | Open | **Unlock first** | It only counts with `UBIT 17`. The wrong way round, the TNC waits while the channel is clear |
+| `UBIT 17` (PK-232) | Open | Locked | It doesn't make the TNC wait in Pactor: two real ones sent on top of the other station, once so late that PactorRATT took the FEC for over while it was still going out ([what was seen](Live_Test_Plan.md#pk-232-with-pk-232-2026-12-29)). The owner's decision after the try |
+| `SQUELCH` (PK-232) | Open | Locked | In Pactor it only counts with `UBIT 17` |
+| `UBIT 17` (PK-900) | Open | **Unlock first** | The TNC only starts sending when the channel is clear. With the threshold set wrong it never starts, and PactorRATT can't tell why. Its manual names Pactor for this, the PK-232's doesn't. Nobody has tried it |
+| `SQUELCH` (PK-900) | Open | **Unlock first** | It only counts with `UBIT 17`. The wrong way round, the TNC waits while the channel is clear |
 | `MODEM` (PK-900) | Open | **Unlock first** | The manual recommends 4 for all Pactor. The others have other tones or another speed |
 | `MARK` `SPACE` (PK-900) | Open | **Unlock first** | They only move what is sent, not what is heard |
 | `UBIT 0` (PK-900) | Open | **Unlock first** | Signals too weak for the DCD are ignored, so stations can be missed |
@@ -167,7 +169,7 @@ Then the same with the ports and the modems swapped, so that the PTC-IIe is stat
 |---|---|
 | `try-eas`: `EAS` on | Whether the echo comes in the block for echoes, which PactorRATT leaves out, or as received text |
 | `try-trace`: `TRACE` on | Whether anything more comes in Pactor |
-| `try-ubit17`: `UBIT 17` on, with the channel busy and then clear | What PactorRATT shows while the TNC waits, for FEC and for a call |
+| `try-ubit17`: `UBIT 17` on, with the channel busy and then clear. Only on a PK-900 now | What PactorRATT shows while the TNC waits, for FEC and for a call. Two PK-232s didn't wait, so there it is locked |
 | `try-rxrev`, `try-txrev`, on one end | A link, and FEC. If one fails, it becomes "Unlock first" |
 | `try-ptround`: `PTROUND` on | A hears B's FEC right after its own |
 | `try-aab`: `AAB` with a Ctrl-E | Whether the TNC answers. Station B has to be a PTC, because the PK drivers take a Ctrl-E out of the text: `-Modem pk232 -Modem2 ptc2` |

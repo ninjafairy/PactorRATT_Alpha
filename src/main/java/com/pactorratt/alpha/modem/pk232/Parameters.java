@@ -49,11 +49,6 @@ final class Parameters implements ModemParameters {
         group = FIRST + "signal";
         add(manual, group, "RXREV", "Turn the received signal around");
         add(manual, group, "TXREV", "Turn the sent signal around");
-        add(manual, group, "UBIT 17", "Wait for a clear channel");
-        risky("The TNC only starts sending when the channel is clear. With the threshold set wrong it never starts, and "
-                + "PactorRATT can't tell you why.");
-        add(manual, group, "SQUELCH", "Squelch line, positive is open");
-        risky("It only counts with UBIT 17. The wrong way round, the TNC waits while the channel is clear.");
         group = FIRST + "text";
         add(manual, group, "ACRRTTY", "New line after (characters sent)");
         add(manual, group, "ALFDISP", "Line feed after each received line");
@@ -71,6 +66,12 @@ final class Parameters implements ModemParameters {
         locked("Pactor needs a shift of 200 Hz.");
         add(manual, group, "ARXTOR", "Change to AMTOR by itself");
         locked("With ON, a signal in AMTOR takes the TNC out of Pactor.");
+        add(manual, group, "UBIT 17", "Wait for a clear channel");
+        // Seen on a 7.0a and a 7.2 on 2026-12-29. The PK-900's manual names Pactor for it, so there it can be unlocked.
+        locked("It doesn't make a PK-232 wait in Pactor. Two real ones sent FEC on top of the other station with it, and once so "
+                + "late that PactorRATT took the FEC for over while the TNC was still sending.");
+        add(manual, group, "SQUELCH", "Squelch line, positive is open");
+        locked("In Pactor it only counts with UBIT 17, which is locked.");
         add(manual, group, "HPOLL", "Wait to be asked for news");
         locked("With ON the TNC only speaks when it is asked, and PactorRATT wouldn't hear from it.");
         add(manual, group, "UBIT 10", "Report each change of status");
@@ -106,7 +107,8 @@ final class Parameters implements ModemParameters {
      */
     static final Map<String, String> NEEDED = Map.ofEntries(Map.entry("HPOLL", Setting.OFF), Map.entry("EAS", Setting.OFF),
             Map.entry("WORDOUT", Setting.OFF), Map.entry("TRACE", Setting.OFF), Map.entry("WIDESHFT", Setting.OFF),
-            Map.entry("ARXTOR", Setting.OFF), Map.entry("UBIT 10", Setting.ON), Map.entry("UBIT 11", Setting.ON),
+            Map.entry("ARXTOR", Setting.OFF), Map.entry("UBIT 17", Setting.OFF), Map.entry("SQUELCH", Setting.OFF),
+            Map.entry("UBIT 10", Setting.ON), Map.entry("UBIT 11", Setting.ON),
             Map.entry("RECEIVE", "$04"), Map.entry("PTOVER", "$1A"), Map.entry("CWID", "$06"), Map.entry("HEREIS", "$02"),
             Map.entry("TIME", "$14"), Map.entry("CANLINE", "$18"));
 
@@ -132,11 +134,6 @@ final class Parameters implements ModemParameters {
     }
 
     // Each of these is about the one that was added last.
-
-    /** @param why what can go wrong */
-    private static void risky(String why) {
-        ALL.set(ALL.size() - 1, ALL.getLast().with(Access.RISKY, why));
-    }
 
     private static void locked(String why) {
         ALL.set(ALL.size() - 1, ALL.getLast().with(Access.LOCKED, why));

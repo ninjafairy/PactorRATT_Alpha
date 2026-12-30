@@ -132,11 +132,13 @@ final class ModemParametersDialog extends JDialog {
         JScrollPane scroll = new JScrollPane(table);
         scroll.setPreferredSize(new Dimension(930, 520));
 
+        boolean someAreRisky = parameters.all().stream().anyMatch(parameter -> parameter.access() == Access.RISKY);
         JLabel help = new JLabel("<html>Click a setting to change it. " + (modemShowsThem
                 ? "PactorRATT uses your value while it is connected, and the modem gets its own back afterwards."
                 : "PactorRATT sets your values at each connect. This modem can't show what it has.")
-                + "<br>Grey ones with a lock can't be changed. Click one to see why. <b>Unlock risky settings</b> opens some of "
-                + "them.</html>");
+                + "<br>Grey ones with a lock can't be changed. Click one to see why."
+                + (someAreRisky ? " <b>Unlock risky settings</b> opens some of them." : "") + "</html>");
+        help.setName("help");
         help.setBorder(new EmptyBorder(0, 0, 8, 0));
         status.setName("status");
 
@@ -153,7 +155,7 @@ final class ModemParametersDialog extends JDialog {
         close.addActionListener(e -> dispose());
         unlock.setName("unlock");
         unlock.setToolTipText("PactorRATT works without the usual value of these, but something unexpected can happen.");
-        unlock.setVisible(parameters.all().stream().anyMatch(parameter -> parameter.access() == Access.RISKY));
+        unlock.setVisible(someAreRisky);
         unlock.addActionListener(e -> unlock());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         if (modemShowsThem) {
