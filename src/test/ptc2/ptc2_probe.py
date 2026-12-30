@@ -336,7 +336,7 @@ CHANGES = {"PSKAMPL": "150 160 170", "FSKAMPL": "70 80 90", "TXDELAY": "6 8 10",
            "SPACE": "1250 1300 1350", "AQRG": "0 1", "PHASE": "3 -4 5", "MODE": "0 1 2", "RLE": "0 1", "UMLAUTS": "0 1",
            "CWID": "1_1 2_2 3_1", "CWSPEED": "110 120 130", "CWWEIGHT": "45 55 60", "CHOBELL": "0 1", "BELL": "0 1",
            "CWMONI": "0 1 2", "BRIGHTN": "2 3 4", "MYLEVEL": "1 2", "BOX": "0 1", "REMOTE": "0 1", "CMSG": "0 1",
-           "HCR": "0 1", "PDUPLEX": "0 1", "LISTEN": "0 1"}
+           "HCR": "0 1", "PDUPLEX": "0 1", "PDTIMER": "10 15 20", "ARX": "0 1", "LISTEN": "0 1"}
 
 
 def value(name, shown):

@@ -2,6 +2,7 @@
 // "Commands". Copyright SCS GmbH & Co. KG. Only links, line breaks, and the marks for tables, bold and code were left out. SCS
 // still calls it work in progress, and parts of it come from the PTC-IIpro's manual, so it can name that modem and its chapters.
 // One section for each setting in the settings editor. After its name comes the heading in the manual.
+// From CMSG on they aren't quoted, but say in PactorRATT's own words what the manual has more about.
 
 == PSKAMPL PSKAmpl
 Default setting: 140
@@ -205,3 +206,92 @@ Parameter:   X   1... 7, brightness value.
 This command was only retained to achieve the maximum possible compatibility with existing PC software.
 
 The brightness of the OLED display on the P4dragon DR-7800 should be controlled using the DISPlay BRight command. However, the brightness values between BRightn and DISPlay BRight are converted into one another.
+
+== CMSG CMsg
+Default setting: 0
+
+Parameter:   0   off
+             1   on
+
+In PactorRATT's words: whether the modem sends its connect text, CTEXT, to a station that calls it.
+
+== CTEXT CTExt
+Default setting: Hello from P4dragon, Terminal offline...
+
+Parameter:   up to 249 characters
+
+In PactorRATT's words: the text that CMSG turns on. A # in it stands for a new line.
+
+== PDUPLEX PDuplex
+Default setting: 0
+
+Parameter:   0   off
+             1   on
+
+In PactorRATT's words: Pactor duplex. The modem decides by itself when to hand the link over and when to take it.
+
+== PDTIMER PDTimer
+Default setting: 12
+
+Parameter:   X   2... 30, seconds
+
+In PactorRATT's words: how long the modem receives at least before it takes the link by itself, if it has something to send. Only with PDUPLEX 1.
+
+== MYCALL MYcall
+Default setting: *SCSPTC*
+
+Parameter:   a callsign of 2 to 8 characters
+
+In PactorRATT's words: the callsign the modem uses and answers to.
+
+== MYLEVEL MYLevel
+Default setting: 3
+
+Parameter:   X   1... 4, a Pactor level
+
+In PactorRATT's words: the highest Pactor level a link goes to, if the other station can do that too.
+
+== LISTEN Listen
+Default setting: 1
+
+Parameter:   0   off
+             1   on
+
+In PactorRATT's words: whether the modem shows what it hears from other stations while nothing else is going on.
+
+== PTCCOMP PTCComp
+Default setting: 1
+
+Parameter:   0      the P4dragon's own mode
+             1, 2   like a PTC-II
+
+In PactorRATT's words: whether the modem acts like a PTC-II for programs that were made for one.
+
+== PTCHN PTChn
+Default setting: 4
+
+Parameter:   X   1... 31, a channel
+
+In PactorRATT's words: the channel Pactor has in Hostmode.
+
+== TERM Term
+Default setting: 0
+
+Parameter:   X   0... 5, a terminal mode
+
+In PactorRATT's words: how the modem marks what it shows, for terminal programs that sort it into windows.
+
+== STATUS STatus
+Default setting: 1
+
+Parameter:   0, 1   it answers when it is asked for its status
+             2      it also says so by itself when that changes
+
+In PactorRATT's words: how a program learns what the modem is doing.
+
+== ESCCHR ESCchr
+Default setting: 27
+
+Parameter:   X   1... 127, a character's number
+
+In PactorRATT's words: the character that leads to the modem's prompt during a link in a terminal program.

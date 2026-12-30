@@ -36,6 +36,9 @@ import java.util.regex.Pattern;
  * isn't answered yet shows as standby with the sending bit, what is said when a link starts and ends, that the
  * end is said a moment before it stops sending, and that a call heard by others is never mentioned in Hostmode.
  *
+ * <p>Only from the manual: what {@code CMSG}, {@code HCR}, {@code PDUPLEX}, {@code BOX} and {@code REMOTE} do when they are
+ * on, how a linked station's commands are answered, and what is left after a restart.
+ *
  * <p>It has its own framing and CRC, so a mistake in the driver's can't cancel out here. It uses the same
  * messages on the air as {@link SimTnc}, so the two can be linked too.
  */
@@ -133,6 +136,8 @@ final class SimPtc2 extends TestLink {
     private int answerMs;
     private final Map<String, String> answers = new HashMap<>();
     private final Map<String, String> settings = new HashMap<>();
+    /** {@code CTEXT} as it is at first. */
+    private String recordedText;
     private final StringBuilder line = new StringBuilder();
 
     private final ByteArrayOutputStream packet = new ByteArrayOutputStream();
@@ -161,6 +166,7 @@ final class SimPtc2 extends TestLink {
     private String peer;
     private String lastPeer = "N0ZZZ";
     private boolean seize;
+    private long receivingSince;
     private long linkEnds;
     private long lastHeard;
     private long nextSend;
@@ -243,6 +249,16 @@ final class SimPtc2 extends TestLink {
         on = false;
     }
 
+    /** As after {@code RESET}, or without power for a moment: at its prompt, and not knowing how fast the other end talks. */
+    synchronized void restart() {
+        stop();
+        linkEnds = 0;
+        hostmode = false;
+        fresh = true;
+        line.setLength(0);
+        news.clear();
+    }
+
     /** In another menu, where a command would mean something else. */
     synchronized SimPtc2 elsewhere() {
         elsewhere = true;
@@ -321,6 +337,7 @@ final class SimPtc2 extends TestLink {
                 settings.put(command, value.group(1));
             }
         });
+        recordedText = settings.get("CTEXT");
     }
 
     /** Where an answer has the value: after the last colon of its first line, or somewhere of its own. */
@@ -649,9 +666,23 @@ final class SimPtc2 extends TestLink {
         } else if (takesNoText) {
             return says(channel, 2, "TNC BUSY - LINE IGNORED");
         } else if (peer != null || mode == FEC) {
-            tx.add(new String(data, StandardCharsets.ISO_8859_1));
+            queue(new String(data, StandardCharsets.ISO_8859_1));
         }
         return ok(channel);
+    }
+
+    /** With {@code HCR} at 1, an empty line hands the link over (manual, 6.44). */
+    private void queue(String text) {
+        int empty = peer != null && "1".equals(settings.get("HCR")) ? text.indexOf("\r\r") : -1;
+        if (empty < 0) {
+            tx.add(text);
+            return;
+        }
+        tx.add(text.substring(0, empty + 2));
+        tx.add(CHANGEOVER);
+        if (empty + 2 < text.length()) {
+            queue(text.substring(empty + 2));
+        }
     }
 
     private byte[] command(int channel, String command) {
@@ -830,7 +861,8 @@ final class SimPtc2 extends TestLink {
 
     private synchronized void tick() {
         long now = now();
-        if (calling != null && now >= callEnds) {
+        // 255 switches the limit off (manual, 6.57), so then it never stops by itself.
+        if (calling != null && now >= callEnds && !"255".equals(settings.get("MAXERR"))) {
             if (!callEnding) {
                 callEnding = true;
                 callEnds = now + CALL_ENDING_MS;
@@ -857,6 +889,13 @@ final class SimPtc2 extends TestLink {
     }
 
     private void linkTurn() {
+        // Pactor duplex: it hands over when it has nothing to send, and takes the link after a while when it has (manual, 5.12).
+        boolean duplex = "1".equals(settings.get("PDUPLEX"));
+        if (duplex && sending && tx.isEmpty()) {
+            tx.add(CHANGEOVER);
+        }
+        seize |= duplex && !sending && !tx.isEmpty()
+                && now() - receivingSince >= Integer.parseInt(settings.get("PDTIMER")) * 1_000L;
         if (seize) {
             seize = false;
             sending = true;
@@ -873,6 +912,7 @@ final class SimPtc2 extends TestLink {
         if (next.equals(CHANGEOVER)) {
             tx.removeFirst();
             sending = false;
+            receivingSince = now();
             activity = OVER;
             say("OVER", peer, "");
         } else if (next.equals(DISCONNECT)) {
@@ -959,6 +999,7 @@ final class SimPtc2 extends TestLink {
                 case "DATA" -> {
                     activity = TRAFFIC;
                     received(body);
+                    commandsOf(new String(HexFormat.of().parseHex(body), StandardCharsets.ISO_8859_1));
                 }
                 case "OVER" -> {
                     sending = true;
@@ -966,6 +1007,7 @@ final class SimPtc2 extends TestLink {
                 }
                 case "SEIZE" -> {
                     sending = false;
+                    receivingSince = now();
                     activity = OVER;
                 }
                 case "DISC" -> {
@@ -977,18 +1019,40 @@ final class SimPtc2 extends TestLink {
         }
     }
 
+    /** What the linked station may do with {@code REMOTE} or {@code BOX} on (manual, 6.15 and 6.82). */
+    private void commandsOf(String text) {
+        boolean direct = settings.getOrDefault("BOX", "0").matches("[13]");
+        if (!direct && settings.getOrDefault("REMOTE", "0").equals("0")) {
+            return;
+        }
+        for (String one : text.toUpperCase(Locale.ROOT).split("\r")) {
+            String command = one.startsWith("//") ? one.substring(2) : direct ? one : "";
+            if (command.matches("CSD\\w* \\d+")) {
+                settings.put("CSDELAY", command.split(" ")[1]);
+                tx.add("csdelay: " + command.split(" ")[1] + "\r");
+                tx.add(CHANGEOVER);
+            } else if (command.matches("(V|DIR|TRX)\\w*.*")) {
+                tx.add("ptc-ii simulated, " + command.toLowerCase(Locale.ROOT) + "\r");
+                tx.add(CHANGEOVER);
+            } else if (command.matches("RESE\\w*")) {
+                clock.execute(this::restart);
+            }
+        }
+    }
+
     private void link(String with, boolean caller, int theirLevel) {
         begin(ARQ);
         peer = with;
         lastPeer = with;
         sending = caller;
+        receivingSince = now();
         level = Math.min(theirLevel, Integer.parseInt(settings.get("MYLEVEL")));
         lastHeard = now();
         linkNews("CONNECTED to " + with);
         if (!caller && !settings.get("CMSG").equals("0")) {
             // From the manual: it switches to sending at once.
             seize = true;
-            tx.add(CONNECT_TEXT);
+            tx.add(settings.get("CTEXT").equals(recordedText) ? CONNECT_TEXT : settings.get("CTEXT") + "\r");
         }
     }
 

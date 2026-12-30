@@ -2,6 +2,7 @@ package com.pactorratt.alpha.modem.ptc2pro;
 
 import com.pactorratt.alpha.modem.ModemOption;
 import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameter.Choice;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.OptionValues;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -44,9 +46,27 @@ final class Parameters implements ModemParameters {
      */
     private static final boolean SHOWN_IN_HOSTMODE = false;
 
+    /**
+     * Of {@link ModemSettings#TIMEOUT}. 255 would switch the limit off, so that a call nobody answers never ends. The
+     * program stops waiting for it after a while, and then shows no Cancel any more.
+     */
+    private static final int MOST_TRIES = 254;
+    private static final String NO_LIMIT = "255";
+
     /** Two numbers, so it doesn't fit {@link Limits}. */
     private static final String CW_ID = "CWID";
     private static final Pattern CW_ID_VALUE = Pattern.compile("[0-5] [0-3]");
+
+    /**
+     * PactorRATT has always set these itself, so it isn't known yet that nothing breaks with another value. They stay locked
+     * until that was tried on a real PTC-II and PTC-IIe ({@code docs/Settings_Locks_Plan.md}). One that has passed comes out of here.
+     */
+    private static final Set<String> NOT_TRIED =
+            Set.of("CMSG", ModemSettings.CONNECT_TEXT, "BOX", "REMOTE", "HCR", "PDUPLEX", "PDTIMER");
+    private static final String NOT_TRIED_YET = "Nobody has tried another value on a real modem yet. What can go wrong: ";
+
+    /** What {@code CTEXT} can be: its {@code #} is a new line. */
+    private static final Pattern TEXT_VALUE = Pattern.compile("(?=.*[^# ])[ -~]{1,249}");
 
     /** Kept as options of the modem, not in the init file. */
     private static final Map<String, ModemOption<Integer>> LEVELS =
@@ -65,29 +85,59 @@ final class Parameters implements ModemParameters {
         number(manual, group, "CSDELAY", "Response delay (x 5 ms)", 1, 31);
         group = "Link";
         choice(manual, group, "CONTYPE", "Calls to accept", "None", "Normal only", "Robust only", "All");
-        number(manual, group, "MAXERR", "Tries before giving up", 30, 255);
+        number(manual, group, "MAXERR", "Tries before giving up", 30, MOST_TRIES);
         choice(manual, group, "CYCLE", "Pactor-II cycle", "Always short", "Always long", "By itself");
         number(manual, group, "MAXUP", "Good packets before faster", 2, 30);
         number(manual, group, "MAXDOWN", "Bad packets before slower", 2, 30);
         number(manual, group, "MAXTRY", "Tries at a faster speed", 1, 9);
         number(manual, group, "MAXSUM", "Memory ARQ limit", 5, 60);
+        choice(manual, group, "HCR", "Changeover at an empty line", "Off", "On");
+        risky("Every empty line you send hands the link over.");
+        choice(manual, group, "PDUPLEX", "Changeover by itself (Pactor duplex)", "Off", "On");
+        risky("The modem hands the link over by itself, each time it has nothing left to send. You then get it back from the "
+                + "other station, or with Seize.");
+        number(manual, group, "PDTIMER", "Seconds until it takes the link itself", 2, 30);
+        risky("It only counts with PDUPLEX 1. After this time the modem takes the link back by itself, if it has something "
+                + "to send. PactorRATT keeps your text until you have the link, so that is rare.");
+        group = "Mailbox and connect text";
+        choice(manual, group, "CMSG", "Send the modem's own connect text", "Off", "On");
+        risky("When someone calls you, the modem takes the link and sends its connect text first. PactorRATT doesn't "
+                + "show it.");
+        text(manual, group, ModemSettings.CONNECT_TEXT, "The modem's connect text");
+        risky("It is only sent with CMSG 1. The modem takes the link for it, and PactorRATT doesn't show it.");
+        choice(manual, group, "REMOTE", "Commands from the other station", "Off", "On", "On, the radio too");
+        risky("The station you are linked with can use your modem. It can read the mailbox and leave messages, clear "
+                + "text you haven't sent yet, change CSDELAY, and send through the Packet port. It can also restart "
+                + "the modem: then the link ends, and you have to connect PactorRATT again. With 2 it can tune your "
+                + "radio too.");
+        choice(manual, group, "BOX", "Mailbox without //", "Off", "On", "Off, only personal messages",
+                "On, only personal messages");
+        risky("With 1 or 3 the station you are linked with needs no // in front of a command, and REMOTE 0 doesn't "
+                + "stop it any more. What it can do is said at REMOTE.");
         group = "Signal";
         number(manual, group, "APOWER", "Automatic power (0 is off)", 0, 200);
         choice(manual, group, "EQUALIZE", "Pactor-III equalizing", "Off", "Slight", "Moderate");
         // A link only goes up to Pactor-III with one of the last three.
         choice(manual, group, "TONES", "Tones", "Low, 1200/1400 Hz", "High, 2300/2100 Hz", "MARK and SPACE",
                 "Pactor-III, 1200/1400 Hz", "Pactor-III, 1400/1600 Hz, recommended", "Pactor-III, 1600/1800 Hz");
+        risky("Below 3, no link goes to Pactor-III. With anything but 4 you are on another audio frequency than most "
+                + "SCS stations, and they may not hear you.");
+        String tone = "It only counts with TONES 2. MARK and SPACE have to be 200 Hz apart, or nobody can link with "
+                + "you.";
         number(manual, group, "MARK", "Mark tone (Hz)", 300, 2700);
+        risky(tone);
         number(manual, group, "SPACE", "Space tone (Hz)", 300, 2700);
+        risky(tone);
         choice(manual, group, "AQRG", "Follow the other's frequency", "Off", "On");
         number(manual, group, "PHASE", "Clock correction (ppm)", -120, 120);
+        risky("With a wrong correction, links fail or break.");
         group = "Text";
         choice(manual, group, "MODE", "Compression", "None", "Huffman", "All of Pactor-II's");
         choice(manual, group, "RLE", "Run length coding", "Off", "On");
         choice(manual, group, "UMLAUTS", "German umlauts in Huffman", "Off", "On");
         group = "CW ID";
         ALL.add(new ModemParameter(CW_ID, "CW ID: when, and how", group, "1 0", List.of(),
-                "Two numbers: 0 to 5, a space, 0 to 3", manualText(manual, CW_ID), null));
+                "Two numbers: 0 to 5, a space, 0 to 3", manualText(manual, CW_ID), Access.FREE, null));
         number(manual, group, "CWSPEED", "CW speed (letters a minute)", 40, 1200);
         number(manual, group, "CWWEIGHT", "CW weight (%)", 5, 95);
         group = "Sound and display";
@@ -96,40 +146,51 @@ final class Parameters implements ModemParameters {
         choice(manual, group, "CWMONI", "CW side tone", "Off", "When sending", "When sending and receiving");
         number(manual, group, "BRIGHTN", "Display brightness", 1, 7);
 
-        group = "Set by PactorRATT";
-        String needed = "PactorRATT needs this one as it sets it. The modem gets its own back at disconnect.";
-        String talk = "PactorRATT and the PTC-IIpro need this one to talk to each other.";
-        fixed(group, "MYCALL", "Callsign", "Set your callsign under Settings → Program.");
-        fixed(group, "MYLEVEL", "Highest Pactor level", "Set the highest Pactor level under Settings → Modem.");
-        fixed(group, "LISTEN", "Listen", "Listen is on when the FEC window is.");
-        fixed(group, "CMSG", "The modem's own connect text", needed);
-        fixed(group, "BOX", "Mailbox without //", needed);
-        fixed(group, "REMOTE", "Commands from other stations", needed);
-        fixed(group, "LOCK", "Lock settings", needed);
-        fixed(group, "HCR", "Changeover at an empty line", needed);
-        fixed(group, "PDUPLEX", "Pactor duplex", needed);
-        fixed(group, "PTCHN", "Hostmode channel", talk);
-        fixed(group, "STATUS", "Status messages", needed);
-        fixed(group, "TERM", "Terminal mode", talk);
-        fixed(group, "TNC", "TNC emulation", talk);
-        fixed(group, "ESCCHR", "Escape character", talk);
-        fixed(group, "SERBAUD", "Serial port speed", talk);
+        group = "Locked, or set in another window";
+        shown(manual, group, "MYCALL", "Callsign");
+        elsewhere("Set your callsign under Settings → Program.");
+        shown(manual, group, "MYLEVEL", "Highest Pactor level");
+        elsewhere("Set the highest Pactor level under Settings → Modem.");
+        choice(manual, group, "LISTEN", "Listen", "Off", "On");
+        elsewhere("Listen is on when the FEC window is.");
+        choice(manual, group, "LOCK", "Lock settings", "Off", "On");
+        locked("At 1 the modem takes no changes and doesn't say so, and PactorRATT has to make some.");
+        choice(manual, group, "ARX", "Answer AMTOR calls", "Off", "On");
+        locked("At 1, a call in AMTOR takes the modem out of Pactor.");
+        choice(manual, group, "TNC", "TNC emulation", "Off", "With Ctrl-A echo", "With the * prompt");
+        locked("At 2 the modem has another prompt, and PactorRATT can't connect.");
+        shown(manual, group, "SERBAUD", "Serial port speed");
+        locked("With another speed than the COM port's, the next connect fails.");
+        shown(manual, group, "PTCHN", "Hostmode channel");
+        locked("It makes no difference. PactorRATT finds the channel by itself.");
+        shown(manual, group, "TERM", "Terminal mode");
+        locked("It makes no difference. It is only about the modem's prompt, and PactorRATT knows them all.");
+        shown(manual, group, "STATUS", "Status messages");
+        locked("It makes no difference to you. At 2 the modem says when its status has changed, so PactorRATT "
+                + "needn't ask all the time.");
+        shown(manual, group, "ESCCHR", "Escape character");
+        locked("It makes no difference. PactorRATT doesn't use it.");
     }
 
     /**
      * What PactorRATT sets unless the user has chosen something else, by name. {@code TONES} is 0 on a new PTC, and no link
-     * goes to Pactor-III with that. SCS recommends 4: Pactor-III tones, centered on 1500 Hz.
+     * goes to Pactor-III with that. SCS recommends 4: Pactor-III tones, centered on 1500 Hz. The reasons for the others
+     * are at {@link Setting} and above.
      */
-    private static final Map<String, String> USUAL = Map.of("TONES", "4");
+    private static final Map<String, String> USUAL = Map.of("TONES", "4", "ARX", "0", "LOCK", "0", "STATUS", "2", "CMSG", "0",
+            "BOX", "0", "REMOTE", "0", "HCR", "0", "PDUPLEX", "0");
 
     private final Path configDir;
     private final OptionValues options;
     private final InitFile init;
+    private final boolean forATry;
 
-    Parameters(Path configDir, OptionValues options) {
+    /** @param forATry also those in {@link #NOT_TRIED} can be changed */
+    Parameters(Path configDir, OptionValues options, boolean forATry) {
         this.configDir = configDir;
         this.options = options;
-        init = new InitFile(configDir);
+        this.forATry = forATry;
+        init = new InitFile(configDir, forATry);
     }
 
     // ---- what there is
@@ -138,7 +199,7 @@ final class Parameters implements ModemParameters {
                                int least, int most) {
         LIMITS.put(key, new Limits(least, most));
         ALL.add(new ModemParameter(key, name, group, factory(manual, key), List.of(), least + " to " + most,
-                manualText(manual, key), null));
+                manualText(manual, key), Access.FREE, null));
     }
 
     /** @param means what 0, 1 and so on mean */
@@ -149,11 +210,33 @@ final class Parameters implements ModemParameters {
             choices.add(new Choice(String.valueOf(i), means[i]));
         }
         ALL.add(new ModemParameter(key, name, group, factory(manual, key), choices, "0 to " + (means.length - 1),
-                manualText(manual, key), null));
+                manualText(manual, key), Access.FREE, null));
     }
 
-    private static void fixed(String group, String key, String name, String why) {
-        ALL.add(new ModemParameter(key, name, group, "", List.of(), "", "", why));
+    private static void text(Map<String, String[]> manual, String group, String key, String name) {
+        ALL.add(new ModemParameter(key, name, group, factory(manual, key), List.of(),
+                "Up to 249 plain characters. # starts a new line", manualText(manual, key), Access.FREE, null));
+    }
+
+    /** One that nobody types or picks here. */
+    private static void shown(Map<String, String[]> manual, String group, String key, String name) {
+        ALL.add(new ModemParameter(key, name, group, factory(manual, key), List.of(), "", manualText(manual, key), Access.FREE,
+                null));
+    }
+
+    // Each of these is about the one that was added last.
+
+    /** @param why what can go wrong */
+    private static void risky(String why) {
+        ALL.set(ALL.size() - 1, ALL.getLast().with(Access.RISKY, why));
+    }
+
+    private static void locked(String why) {
+        ALL.set(ALL.size() - 1, ALL.getLast().with(Access.LOCKED, why));
+    }
+
+    private static void elsewhere(String where) {
+        ALL.set(ALL.size() - 1, ALL.getLast().with(Access.ELSEWHERE, where));
     }
 
     /** By name: the section's number and its text. */
@@ -185,7 +268,12 @@ final class Parameters implements ModemParameters {
 
     @Override
     public List<ModemParameter> all() {
-        return List.copyOf(ALL);
+        return ALL.stream().map(parameter -> asItIs(parameter, forATry)).toList();
+    }
+
+    private static ModemParameter asItIs(ModemParameter parameter, boolean forATry) {
+        return forATry || !NOT_TRIED.contains(parameter.key()) ? parameter
+                : parameter.with(Access.LOCKED, NOT_TRIED_YET + parameter.why());
     }
 
     private static ModemParameter named(String key) {
@@ -204,28 +292,34 @@ final class Parameters implements ModemParameters {
      */
     static boolean atOnce(String key) {
         ModemParameter known = named(key);
-        return SHOWN_IN_HOSTMODE && known != null && known.fixed() == null;
+        return SHOWN_IN_HOSTMODE && known != null && known.changeable();
     }
 
     // ---- what the user wants
 
     /** Why a line of the init file can't be used, or null when it can. */
-    static String initProblem(String key, String value) {
+    static String initProblem(String key, String value, boolean forATry) {
         ModemParameter known = named(key);
         if (known == null) {
             return "PactorRATT has no setting with that name.";
         }
-        return known.fixed() != null ? known.fixed()
+        ModemParameter now = asItIs(known, forATry);
+        return !now.changeable() ? now.why()
                 : LEVELS.containsKey(key) ? "the audio levels are set under Settings → Modem."
                 : wrong(key, value);
     }
 
     /** The way the modem shows it, so that the two can be compared: without a plus or zeros in front. */
     static String tidy(String key, String value) {
-        return key.equals(CW_ID) ? value : String.valueOf(Integer.parseInt(value));
+        // Not every terminal mode shows a new line at the end of the text.
+        return key.equals(ModemSettings.CONNECT_TEXT) ? value.replaceFirst("[# ]+$", "")
+                : key.equals(CW_ID) ? value : String.valueOf(Integer.parseInt(value));
     }
 
     private static String wrong(String key, String value) {
+        if (key.equals(ModemSettings.CONNECT_TEXT)) {
+            return TEXT_VALUE.matcher(value).matches() ? null : "must be 1 to 249 characters, without accents and the like.";
+        }
         if (key.equals(CW_ID)) {
             return CW_ID_VALUE.matcher(value).matches() ? null : "must be two numbers: 0 to 5, a space, 0 to 3.";
         }
@@ -243,8 +337,11 @@ final class Parameters implements ModemParameters {
 
     @Override
     public String problem(ModemParameter parameter, String value) {
-        String problem = parameter.fixed() != null ? parameter.fixed() : wrong(parameter.key(), value);
-        return problem == null ? null : parameter.fixed() != null ? problem : parameter.key() + " " + problem;
+        if (!parameter.changeable()) {
+            return parameter.why();
+        }
+        String wrong = wrong(parameter.key(), value);
+        return wrong == null ? null : parameter.key() + " " + wrong;
     }
 
     @Override
@@ -273,12 +370,14 @@ final class Parameters implements ModemParameters {
 
     @Override
     public String usual(ModemParameter parameter) {
-        return USUAL.get(parameter.key());
+        String key = parameter.key();
+        return usual(key, key.equals(ModemSettings.TIMEOUT) && NO_LIMIT.equals(modems(parameter)) ? NO_LIMIT : null);
     }
 
     /** @return {@code own} when PactorRATT leaves this one to the modem */
     static String usual(String key, String own) {
-        return USUAL.getOrDefault(key, own);
+        return key.equals(ModemSettings.TIMEOUT) && NO_LIMIT.equals(own) ? String.valueOf(MOST_TRIES)
+                : USUAL.getOrDefault(key, own);
     }
 
     @Override

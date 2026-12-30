@@ -253,7 +253,7 @@ class DragonPartsTest {
 
     @Test
     void theInitFile(@TempDir Path folder) throws Exception {
-        InitFile init = new InitFile(folder);
+        InitFile init = new InitFile(folder, false);
         List<String> problems = new ArrayList<>();
         assertEquals(Map.of(), init.read(problems));
         init.ensure();
@@ -284,7 +284,7 @@ class DragonPartsTest {
                 """);
         assertEquals(Map.of("TXDELAY", "5", "TONES", "5"), init.read(problems));
         assertEquals(6, problems.size(), problems.toString());
-        assertEquals("MAXERR = 20: must be 30 to 255.", problems.getFirst());
+        assertEquals("MAXERR = 20: must be 30 to 254.", problems.getFirst());
         init.set("TXDELAY", "4");
         init.set("TONES", null);
         init.set("CSDELAY", "5");
@@ -310,8 +310,8 @@ class DragonPartsTest {
     @Test
     void everySettingInTheEditorHasTheManualsText(@TempDir Path folder) throws Exception {
         OptionValues options = new OptionValues();
-        ModemParameters parameters = new Parameters(folder, options);
-        List<ModemParameter> free = parameters.all().stream().filter(parameter -> parameter.fixed() == null).toList();
+        ModemParameters parameters = new Parameters(folder, options, false);
+        List<ModemParameter> free = parameters.all().stream().filter(parameter -> parameter.changeable()).toList();
         assertEquals(List.of("PSKAMPL", "FSKAMPL", "TXDELAY", "CSDELAY", "CONTYPE", "CONINTEGRITY", "MAXERR", "EQUALIZE",
                 "TONES", "MARK", "SPACE", "ANOTCH", "MODE", "CWID", "BRIGHTN"), free.stream().map(ModemParameter::key).toList());
         for (ModemParameter parameter : free) {

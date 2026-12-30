@@ -533,8 +533,8 @@ final class Scenarios {
 
     /** Run only when named. */
     static List<Scenario> extra(Kind modemA, Kind modemB) {
-        List<Scenario> onAir = OnAirScenarios.all(modemA, modemB);
-        return modemA.isAea() ? Stream.concat(EXTRA.stream(), onAir.stream()).toList() : onAir;
+        return Stream.of(modemA.isAea() ? EXTRA : List.<Scenario>of(), OnAirScenarios.all(modemA, modemB), TryScenarios.all(modemA, modemB))
+                .flatMap(List::stream).toList();
     }
 
     /** Fewer for a quick try. */

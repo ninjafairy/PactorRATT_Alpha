@@ -113,6 +113,8 @@ public final class Ptc2Check {
         crash();
         cutShort(before);
         locked();
+        endless(mayTransmit);
+        inHostmode(before);
         try (Session last = new Session("9 everything is back")) {
             Map<String, String> now = last.settings();
             before.forEach((name, value) -> check(name + ": " + value + " before, " + now.get(name) + " now",
@@ -125,24 +127,64 @@ public final class Ptc2Check {
 
     /** The modem's owner can have locked it. Then it shows no settings before it is opened. */
     private void locked() throws Exception {
-        lock("1");
+        forGood("LOCK", "1");
         try (Session session = new Session("8 a modem that was locked before")) {
             check("it takes the user's callsign", session.callsign.equals("N0AAA"));
             Map<String, String> shown = session.settings();
             check("it shows its settings: TXDELAY is " + number(shown.get("TXDELAY")),
                     number(shown.get("TXDELAY")).matches("\\d+"));
         }
-        check("it is locked again", lock("0").equals("1"));
+        check("it is locked again", forGood("LOCK", "0").equals("1"));
     }
 
-    /** @return what it was */
-    private String lock(String value) throws Exception {
+    /**
+     * Its owner can have switched the limit for calls off. PactorRATT takes the Cancel button away once a call should be
+     * over, so it has to be.
+     */
+    private void endless(boolean mayTransmit) throws Exception {
+        String own = forGood("MAXERR", "255");
+        try (Session session = new Session("11 a modem that never gives up")) {
+            if (mayTransmit) {
+                long before = heard("call failed");
+                session.driver.call("N0ZZZ", false);
+                check("a call still ends by itself (up to " + type.noAnswerSeconds() + " s)",
+                        session.await(type.noAnswerSeconds() + 30, () -> heard("call failed") == before + 1));
+            }
+        }
+        check("its MAXERR is 255 again", forGood("MAXERR", own).equals("255"));
+    }
+
+    /**
+     * Whether Hostmode changes two that it hadn't been tried with. It says OK to everything, so the next connect has to show it.
+     * PactorRATT can't know what was typed right before a crash, so this puts them back itself.
+     */
+    private void inHostmode(Map<String, String> before) throws Exception {
+        Map<String, String> other = Map.of("PDTIMER", number(before.get("PDTIMER")).equals("17") ? "18" : "17",
+                "ARX", number(before.get("ARX")).equals("1") ? "0" : "1");
+        Session typed = new Session("12 two settings typed in Hostmode, then a crash");
+        for (Map.Entry<String, String> one : other.entrySet()) {
+            typed.driver.sendTyped(List.of("#" + one.getKey() + " " + one.getValue()));
+        }
+        Thread.sleep(500);
+        typed.crash();
+        try (Session after = new Session("13 after that")) {
+            Map<String, String> left = after.settings();
+            other.forEach((key, value) ->
+                    check("#" + key + " took effect in Hostmode: " + left.get(key), number(left.get(key)).equals(value)));
+        }
+        for (String key : other.keySet()) {
+            forGood(key, number(before.get(key)));
+        }
+    }
+
+    /** As if its owner had set it. @return what it was */
+    private String forGood(String key, String value) throws Exception {
         log = new DebugLog(out.resolve("8"));
         log.setEnabled(true);
         try (SettingsVisit visit = visit()) {
-            List<Difference> lock = visit.differences(new SettingsBackup("", "", "", Map.of("LOCK", value)));
-            check("LOCK " + value, visit.restore(lock).isEmpty());
-            return lock.isEmpty() ? value : lock.getFirst().now();
+            List<Difference> other = visit.differences(new SettingsBackup("", "", "", Map.of(key, value)));
+            check(key + " " + value, visit.restore(other).isEmpty());
+            return other.isEmpty() ? value : other.getFirst().now();
         } finally {
             log.close();
         }
@@ -303,7 +345,7 @@ public final class Ptc2Check {
         private Session(String title, String cutAt) throws Exception {
             watchFor = cutAt;
             say("== " + title);
-            log = new DebugLog(out.resolve(title.substring(0, 1)));
+            log = new DebugLog(out.resolve(title.split(" ")[0]));
             log.setEnabled(true);
             driver = type.driver(new DriverContext(log, out, () -> {
                 link = new RigLink(name -> simulated != null ? simulated : new SerialPortService(), capture);

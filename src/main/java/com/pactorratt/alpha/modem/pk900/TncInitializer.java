@@ -313,11 +313,8 @@ final class TncInitializer {
 
     /** What the rest of the driver counts on. */
     private static Map<String, String> needed(Setup config) {
-        Map<String, String> needed = new LinkedHashMap<>(Map.of("HPOLL", Setting.OFF, "EAS", Setting.OFF,
-                "WORDOUT", Setting.OFF, "TRACE", Setting.OFF, "WIDESHFT", Setting.OFF, "ARXTOR", Setting.OFF,
-                "UBIT 10", Setting.ON, "UBIT 11", Setting.ON, Setting.WRAP, String.valueOf(config.wrapColumns())));
-        needed.putAll(Map.of("RECEIVE", "$04", "PTOVER", "$1A", "CWID", "$06", "HEREIS", "$02", "TIME", "$14",
-                "CANLINE", "$18", Setting.RADIO, "1/0"));
+        Map<String, String> needed = new LinkedHashMap<>(Parameters.NEEDED);
+        needed.put(Setting.WRAP, String.valueOf(config.wrapColumns()));
         String callsign = config.callsign() == null ? "" : config.callsign().strip().toUpperCase(Locale.ROOT);
         if (!callsign.isEmpty()) {
             // MYCALL is for packet and the Morse ID. The firmware only looks at it for Pactor when MYPTCALL is empty.

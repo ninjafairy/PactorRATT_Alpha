@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.ui;
 
 import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameter.Choice;
 import com.pactorratt.alpha.modem.ModemParameters;
 
@@ -14,6 +15,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -27,20 +29,32 @@ import java.awt.Window;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Changes one of the modem's settings: what the manual says about it, what it may be, and a new value. */
+/**
+ * One of the modem's settings: what the manual says about it, what it may be, and why it is locked or what can go wrong
+ * with it. Takes a new value unless it is locked. Going back to what PactorRATT sets always works.
+ */
 final class ModemParameterDialog extends JDialog {
 
     private static final Color WRONG = new Color(0xB00020);
+    private static final int WIDTH = 620;
+    private static final int FIELD_COLUMNS = 10;
+    private static final int TEXT_COLUMNS = 40;
+    /** In characters. A longer value goes over several lines. */
+    private static final int LONGEST_VALUE = 70;
+    private static final int VALUE_WIDTH = 440;
 
     private final ModemParameters parameters;
     private final ModemParameter parameter;
     private final JLabel problem = new JLabel(" ");
-    private final Supplier<String> typed;
-    /** What the control showed first. */
-    private final String shown;
+    private final JPanel form = new JPanel(new GridBagLayout());
+    private int row;
 
-    /** @param choose gets the new value, or null to leave it to the modem. Not called when nothing changed. */
-    ModemParameterDialog(Window owner, ModemParameters parameters, ModemParameter parameter, Consumer<String> choose) {
+    /**
+     * @param locked only shows it
+     * @param choose gets the new value, or null to go back to what is used without a choice. Not called when nothing changed.
+     */
+    ModemParameterDialog(Window owner, ModemParameters parameters, ModemParameter parameter, boolean locked,
+                         Consumer<String> choose) {
         super(owner, parameter.key() + " – " + parameter.name(), ModalityType.APPLICATION_MODAL);
         this.parameters = parameters;
         this.parameter = parameter;
@@ -48,6 +62,67 @@ final class ModemParameterDialog extends JDialog {
         String chosen = parameters.chosen(parameter);
         String usual = parameters.usual(parameter);
 
+        if (parameters.modemShowsThem()) {
+            addRow("On the modem", value(shown(modems, "not known yet")));
+        }
+        if (!parameter.factory().isEmpty()) {
+            addRow(parameters.modemShowsThem() ? "Factory" : "Standard", value(shown(parameter.factory(), "")));
+        }
+        if (!parameter.allowed().isEmpty() && !locked) {
+            addRow("Allowed", new JLabel(parameter.allowed()));
+        }
+        if (usual != null) {
+            addRow(parameter.changeable() ? "PactorRATT's default" : "PactorRATT sets", value(shown(usual, "")));
+        }
+        if (locked && chosen != null) {
+            addRow("You chose", value(shown(chosen, "")));
+        }
+        if (parameter.why() != null) {
+            addWide(why(locked));
+        }
+
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        JComponent control = null;
+        if (locked) {
+            JButton close = new JButton("Close");
+            close.addActionListener(e -> dispose());
+            right.add(close);
+            getRootPane().setDefaultButton(close);
+        } else {
+            control = addControl(chosen != null ? chosen : usual != null ? usual : modems != null ? modems
+                    : parameter.factory(), chosen, choose, right);
+        }
+        JPanel buttons = new JPanel(new BorderLayout());
+        buttons.setBorder(new EmptyBorder(8, 0, 0, 0));
+        if (parameter.changeable()) {
+            buttons.add(leave(chosen, usual, choose), BorderLayout.WEST);
+        }
+        buttons.add(right, BorderLayout.EAST);
+
+        form.setBorder(new EmptyBorder(10, 0, 0, 0));
+        JPanel below = new JPanel(new BorderLayout());
+        below.add(form, BorderLayout.WEST);
+        below.add(buttons, BorderLayout.SOUTH);
+        JPanel all = new JPanel(new BorderLayout());
+        all.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        if (!parameter.manual().isEmpty()) {
+            all.add(manual(), BorderLayout.CENTER);
+        }
+        all.add(below, BorderLayout.SOUTH);
+        setContentPane(all);
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        pack();
+        setLocationRelativeTo(owner);
+        if (control != null) {
+            control.requestFocusInWindow();
+        }
+    }
+
+    private String shown(String value, String unknown) {
+        return ModemParametersDialog.shown(parameter, value, unknown);
+    }
+
+    private JScrollPane manual() {
         JTextArea manual = new JTextArea(parameter.manual());
         manual.setEditable(false);
         manual.setLineWrap(true);
@@ -58,27 +133,48 @@ final class ModemParameterDialog extends JDialog {
         manual.setCaretPosition(0);
         manual.setName("manual");
         JScrollPane scroll = new JScrollPane(manual);
-        scroll.setPreferredSize(new Dimension(620, 300));
+        scroll.setPreferredSize(new Dimension(WIDTH, 300));
+        return scroll;
+    }
 
-        JPanel form = new JPanel(new GridBagLayout());
-        form.setBorder(new EmptyBorder(10, 0, 0, 0));
-        int row = 0;
-        if (parameters.modemShowsThem()) {
-            addRow(form, row++, "On the modem",
-                    new JLabel(ModemParametersDialog.shown(parameter, modems, "not known yet")));
+    /** Why it is locked, or what can go wrong. */
+    private JTextArea why(boolean locked) {
+        boolean risky = parameter.access() == Access.RISKY;
+        JTextArea why = wrapping((risky ? "What can go wrong: " : parameter.access() == Access.LOCKED ? "Locked: " : "")
+                + parameter.why() + (risky && locked ? "\nTo change it, tick Unlock risky settings below the list first." : ""), WIDTH);
+        why.setName("why");
+        if (risky) {
+            why.setForeground(UiColors.RISK);
         }
-        addRow(form, row++, parameters.modemShowsThem() ? "Factory" : "Standard",
-                new JLabel(ModemParametersDialog.shown(parameter, parameter.factory(), "")));
-        addRow(form, row++, "Allowed", new JLabel(parameter.allowed()));
+        return why;
+    }
 
-        if (usual != null) {
-            addRow(form, row++, "PactorRATT sets", new JLabel(ModemParametersDialog.shown(parameter, usual, "")));
-        }
+    /** A text of the modem's can be longer than the window is wide. */
+    private static JComponent value(String text) {
+        return text.length() > LONGEST_VALUE ? wrapping(text, VALUE_WIDTH) : new JLabel(text);
+    }
 
-        String first = chosen != null ? chosen : usual != null ? usual : modems != null ? modems : parameter.factory();
+    /** Looks like a label, but goes over as many lines as it needs. */
+    private static JTextArea wrapping(String text, int width) {
+        JTextArea area = new JTextArea(text);
+        area.setEditable(false);
+        area.setFocusable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setOpaque(false);
+        area.setFont(UIManager.getFont("Label.font"));
+        // Only with a width does it know how high it gets.
+        area.setSize(width, Short.MAX_VALUE);
+        area.setPreferredSize(new Dimension(width, area.getPreferredSize().height));
+        return area;
+    }
+
+    /** @param first what it shows @return where the user picks or types the new value */
+    private JComponent addControl(String first, String chosen, Consumer<String> choose, JPanel buttons) {
         JComponent control;
+        Supplier<String> typed;
         if (parameter.choices().isEmpty()) {
-            JTextField field = new JTextField(first, 10);
+            JTextField field = new JTextField(first, first.length() > FIELD_COLUMNS ? TEXT_COLUMNS : FIELD_COLUMNS);
             typed = () -> field.getText().strip().replaceAll("\\s+", " ");
             control = field;
         } else {
@@ -94,25 +190,12 @@ final class ModemParameterDialog extends JDialog {
             control = list;
         }
         control.setName("value");
-        shown = typed.get();
-        addRow(form, row++, "New value for PactorRATT", control);
+        String shown = typed.get();
+        addRow("New value for PactorRATT", control);
         problem.setForeground(WRONG);
         problem.setName("problem");
-        GridBagConstraints wide = new GridBagConstraints();
-        wide.gridy = row;
-        wide.gridwidth = 2;
-        wide.anchor = GridBagConstraints.LINE_START;
-        form.add(problem, wide);
+        addWide(problem);
 
-        JButton leave = new JButton(usual != null ? "Use PactorRATT's" : parameters.modemShowsThem() ? "Use the modem's own"
-                : "Use the standard");
-        leave.setToolTipText(usual == null && parameters.modemShowsThem()
-                ? "PactorRATT then leaves this setting as it is on the modem." : null);
-        leave.setEnabled(chosen != null);
-        leave.addActionListener(e -> {
-            dispose();
-            choose.accept(null);
-        });
         JButton cancel = new JButton("Cancel");
         cancel.addActionListener(e -> dispose());
         JButton enter = new JButton("Enter");
@@ -126,27 +209,23 @@ final class ModemParameterDialog extends JDialog {
                 }
             }
         });
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        right.add(cancel);
-        right.add(enter);
-        JPanel buttons = new JPanel(new BorderLayout());
-        buttons.setBorder(new EmptyBorder(8, 0, 0, 0));
-        buttons.add(leave, BorderLayout.WEST);
-        buttons.add(right, BorderLayout.EAST);
-
-        JPanel below = new JPanel(new BorderLayout());
-        below.add(form, BorderLayout.WEST);
-        below.add(buttons, BorderLayout.SOUTH);
-        JPanel all = new JPanel(new BorderLayout());
-        all.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
-        all.add(scroll, BorderLayout.CENTER);
-        all.add(below, BorderLayout.SOUTH);
-        setContentPane(all);
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        buttons.add(cancel);
+        buttons.add(enter);
         getRootPane().setDefaultButton(enter);
-        pack();
-        setLocationRelativeTo(owner);
-        control.requestFocusInWindow();
+        return control;
+    }
+
+    /** Takes the user's choice back. */
+    private JButton leave(String chosen, String usual, Consumer<String> choose) {
+        boolean shows = parameters.modemShowsThem();
+        JButton leave = new JButton(usual != null ? "Use PactorRATT's" : shows ? "Use the modem's own" : "Use the standard");
+        leave.setToolTipText(usual == null && shows ? "PactorRATT then leaves this setting as it is on the modem." : null);
+        leave.setEnabled(chosen != null);
+        leave.addActionListener(e -> {
+            dispose();
+            choose.accept(null);
+        });
+        return leave;
     }
 
     private boolean fits(String value) {
@@ -158,13 +237,22 @@ final class ModemParameterDialog extends JDialog {
         return why == null;
     }
 
-    private static void addRow(JPanel form, int row, String label, JComponent value) {
+    private void addRow(String label, JComponent value) {
         GridBagConstraints at = new GridBagConstraints();
-        at.gridy = row;
+        at.gridy = row++;
         at.anchor = GridBagConstraints.LINE_START;
         at.insets = new Insets(3, 0, 3, 14);
         form.add(new JLabel(label), at);
         at.insets = new Insets(3, 0, 3, 6);
         form.add(value, at);
+    }
+
+    private void addWide(JComponent text) {
+        GridBagConstraints wide = new GridBagConstraints();
+        wide.gridy = row++;
+        wide.gridwidth = 2;
+        wide.anchor = GridBagConstraints.LINE_START;
+        wide.insets = new Insets(3, 0, 3, 0);
+        form.add(text, wide);
     }
 }

@@ -66,7 +66,16 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 `ModemOption.leftToModem` is for a number that the modem keeps itself until the user sets one, such as the PTC-II's audio levels. The settings window shows what the modem has (`ModemType.modemsOwn`), and that isn't saved as the user's choice.
 
-**The modem's own settings.** A modem that has `ModemType.parameters` gets a settings editor: `ModemParameter` is one setting, with the manual's text and what it may be, `ModemParameters` keeps what the user wants instead of the modem's own, its `usual` is what the driver sets when the user has chosen nothing (only `TONES` 4 on the SCS modems and `MODEM` 4 on the PK-900), and `ModemDriver.setParameter` changes one on a connected modem. `ModemType.visitSettings` goes to the modem without connecting, to restore a `SettingsBackup`. A modem that can't show its settings, such as the DXP38, says so with `ModemParameters.modemShowsThem`: the editor then has no column for what the modem has, and nothing to restore.
+**The modem's own settings.** A modem that has `ModemType.parameters` gets a settings editor: `ModemParameter` is one setting, with the manual's text and what it may be. `ModemParameters` keeps what the user wants instead of the modem's own, its `usual` is what the driver sets when the user has chosen nothing, such as `TONES` 4 on the SCS modems, and `ModemDriver.setParameter` changes one on a connected modem. `ModemType.visitSettings` goes to the modem without connecting, to restore a `SettingsBackup`. A modem that can't show its settings, such as the DXP38, says so with `ModemParameters.modemShowsThem`: the editor then has no column for what the modem has, and nothing to restore.
+
+**Which settings a user may change.** Each `ModemParameter` has an `Access`, and unless it is free, the reason in words for the user:
+
+- `FREE`: a preference. The driver may have a default for it (`usual`).
+- `RISKY`: PactorRATT works with other values, but something unexpected can happen. The user has to unlock it first, and the reason says what can go wrong. The driver has to use what the user chose, not only set its own.
+- `LOCKED`: PactorRATT breaks with another value, or it makes no difference.
+- `ELSEWHERE`: it is set in another window, and the reason says which.
+
+What was locked is only opened after a try on a real modem. Until then the SCS drivers have it in `NOT_TRIED`, and only a type made with `forATry` lets a test change it. Every setting of every modem, and why: [Settings_Locks_Plan.md](Settings_Locks_Plan.md).
 
 **Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
 
@@ -183,6 +192,14 @@ What has changed for the user so far:
 - Step 9: `config.ini` is replaced by `init.ini` in the modem's own folder. The old lines are taken over once.
 - Step 9: who used a PK-900 as "PK-232" has to pick "PK-900" once.
 
+Settings with a lock, 2026-12-29 ([Settings_Locks_Plan.md](Settings_Locks_Plan.md)):
+
+- Risky settings such as `TONES` can only be changed after **Unlock risky settings**. What was chosen before stays in use.
+- Every setting says why it is locked, or what can go wrong. A default no longer looks locked.
+- SCS modems don't answer AMTOR calls while connected (`ARX` 0), and always give up calling in the end (`MAXERR` at most 254).
+- When an SCS modem has restarted, the message says so.
+- DXP38: a link in which the other station sends nothing for minutes no longer costs the connection.
+
 After the [red team report](Red_Team_Report.md), 2026-12-25:
 
 - A PK-232 or PK-900 is taken off the air when a call or an FEC send fails, and before it is let go. If a failed call can't be stopped, the Calling window and Cancel stay. A lost answer no longer turns Abort off during FEC.
@@ -199,8 +216,8 @@ What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All o
 
 | Action | Sent |
 |---|---|
-| Connect | At the prompt: return, `LOCK`, 63 settings read, then each line of `init.ini` that differs, such as `TXDELAY 4`, and `TONES 4` unless `init.ini` has another, and read back, then `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `#STATUS 2` `%L 0`, then `I` to read back. A locked modem shows none of its settings, so it gets `LOCK 0` before they are read, and `LOCK 1` last of all at the disconnect |
-| Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed, `JHOST0`, then those are read at the prompt, and set there if one isn't right. After a macro or Debug Monitor command that may have changed a setting, all 63 are read and compared |
+| Connect | At the prompt: return, `LOCK`, 63 settings read, then each line of `init.ini` that differs, such as `TXDELAY 4`, `TONES 4` unless `init.ini` has another, `ARX 0`, and `MAXERR 254` if the modem has 255, all read back, then `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `#STATUS 2` `%L 0`, then `I` to read back. A locked modem shows none of its settings, so it gets `LOCK 0` before they are read, and `LOCK 1` last of all at the disconnect |
+| Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed, `JHOST0`, then those are read at the prompt, and set there if one isn't right. After a macro or Debug Monitor command that may have changed a setting, all 63 are read and compared. The same when `REMOTE` or `BOX` was on, because then the other station can change some |
 | Listen on / off | `%L 1` / `%L 0`. The modem goes back to listening by itself after a link or FEC. During a call, and during the Morse ID (`CWID`) after a call or link, the driver waits with it until the modem is quiet: told so earlier, a real one says that it only listens, and cuts the next call short |
 | Call | `C CALL`, with `!` in front for long path |
 | Cancel a call, Abort, a call or FEC that failed | `#DD`, again every 2.5 s until the status shows that it is over: up to 4 times, or 8 for Abort |

@@ -29,6 +29,10 @@ import java.util.function.Supplier;
 /** A modem driver's messages and questions, as dialogs over the main window. */
 public final class ModemPromptDialogs implements ModemPrompts {
 
+    private static final int LONGEST_LINE = 110;
+    /** In front of what goes on in the next line. */
+    private static final String INDENT = "    ";
+
     private final Supplier<? extends Window> owner;
 
     public ModemPromptDialogs(Supplier<? extends Window> owner) {
@@ -43,7 +47,7 @@ public final class ModemPromptDialogs implements ModemPrompts {
 
     @Override
     public void warn(String title, String message) throws InterruptedException {
-        onEventThread(() -> JOptionPane.showMessageDialog(owner.get(), lines(message), title,
+        onEventThread(() -> JOptionPane.showMessageDialog(owner.get(), wrapped(message), title,
                 JOptionPane.WARNING_MESSAGE));
     }
 
@@ -149,6 +153,21 @@ public final class ModemPromptDialogs implements ModemPrompts {
         label.setBackground(UiColors.PANEL_BG);
         label.setBorder(BorderFactory.createEmptyBorder(12, 20, bottom, 20));
         return label;
+    }
+
+    /** Swing makes a window as wide as the longest line, and why a setting can't be used can take a few sentences. */
+    static String wrapped(String message) {
+        StringBuilder out = new StringBuilder();
+        for (String line : lines(message).split("\n", -1)) {
+            String rest = line;
+            int space;
+            while (rest.length() > LONGEST_LINE && (space = rest.lastIndexOf(' ', LONGEST_LINE)) > INDENT.length()) {
+                out.append(rest, 0, space).append('\n');
+                rest = INDENT + rest.substring(space + 1);
+            }
+            out.append(rest).append('\n');
+        }
+        return out.substring(0, out.length() - 1);
     }
 
     private static String lines(String message) {

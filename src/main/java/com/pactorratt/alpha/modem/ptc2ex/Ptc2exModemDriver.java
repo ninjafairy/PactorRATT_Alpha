@@ -111,8 +111,11 @@ final class Ptc2exModemDriver implements ModemDriver {
     private final OwnSettings settings;
     /** What the modem has now, as far as is known, by command. Guarded like {@link #settings}. */
     private final Map<String, String> now = new LinkedHashMap<>();
-    /** The user sent a command that may have changed a setting, so all have to be looked at afterwards. */
-    private volatile boolean userCommands;
+    /**
+     * A command that the driver knows nothing of may have changed a setting: one of the user's, or of the station it is
+     * linked with. So all have to be looked at afterwards.
+     */
+    private volatile boolean unseenChanges;
 
     Ptc2exModemDriver(DriverContext context, Ptc2exModem type) {
         this.context = context;
@@ -162,7 +165,7 @@ final class Ptc2exModemDriver implements ModemDriver {
             loadBack();
         }
         List<String> problems = new ArrayList<>();
-        Map<String, String> init = new InitFile(configDir).read(problems);
+        Map<String, String> init = type.initFile(configDir).read(problems);
         type.connectedTo(settings.all());
         setWanted(needed(callsign, options, shown.licensed()), init, problems);
         type.calls(now.get(ModemSettings.TIMEOUT));
@@ -401,13 +404,32 @@ final class Ptc2exModemDriver implements ModemDriver {
 
     private void lost(IOException e) {
         lost = true;
+        boolean restarted = hasRestarted();
         ByteLink closing = port;
         if (closing != null) {
             closing.close();
         }
         if (!closed.get()) {
-            debugLog.info("PTC-IIex lost: " + reason(e));
-            listener.connectionLost(reason(e));
+            debugLog.info("PTC-IIex lost: " + reason(e) + (restarted ? " It has restarted." : ""));
+            listener.connectionLost(restarted ? "the PTC-IIex has restarted."
+                    + (takesCommands() ? "\nThe station you were linked with may have done that." : "") + "\nConnect again."
+                    : reason(e));
+        }
+    }
+
+    /**
+     * One that doesn't answer in Hostmode any more can be at its prompt again: it was without power for a moment, or the
+     * station it was linked with has told it to restart. That one can when {@link Setting#REMOTE} or
+     * {@link Setting#DIRECT_BOX} is on.
+     */
+    private boolean hasRestarted() {
+        try {
+            return !closed.get() && terminal.knock() == Terminal.Found.PROMPT;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -454,8 +476,8 @@ final class Ptc2exModemDriver implements ModemDriver {
         Map<String, String> wanted = new LinkedHashMap<>();
         needed.forEach((setting, value) -> wanted.put(setting.command, value));
         settings.all().forEach((name, own) -> {
-            String usual = Parameters.usual(name, null);
-            if (usual != null) {
+            String usual = Parameters.usual(name, own);
+            if (!usual.equals(own)) {
                 wanted.put(name, usual);
             }
         });
@@ -477,7 +499,8 @@ final class Ptc2exModemDriver implements ModemDriver {
                 String has = now.get(name);
                 String problem = name + " = " + want.getValue() + (has == null ? ": the PTC-IIex may not have taken it."
                         : ": the PTC-IIex didn't take it, and has " + has + ".");
-                if (Parameters.usual(name, null) != null && !init.containsKey(name)) {
+                boolean isNeeded = needed.keySet().stream().anyMatch(setting -> setting.command.equals(name));
+                if (!isNeeded && !init.containsKey(name) && Parameters.usual(name, null) != null) {
                     // Not the user's wish. An older firmware may not have it.
                     debugLog.info(problem);
                 } else {
@@ -489,6 +512,13 @@ final class Ptc2exModemDriver implements ModemDriver {
             }
         }
         settings.save();
+        unseenChanges |= takesCommands();
+    }
+
+    /** From the station it is linked with. */
+    private boolean takesCommands() {
+        return Stream.of(Setting.REMOTE, Setting.DIRECT_BOX).map(setting -> now.get(setting.command))
+                .anyMatch(has -> has != null && !has.equals("0"));
     }
 
     /** @return true when the modem has it now. When its answer isn't understood, {@link #now} has nothing for it. */
@@ -528,12 +558,12 @@ final class Ptc2exModemDriver implements ModemDriver {
             // Not read yet, so nothing was changed either. What a crash left behind is still for the next connect.
             return;
         }
-        if (userCommands || isLocked()) {
+        if (unseenChanges || isLocked()) {
             // They may have locked it.
             unlock();
         }
-        if (userCommands) {
-            // What they changed isn't known, so this looks at everything.
+        if (unseenChanges) {
+            // What has changed isn't known, so this looks at everything.
             now.clear();
             now.putAll(ModemSettings.read(terminal, debugLog).values());
         } else {
@@ -613,6 +643,7 @@ final class Ptc2exModemDriver implements ModemDriver {
             settings.save();
             command("#" + key + " " + wanted);
             now.put(key, wanted);
+            unseenChanges |= takesCommands();
             learnOnAir();
             if (key.equals(ModemSettings.TIMEOUT)) {
                 type.calls(wanted);
@@ -1269,7 +1300,7 @@ final class Ptc2exModemDriver implements ModemDriver {
         begin();
         try {
             connected();
-            userCommands |= Commands.mayChangeASetting(command);
+            unseenChanges |= Commands.mayChangeASetting(command);
             command(command.strip());
         } finally {
             action.unlock();
@@ -1285,7 +1316,7 @@ final class Ptc2exModemDriver implements ModemDriver {
             throw new IOException(refusal);
         }
         connected();
-        userCommands |= Commands.mayChangeASetting(command);
+        unseenChanges |= Commands.mayChangeASetting(command);
         host.command(channel, command);
     }
 }

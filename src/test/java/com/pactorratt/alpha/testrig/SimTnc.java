@@ -31,6 +31,7 @@ final class SimTnc extends TestLink {
     private static final int SEND_EVERY_MS = 200;
     private static final int CALL_TIMEOUT_MS = 6_000;
     private static final int LINK_TIMEOUT_MS = 4_000;
+    private static final int CLEAR_AFTER_MS = 600;
     private static final int CHARS_PER_SEND = 60;
     /** From accepting an FEC command to being ready for text, as real ones take. */
     private static final int FEC_READY_MS = 60;
@@ -89,6 +90,9 @@ final class SimTnc extends TestLink {
     private long nextSend;
     private long trafficUntil;
     private boolean fecEnding;
+    /** Told to send, and hasn't begun. */
+    private boolean starting;
+    private long channelBusy;
     private long fecReady;
     private volatile int pdCheckMs = PD_CHECK_MS;
     /** The FEC command was the PD bug check's. */
@@ -305,6 +309,7 @@ final class SimTnc extends TestLink {
                 longPath = args.startsWith("!");
                 calling = args.replace("!", "").toUpperCase();
                 callEnds = now() + CALL_TIMEOUT_MS;
+                starting = true;
                 mode = Mode.ARQ;
                 sending = true;
                 status(PHASING);
@@ -313,6 +318,7 @@ final class SimTnc extends TestLink {
                 ok(name);
                 mode = Mode.FEC;
                 fecEnding = false;
+                starting = true;
                 pdCheck = args.equals("1,3");
                 status(STANDBY);
                 fecReady = now() + FEC_READY_MS;
@@ -359,8 +365,20 @@ final class SimTnc extends TestLink {
 
     // ---- the air side
 
+    /** {@code UBIT 17}, from the manual. Whether the time of a call already runs then isn't known. */
+    private boolean waitsForAClearChannel(long now) {
+        starting &= "Y".equals(settings.get("UB17")) && now - channelBusy < CLEAR_AFTER_MS && (calling != null || mode == Mode.FEC);
+        if (starting && calling != null) {
+            callEnds = now + CALL_TIMEOUT_MS;
+        }
+        return starting;
+    }
+
     private synchronized void tick() {
         long now = now();
+        if (waitsForAClearChannel(now)) {
+            return;
+        }
         if (calling != null && now >= callEnds) {
             calling = null;
             enter(Mode.STANDBY);
@@ -463,6 +481,7 @@ final class SimTnc extends TestLink {
     }
 
     private synchronized void heard(String message) {
+        channelBusy = now();
         String[] part = message.split("\t", -1);
         String from = part[1];
         String to = part[2];

@@ -10,6 +10,7 @@ import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemDriver.AbortWhat;
 import com.pactorratt.alpha.modem.ModemDriver.StillSending;
 import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
@@ -267,7 +268,7 @@ class Dxp38DriverTest {
         assertTrue(said.contains("MAX UP = 5: the DXP38 didn't take it."), said);
         assertTrue(said.contains("TONES = 2125 2295: must be two tones of 300 to 3000 Hz, 200 Hz apart"), said);
         assertTrue(said.contains("MAX DOWN = 300: must be 1 to 255."), said);
-        assertTrue(said.contains("WRU = ON: PactorRATT handles this itself"), said);
+        assertTrue(said.contains("WRU = ON: With ON the modem answers by itself"), said);
         assertTrue(said.contains("SPEEED = 1: PactorRATT has no setting with that name."), said);
         assertEquals(3, modem.value(0xF3));
         assertTrue(modem.sent().contains("80EC 2100 2300"));
@@ -294,14 +295,95 @@ class Dxp38DriverTest {
 
     @Test
     void theEditorsList() {
+        assertEquals(List.of("TONES", "FILTER", "+? OVER"), keys(Access.RISKY));
+        assertEquals(List.of("ECHO", "CROSS CODE", "WRU"), keys(Access.LOCKED));
+        assertEquals(List.of("MYCALL", "FEC RATE", "FEC REPEAT"), keys(Access.ELSEWHERE));
+        // The only one of the user's that PactorRATT has another default for than the modem.
+        assertEquals("OFF", parameters().usual(parameter("+? OVER")));
+        assertEquals("ON", parameter("+? OVER").factory());
+        assertNull(parameters().usual(parameter("CONNECT")));
         for (ModemParameter shown : parameters().all()) {
-            if (shown.fixed() == null) {
+            assertTrue(shown.manual().contains("$80"), shown.key());
+            if (shown.changeable()) {
                 assertNull(parameters().problem(shown, shown.factory()), shown.key());
-                assertTrue(shown.manual().contains("$80"), shown.key());
             } else {
-                assertEquals(shown.fixed(), parameters().problem(shown, "1"));
+                assertEquals(shown.why(), parameters().problem(shown, "1"));
             }
         }
+    }
+
+    private List<String> keys(Access access) {
+        return parameters().all().stream().filter(p -> p.access() == access).map(ModemParameter::key).toList();
+    }
+
+    /** From the first command to the last, so that no call comes in between. */
+    @Test
+    void theUserDoesNotAnswerCalls() throws Exception {
+        init("CONNECT = OFF");
+        withPtc();
+        assertTrue(open(modem).connected());
+        assertEquals(List.of(), prompts.warnings);
+        List<String> sent = modem.sent();
+        assertTrue(sent.contains("8042"), sent.toString());
+        assertFalse(sent.contains("8052"), sent.toString());
+        assertFalse(modem.isOn(0x52), "answers calls");
+        other.call("N0AAA", false);
+        Thread.sleep(1_500);
+        assertEquals(List.of(), heard.only("up"));
+        other.cancelCall();
+        // "Use the standard" in the editor, and off again.
+        assertTrue(driver.setParameter("CONNECT", null));
+        assertTrue(modem.isOn(0x52), "answers calls");
+        assertTrue(driver.setParameter("CONNECT", "OFF"));
+        assertFalse(modem.isOn(0x52), "answers calls");
+        modem.sent();
+        driver.close(false);
+        assertEquals(GOODBYE, modem.sent());
+    }
+
+    /** The end of the line stays in the modem meanwhile, and holds up what the driver tells it. */
+    @Test
+    void theUserWantsToHandOverWithinAText() throws Exception {
+        init("+? OVER = ON");
+        withPtc();
+        assertTrue(open(modem).connected());
+        assertEquals(List.of(), prompts.warnings);
+        assertFalse(modem.sent().contains("80CC"));
+        assertTrue(modem.isOn(0xDC), "+? hands the link over");
+        linkUp();
+        driver.sendText("your turn+?\nand more");
+        await("the changeover", () -> role(heard) == Role.IRS && role(theirs) == Role.ISS);
+        assertEquals("your turn", text(theirs));
+        other.sendThenChangeover("thanks");
+        await("the rest", () -> text(theirs).equals("your turn\rand more\r"));
+        assertEquals("thanks\r", text(heard));
+        // Once more, and the other end goes.
+        driver.sendText("bye+?");
+        await("the changeover", () -> role(heard) == Role.IRS && role(theirs) == Role.ISS);
+        other.sendThenDisconnect("");
+        await("the end", () -> count(heard, "down") == 1);
+        // Back to text only, though the last line end was still in the modem.
+        assertTrue(driver.setParameter("+? OVER", null));
+        assertFalse(modem.isOn(0xDC), "+? hands the link over");
+        modem.sent();
+        driver.close(false);
+        assertEquals(GOODBYE, modem.sent());
+    }
+
+    /** One that only knows how to hand over: then the text must not be changed when that is what the user wants. */
+    @Test
+    void aModemThatDoesNotTakeWhatTheUserWantsForTheOver() throws Exception {
+        modem.lacks(0xCC);
+        modem.lacks(0xDC);
+        init("+? OVER = ON");
+        withPtc();
+        assertTrue(open(modem).connected());
+        String said = String.join("\n", prompts.warnings);
+        assertTrue(said.contains("+? OVER = ON: the DXP38 didn't take it."), said);
+        linkUp();
+        driver.sendText("your turn+?");
+        await("the changeover", () -> role(heard) == Role.IRS && role(theirs) == Role.ISS);
+        assertEquals("your turn", text(theirs));
     }
 
     // ---- when connecting fails
@@ -1023,6 +1105,35 @@ class Dxp38DriverTest {
             same++;
         }
         assertEquals((LONG_TEXT + "\r").substring(same + left), got.substring(same));
+    }
+
+    /**
+     * With characters of this end in the modem, no question gets an answer, and the other end can keep the link for minutes
+     * without sending anything. That isn't a dead modem.
+     */
+    @Test
+    void aLongSilenceAfterTheLinkWasTaken() throws Exception {
+        init("MAX ERRORS = 10");
+        withPtc();
+        assertTrue(open(modem).connected());
+        linkUp();
+        driver.sendText(LONG_TEXT);
+        await("some of it", () -> text(theirs).length() > 40);
+        modem.jam(true);
+        awaitFullModem();
+        other.seize();
+        await("the seize", () -> role(heard) == Role.IRS && role(theirs) == Role.ISS);
+        modem.jam(false);
+        assertTrue(modem.textWaiting() > 0);
+        // From the first question without an answer on, it waits as long as a call can take, and 10 s more.
+        await("a second try without the text", () -> modem.cleared > 0 || count(heard, "lost") > 0);
+        Thread.sleep(2_000);
+        assertEquals(List.of(), heard.only("lost"));
+        assertTrue(driver.isOpen());
+        assertEquals(0, modem.textWaiting());
+        other.sendThenChangeover("still here");
+        await("the changeover", () -> role(heard) == Role.ISS && role(theirs) == Role.IRS);
+        await("the rest", () -> text(theirs).endsWith("again. \r"));
     }
 
     @Test

@@ -7,12 +7,14 @@ import com.pactorratt.alpha.modem.ModemDrivers;
 import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
 import com.pactorratt.alpha.ui.ModemSettingsDialog;
+import com.pactorratt.alpha.ui.UiColors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -21,6 +23,7 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
@@ -36,6 +39,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -55,6 +59,7 @@ class SettingsEditorTest {
         AppConfig config = new AppConfig();
         config.setModem(Ptc2Modem.ID);
         config.setCallsign("N0AAA");
+        config.setDebugLogEnabled(true);
         config.modemOptions(Ptc2Modem.ID).set(Ptc2Modem.PORT.port, "COM99");
         ModemDrivers all = new ModemDrivers(List.of(new Ptc2Modem()), () -> modem);
         app = new AppController(folder, new ConfigStore(folder, all), config, all);
@@ -150,7 +155,7 @@ class SettingsEditorTest {
         assertEquals(own, shown(editor, "TXDELAY", 2));
         assertEquals("the modem's own", shown(editor, "TXDELAY", 3));
         assertEquals("4", shown(editor, "TXDELAY", 4));
-        assertEquals("set by PactorRATT", shown(editor, "LOCK", 3));
+        assertEquals("0 – Off (set by PactorRATT)", shown(editor, "LOCK", 3));
         assertFalse(onScreen(() -> button(editor, "Restore a backup…").isEnabled()));
 
         JDialog delay = setting(editor, "TXDELAY");
@@ -219,6 +224,151 @@ class SettingsEditorTest {
         assertEquals(140, saved.get(Ptc2Modem.PSK_LEVEL));
         assertTrue(Files.readString(new ConfigStore(folder, new ModemDrivers(List.of(new Ptc2Modem()), () -> modem))
                 .settingsFile()).contains("\"pskLevel\": 140"));
+    }
+
+    /** A click on the box, which asks first. @param answer the button in that question */
+    private void tick(JDialog editor, String answer) throws Exception {
+        JCheckBox unlock = find(editor, JCheckBox.class, "unlock");
+        JDialog question = opened("These settings can cause trouble", () -> unlock.doClick(0));
+        assertTrue(all(question).anyMatch(c -> c instanceof JLabel label && label.getText() != null
+                && label.getText().contains("What you change stays in use at every connect until you change it back.")));
+        assertEquals("Cancel", onScreen(() -> question.getRootPane().getDefaultButton().getText()));
+        onScreen(() -> {
+            button(question, answer).doClick(0);
+            return null;
+        });
+        // The window acts on the answer after the question is gone.
+        await(() -> !question.isShowing() && unlock.isSelected() == answer.equals("Unlock"));
+    }
+
+    private Color color(JDialog editor, String key, int column) throws Exception {
+        JTable table = find(editor, JTable.class, "parameters");
+        return onScreen(() -> {
+            // The selected row has the color of the selection.
+            table.clearSelection();
+            int row = row(table, key);
+            return table.prepareRenderer(table.getCellRenderer(row, column), row, column).getForeground();
+        });
+    }
+
+    private static boolean has(Container in, String button) {
+        return all(in).anyMatch(c -> c instanceof JButton b && button.equals(b.getText()));
+    }
+
+    /** Locked at first, open after the warning, and locked again in the next window. */
+    @Test
+    void unlockingRiskySettings() throws Exception {
+        JDialog options = opened("Settings — Modem", () -> new ModemSettingsDialog(null, app).setVisible(true));
+        JDialog editor = opened("SCS PTC-II — Settings", () -> button(options, "Edit modem settings…").doClick(0));
+        JCheckBox unlock = find(editor, JCheckBox.class, "unlock");
+        assertFalse(unlock.isSelected());
+        assertEquals("4 – Pactor-III, 1400/1600 Hz (PactorRATT's default)", shown(editor, "TONES", 3));
+        Color grey = color(editor, "TONES", 0);
+        assertEquals(grey, color(editor, "LOCK", 0));
+        assertNotEquals(grey, color(editor, "CHOBELL", 0));
+
+        // It says why it is locked, and what it is.
+        JDialog locked = setting(editor, "TONES");
+        String why = find(locked, JTextArea.class, "why").getText();
+        assertTrue(why.startsWith("What can go wrong: "), why);
+        assertTrue(why.endsWith("To change it, tick Unlock risky settings below the list first."), why);
+        assertFalse(find(locked, JTextArea.class, "manual").getText().isEmpty());
+        assertFalse(has(locked, "Enter"));
+        assertFalse(onScreen(() -> button(locked, "Use PactorRATT's").isEnabled()));
+        onScreen(() -> {
+            button(locked, "Close").doClick(0);
+            return null;
+        });
+        await(() -> !locked.isShowing());
+
+        tick(editor, "Cancel");
+        assertFalse(unlock.isSelected());
+        assertEquals(grey, color(editor, "TONES", 0));
+        tick(editor, "Unlock");
+        assertTrue(unlock.isSelected());
+        assertNotEquals(grey, color(editor, "TONES", 0));
+        assertEquals(grey, color(editor, "LOCK", 0));
+
+        JDialog tones = setting(editor, "TONES");
+        assertFalse(find(tones, JTextArea.class, "why").getText().contains("tick Unlock"));
+        onScreen(() -> {
+            JComboBox<?> list = find(tones, JComboBox.class, "value");
+            assertTrue(list.getSelectedItem().toString().startsWith("4"), list.getSelectedItem().toString());
+            list.setSelectedIndex(2);
+            button(tones, "Enter").doClick(0);
+            return null;
+        });
+        await(() -> !tones.isShowing() && "2".equals(modem.get("TONES")));
+        assertTrue(shown(editor, "TONES", 3).toString().startsWith("2"), shown(editor, "TONES", 3).toString());
+
+        // Never open, whatever the box says.
+        JDialog never = setting(editor, "LOCK");
+        assertTrue(find(never, JTextArea.class, "why").getText().startsWith("Locked: "));
+        assertFalse(has(never, "Enter") || has(never, "Use PactorRATT's"));
+        onScreen(() -> {
+            button(never, "Close").doClick(0);
+            return null;
+        });
+        JDialog elsewhere = setting(editor, "MYCALL");
+        assertEquals("Set your callsign under Settings → Program.", find(elsewhere, JTextArea.class, "why").getText());
+        onScreen(() -> {
+            button(elsewhere, "Close").doClick(0);
+            button(editor, "Close").doClick(0);
+            return null;
+        });
+        await(() -> !editor.isShowing());
+
+        // The box isn't remembered. The value is, stands out, and can always go back.
+        JDialog again = opened("SCS PTC-II — Settings", () -> button(options, "Edit modem settings…").doClick(0));
+        assertFalse(find(again, JCheckBox.class, "unlock").isSelected());
+        assertEquals(UiColors.RISK, color(again, "TONES", 3));
+        assertEquals(grey, color(again, "TONES", 0));
+        app.disconnectTnc();
+        await(() -> !modem.isOpen() && !app.isTncBusy());
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        assertEquals("2", modem.get("TONES"));
+        assertTrue(Files.readString(app.debugLog().logFile()).contains("Risky modem settings the user has changed: TONES 2"));
+        JDialog back = setting(again, "TONES");
+        assertFalse(has(back, "Enter"));
+        onScreen(() -> {
+            button(back, "Use PactorRATT's").doClick(0);
+            return null;
+        });
+        await(() -> "4".equals(modem.get("TONES")));
+        assertEquals("4 – Pactor-III, 1400/1600 Hz (PactorRATT's default)", shown(again, "TONES", 3));
+    }
+
+    /** It can have 249 characters, and the window goes by its widest line. */
+    @Test
+    void aLongConnectTextGoesOverSeveralLines() throws Exception {
+        app.disconnectTnc();
+        await(() -> !modem.isOpen() && !app.isTncBusy());
+        String text = "The mailbox of N0CALL. ".repeat(10).strip();
+        modem.set("CTEXT", text);
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        JDialog options = opened("Settings — Modem", () -> new ModemSettingsDialog(null, app).setVisible(true));
+        JDialog editor = opened("SCS PTC-II — Settings", () -> button(options, "Edit modem settings…").doClick(0));
+        JDialog open = setting(editor, "CTEXT");
+        assertTrue(all(open).anyMatch(c -> c instanceof JTextArea area && text.equals(area.getText())));
+        assertTrue(open.getWidth() < 750, open.getWidth() + " wide");
+    }
+
+    /** With their values, but not that of a text, which can be personal. */
+    @Test
+    void theLogNamesTheRiskySettingsThatWereChanged() throws Exception {
+        app.shutdown();
+        Files.writeString(folder.resolve("config/modems/PTC-II/init.ini"),
+                "[INIT]\nTXDELAY = 6\nCMSG = 1\nCTEXT = 73 de me\nTONES = 4\nMARK = 1500\n");
+        ModemDrivers all = new ModemDrivers(List.of(new Ptc2Modem(true)), () -> modem);
+        app = new AppController(folder, new ConfigStore(folder, all), app.config(), all);
+        app.connectTnc();
+        await(() -> app.isTncConnected() && !app.isTncBusy());
+        assertEquals("73 de me", modem.get("CTEXT"));
+        String log = Files.readString(app.debugLog().logFile());
+        assertTrue(log.contains("Risky modem settings the user has changed: CMSG 1, CTEXT, MARK 1500"), log);
+        assertFalse(log.contains("73 de me"), log);
     }
 
     @Test

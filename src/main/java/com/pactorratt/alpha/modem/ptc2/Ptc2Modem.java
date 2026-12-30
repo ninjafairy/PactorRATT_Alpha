@@ -74,6 +74,8 @@ public final class Ptc2Modem implements ModemType {
     /** What the last PTC-II had for the options the user hasn't set. */
     private final Map<ModemOption<?>, Integer> modemsOwn = new ConcurrentHashMap<>();
     private volatile int callTries = USUAL_TRIES;
+    /** Whether the settings that wait for a try on a real modem can be changed already. */
+    private final boolean forATry;
 
     private static FecAbility fec(boolean licensed) {
         Fec normal = Fec.pactor1(100, 2);
@@ -119,6 +121,19 @@ public final class Ptc2Modem implements ModemType {
     /** @param tries how often the modem calls a station that doesn't answer, or null when that isn't known */
     void calls(String tries) {
         callTries = tries == null ? USUAL_TRIES : Integer.parseInt(tries);
+    }
+
+    public Ptc2Modem() {
+        this(false);
+    }
+
+    /** @param forATry true only in a test: see {@link Parameters} */
+    public Ptc2Modem(boolean forATry) {
+        this.forATry = forATry;
+    }
+
+    InitFile initFile(Path configDir) {
+        return new InitFile(configDir, forATry);
     }
 
     @Override
@@ -230,12 +245,12 @@ public final class Ptc2Modem implements ModemType {
 
     @Override
     public void prepareFiles(Path configDir) throws IOException {
-        new InitFile(configDir).ensure();
+        initFile(configDir).ensure();
     }
 
     @Override
     public ModemParameters parameters(Path configDir, OptionValues options) {
-        return new Parameters(configDir, options);
+        return new Parameters(configDir, options, forATry);
     }
 
     @Override

@@ -12,7 +12,7 @@ What each button sends is in the PTC-II control map in [Modem_Driver_API.md](../
 
 | Action | Sent |
 |---|---|
-| Connect | At the prompt: return, `LOCK`, then `LOCK 0` if the modem is locked, 63 settings read. After a crash, first everything the last session left behind goes back. Then each of these that isn't right already is set and read back: `LISTEN 0` `MYCALL call` `MYLEVEL n` `PSKAMPL n` `FSKAMPL n` `BOX 0` `REMOTE 0` `CMSG 0` `HCR 0` `PDUPLEX 0` `STATUS 2`, then the lines of `init.ini`. Then `JHOST4`. In Hostmode: `%T` to check the channel, `PT`, `I` |
+| Connect | At the prompt: return, `LOCK`, then `LOCK 0` if the modem is locked, 63 settings read. After a crash, first everything the last session left behind goes back. Then each of these that isn't right already is set and read back: `LISTEN 0` `MYCALL call` `MYLEVEL n` `PSKAMPL n` `FSKAMPL n` `BOX 0` `REMOTE 0` `CMSG 0` `HCR 0` `PDUPLEX 0` `STATUS 2`, then the lines of `init.ini`, `TONES 4` unless that has another, `ARX 0`, and `MAXERR 254` if the modem has 255. Then `JHOST4`. In Hostmode: `%T` to check the channel, `PT`, `I` |
 | Connect, when it is in Hostmode already | `#DD` if it is sending, `V`, `PT` if that says PTC-IIex, `JHOST0`, then as above |
 | Disconnect, program exit | `#DD` if it is sending, `%L 0` if it is listening, `JHOST0`. At the prompt, each changed setting is read, set back and read again |
 | A change in the settings editor | Nothing. It counts from the next connect |

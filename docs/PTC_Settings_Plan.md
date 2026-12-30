@@ -87,6 +87,8 @@ The two delays, as an example. Clicking a row opens a popup with the manual's te
 - **Cancel:** changes nothing.
 - **Use the modem's own:** takes it out of `init.ini`.
 
+**Since 2026-12-29** there are free, risky and locked settings, and more of them are shown: [Settings_Locks_Plan.md](Settings_Locks_Plan.md) has them all. Below is how it began.
+
 **Can be changed (28):**
 
 | Group | Settings |

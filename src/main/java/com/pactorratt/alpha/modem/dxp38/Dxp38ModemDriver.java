@@ -113,7 +113,7 @@ final class Dxp38ModemDriver implements ModemDriver {
     /** What the user wants instead of the standard, as the modem has it. Guarded by {@link #action} once connected. */
     private final Map<Setting, String> chosen = new EnumMap<>(Setting.class);
     private volatile OnAirSignal onAir = onAir(Setting.TONES.standard);
-    /** The modem didn't turn this off, so {@code +?} in a text would hand the link over. */
+    /** The modem didn't turn this off, so {@code +?} in a text would hand the link over, and the user doesn't want that. */
     private volatile boolean overInText;
 
     private volatile boolean listenWanted;
@@ -289,7 +289,9 @@ final class Dxp38ModemDriver implements ModemDriver {
         optional("no copy of what it sends", Command.ECHO_OFF.bytes(), ANSWER_MS);
         optional("no tuning reports", Command.OFFSET_REPORTS_OFF.bytes(), ANSWER_MS);
         optional("drop text when a link ends", Command.CLEAR_ON_DISCONNECT_ON.bytes(), ANSWER_MS);
-        overInText = optional("+? is only text", Command.OVER_IN_TEXT_OFF.bytes(), ANSWER_MS) == null;
+        if (!wanted.containsKey(Setting.OVER_IN_TEXT.key)) {
+            overInText = optional("+? is only text", Command.OVER_IN_TEXT_OFF.bytes(), ANSWER_MS) == null;
+        }
         optional("no answer to WRU", Command.WRU_OFF.bytes(), ANSWER_MS);
         optional("no AMTOR calls", Command.CROSS_CODE.bytes(P_MODE_ONLY), ANSWER_MS);
         for (Setting setting : List.of(Setting.FILTER, Setting.MAX_ERRORS)) {
@@ -300,14 +302,20 @@ final class Dxp38ModemDriver implements ModemDriver {
         callsLast(Setting.MAX_ERRORS.standard);
         for (Setting setting : Setting.values()) {
             String value = wanted.get(setting.key);
-            if (value != null && setting != Setting.TONES && !use(setting, value)) {
+            if (value != null && setting != Setting.TONES && setting != Setting.CONNECT && !use(setting, value)) {
                 problems.add(setting.key + " = " + value + ": the DXP38 didn't take it.");
             }
         }
         if (optional("PTT works", Command.PTT_ON.bytes(), ANSWER_MS) == null) {
             missing = with(Feature.XMIT_INHIBIT);
         }
-        optional("answer calls", Command.CONNECT_ENABLE_ON.bytes(), ANSWER_MS);
+        // Last, so that no call comes in between.
+        String answers = wanted.get(Setting.CONNECT.key);
+        if (answers == null) {
+            optional("answer calls", Command.CONNECT_ENABLE_ON.bytes(), ANSWER_MS);
+        } else if (!use(Setting.CONNECT, answers)) {
+            problems.add(Setting.CONNECT.key + " = " + answers + ": the DXP38 didn't take it.");
+        }
         if (optional("the lights", Command.LIGHTS.bytes(), ANSWER_MS) == null) {
             question = Command.UNIT_STATUS;
         }
@@ -330,8 +338,16 @@ final class Dxp38ModemDriver implements ModemDriver {
 
     /** @return false when the modem didn't confirm it */
     private boolean use(Setting setting, String value) throws IOException, InterruptedException {
-        if (optional(setting.key + " " + value, setting.command(value), ANSWER_MS) == null) {
+        boolean taken = optional(setting.key + " " + value, setting.command(value), ANSWER_MS) != null;
+        if (setting == Setting.OVER_IN_TEXT) {
+            overInText = !taken && value.equals(Setting.OFF);
+        }
+        if (!taken) {
             return false;
+        }
+        if (setting == Setting.CONNECT || setting == Setting.OVER_IN_TEXT) {
+            // leaveQuiet has its own for these two.
+            return true;
         }
         if (value.equals(setting.standard)) {
             chosen.remove(setting);
@@ -559,7 +575,7 @@ final class Dxp38ModemDriver implements ModemDriver {
                     line.send(question.bytes());
                 }
                 // Not by CTS: that is off too when the modem has no power.
-                if (line.silentMs() > (tracker.busy() && line.hasTextLeft() ? type.noAnswerSeconds() * 1_000L + 10_000 : SILENT_MS)) {
+                if (isSilent() && !answersWithoutText()) {
                     throw new IOException("The DXP38 stopped answering.");
                 }
             }
@@ -567,6 +583,32 @@ final class Dxp38ModemDriver implements ModemDriver {
             Thread.currentThread().interrupt();
         } catch (IOException e) {
             lost(e);
+        }
+    }
+
+    /** For so long that it may be dead. Behind text that can't go out yet, no question gets an answer. */
+    private boolean isSilent() {
+        return line.silentMs() > (tracker.busy() && line.hasTextLeft() ? type.noAnswerSeconds() * 1_000L + 10_000 : SILENT_MS);
+    }
+
+    /**
+     * The other end can keep the link for minutes without sending anything, and meanwhile text of this end can be in the
+     * modem. So that text goes, and the modem is asked once more.
+     */
+    private boolean answersWithoutText() throws IOException, InterruptedException {
+        if (!line.hasTextLeft()) {
+            return false;
+        }
+        action.lockInterruptibly();
+        try {
+            if (!isSilent()) {
+                // Whoever had the lock was quicker.
+                return true;
+            }
+            line.clearInput("no answer for a long time, and text may be in front of the question");
+            return answers();
+        } finally {
+            action.unlock();
         }
     }
 
@@ -761,7 +803,10 @@ final class Dxp38ModemDriver implements ModemDriver {
         return data.length;
     }
 
-    /** If the modem didn't take {@code $80CC}, a {@code +?} would hand the link over, so it is written another way. */
+    /**
+     * If the modem didn't take {@code $80CC}, a {@code +?} would hand the link over, so it is written another way. Not when
+     * the user wants just that.
+     */
     private byte[] characters(String text) {
         return TextFeeder.characters(overInText ? text.replace("+?", "+ ?") : text);
     }
@@ -1071,6 +1116,7 @@ final class Dxp38ModemDriver implements ModemDriver {
             if (connected().busy()) {
                 return false;
             }
+            tidy();
             if (!use(setting, value == null ? setting.standard : Setting.tidy(value))) {
                 throw new IOException("the DXP38 didn't confirm it.");
             }

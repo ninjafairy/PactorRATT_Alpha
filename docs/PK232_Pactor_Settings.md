@@ -32,7 +32,7 @@ Which settings matter for Pactor, and which firmware has them. Read on 2026-12-2
 | `UCMD 1` | `UC1` | 0 to 30 | 6 | Yes |
 | `UCMD 2` | `UC2` | 0 to 9 | 2 | Yes |
 | `UCMD 3` | `UC3` | 0 to 60 | 5 | Yes |
-| `PTHUFF` | `PH` | 0 to 3 | 0 | Yes |
+| `PTHUFF` | `PH` | 0 or 1. 2 and 3 are reserved, and refused since 2026-12-29 | 0 | Yes |
 | `RXREV` | `RX` | on, off | off | Yes |
 | `TXREV` | `TX` | on, off | off | Not seen there. It works on every sent tone |
 | `UBIT 17` | `UB17` | on, off | off | Yes |
@@ -45,6 +45,8 @@ Which settings matter for Pactor, and which firmware has them. Read on 2026-12-2
 | `PTROUND` | `Pr` | on, off | off | Yes. From 7.0a |
 
 **The manual names only AMTOR or RTTY for several of these,** such as `ADELAY` and `ACRRTTY`. The Pactor code reads them all the same, so they count in Pactor too. The editor quotes the manual and adds a note.
+
+**`UBIT 17` and `SQUELCH` are risky:** the user has to tick **Unlock risky settings** first. Why, and why the settings below are locked: [Settings_Locks_Plan.md](Settings_Locks_Plan.md).
 
 **Different from the factory by default:** a new `init.ini` has `PTHUFF = 1`, so compression is on. It also has `PT200 = ON`, which is the factory value.
 

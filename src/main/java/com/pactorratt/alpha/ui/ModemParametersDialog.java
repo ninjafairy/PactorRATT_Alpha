@@ -2,13 +2,16 @@ package com.pactorratt.alpha.ui;
 
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameter.Choice;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemType;
 
 import javax.swing.AbstractAction;
 import javax.swing.CellRendererPane;
+import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -30,26 +33,33 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Arc2D;
+import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * The settings the modem keeps itself: what it has, and what PactorRATT uses instead while it is connected. A click
- * changes one. Those the program sets itself are grey.
+ * shows one, and changes it if that is allowed. Those that can't be changed here are grey and have a lock, and nothing
+ * else is grey. The risky ones are like that until the user unlocks them, which only lasts as long as this window.
  */
 final class ModemParametersDialog extends JDialog {
 
     /** What to do with the selected row. A test finds it by this name. */
     static final String OPEN = "open";
     private static final String[] COLUMNS = {"Setting", "Modem's name", "On the modem", "For PactorRATT", "Factory"};
-    private static final int[] WIDTHS = {210, 95, 170, 170, 170};
+    /** The fourth has room for the longest default of all modems, with what is said about it. */
+    private static final int[] WIDTHS = {200, 92, 135, 325, 153};
     private static final int MODEMS_COLUMN = 2;
+    private static final int PROGRAMS_COLUMN = 3;
     private static final int FACTORY_COLUMN = 4;
 
     private final AppController app;
@@ -75,6 +85,7 @@ final class ModemParametersDialog extends JDialog {
     };
     private final CellRendererPane painter = new CellRendererPane();
     private final JLabel status = new JLabel(" ");
+    private final JCheckBox unlock = new JCheckBox("Unlock risky settings");
 
     ModemParametersDialog(Window owner, AppController app, ModemType type) {
         super(owner, type.name() + " — Settings", ModalityType.APPLICATION_MODAL);
@@ -119,11 +130,13 @@ final class ModemParametersDialog extends JDialog {
             }
         });
         JScrollPane scroll = new JScrollPane(table);
-        scroll.setPreferredSize(new Dimension(840, 520));
+        scroll.setPreferredSize(new Dimension(930, 520));
 
-        JLabel help = new JLabel("Click a setting to change it. " + (modemShowsThem
+        JLabel help = new JLabel("<html>Click a setting to change it. " + (modemShowsThem
                 ? "PactorRATT uses your value while it is connected, and the modem gets its own back afterwards."
-                : "PactorRATT sets your values at each connect. This modem can't show what it has."));
+                : "PactorRATT sets your values at each connect. This modem can't show what it has.")
+                + "<br>Grey ones with a lock can't be changed. Click one to see why. <b>Unlock risky settings</b> opens some of "
+                + "them.</html>");
         help.setBorder(new EmptyBorder(0, 0, 8, 0));
         status.setName("status");
 
@@ -138,14 +151,20 @@ final class ModemParametersDialog extends JDialog {
         }
         JButton close = new JButton("Close");
         close.addActionListener(e -> dispose());
+        unlock.setName("unlock");
+        unlock.setToolTipText("PactorRATT works without the usual value of these, but something unexpected can happen.");
+        unlock.setVisible(parameters.all().stream().anyMatch(parameter -> parameter.access() == Access.RISKY));
+        unlock.addActionListener(e -> unlock());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         if (modemShowsThem) {
             buttons.add(restore);
         }
         buttons.add(close);
+        status.setBorder(new EmptyBorder(0, 0, 6, 0));
         JPanel below = new JPanel(new BorderLayout());
         below.setBorder(new EmptyBorder(8, 0, 0, 0));
-        below.add(status, BorderLayout.CENTER);
+        below.add(status, BorderLayout.NORTH);
+        below.add(unlock, BorderLayout.WEST);
         below.add(buttons, BorderLayout.EAST);
 
         JPanel all = new JPanel(new BorderLayout());
@@ -171,10 +190,44 @@ final class ModemParametersDialog extends JDialog {
                 .findFirst().orElse(value);
     }
 
-    /** The user's choice, or else what PactorRATT sets by itself. Null when it is left to the modem. */
-    private String wanted(ModemParameter parameter) {
+    /** What the modem has while PactorRATT is connected, as far as that can be said. */
+    private String used(ModemParameter parameter) {
         String chosen = parameters.chosen(parameter);
-        return chosen == null ? parameters.usual(parameter) : chosen;
+        if (chosen != null) {
+            return shown(parameter, chosen, "");
+        }
+        String usual = parameters.usual(parameter);
+        if (usual != null) {
+            return shown(parameter, usual, "")
+                    + (parameter.changeable() ? " (PactorRATT's default)" : " (set by PactorRATT)");
+        }
+        return parameter.access() == Access.ELSEWHERE ? "set in another window"
+                : parameters.modemShowsThem() ? "the modem's own" : "the standard";
+    }
+
+    /** Whether it can't be changed at the moment. */
+    private boolean isLocked(ModemParameter parameter) {
+        return !parameter.changeable() || parameter.access() == Access.RISKY && !unlock.isSelected();
+    }
+
+    /** The box was clicked. */
+    private void unlock() {
+        if (unlock.isSelected() && !agreesToRisk()) {
+            unlock.setSelected(false);
+            return;
+        }
+        status.setText(unlock.isSelected() ? "The risky settings can be changed until you close this window."
+                : "The risky settings are locked again. What you changed stays in use.");
+        table.repaint();
+    }
+
+    private boolean agreesToRisk() {
+        Object[] options = {"Unlock", "Cancel"};
+        return JOptionPane.showOptionDialog(this, "With another value, PactorRATT or your modem may do things you don't "
+                + "expect.\nEach setting says what can go wrong.\n\n"
+                + "What you change stays in use at every connect until you change it back.",
+                "These settings can cause trouble", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+                options, options[1]) == 0;
     }
 
     private void open() {
@@ -182,12 +235,8 @@ final class ModemParametersDialog extends JDialog {
         if (row < 0 || !(rows.get(row) instanceof ModemParameter parameter)) {
             return;
         }
-        if (parameter.fixed() != null) {
-            JOptionPane.showMessageDialog(this, parameter.fixed(), parameter.key() + " – " + parameter.name(),
-                    JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
-        new ModemParameterDialog(this, parameters, parameter, value -> choose(parameter, value)).setVisible(true);
+        new ModemParameterDialog(this, parameters, parameter, isLocked(parameter), value -> choose(parameter, value))
+                .setVisible(true);
     }
 
     private void choose(ModemParameter parameter, String value) {
@@ -228,15 +277,13 @@ final class ModemParametersDialog extends JDialog {
                 case 0 -> parameter.name();
                 case 1 -> parameter.key();
                 case 2 -> shown(parameter, parameters.modems(parameter), "");
-                case 3 -> parameter.fixed() != null ? "set by PactorRATT"
-                        : shown(parameter, wanted(parameter), parameters.modemShowsThem() ? "the modem's own"
-                        : "the standard");
+                case PROGRAMS_COLUMN -> used(parameter);
                 default -> shown(parameter, parameter.factory(), "");
             };
         }
     }
 
-    /** Groups stand out, and what can't be changed, or isn't, is quieter. */
+    /** Groups stand out, and so does what the user has chosen. What can't be changed is grey. */
     private final class Cell extends DefaultTableCellRenderer {
 
         @Override
@@ -246,16 +293,49 @@ final class ModemParametersDialog extends JDialog {
             super.getTableCellRendererComponent(table, value, selected, false, row, column);
             Color quiet = UIManager.getColor("Label.disabledForeground");
             quiet = quiet == null ? Color.GRAY : quiet;
-            boolean group = !(rows.get(row) instanceof ModemParameter);
-            setFont(table.getFont().deriveFont(group ? Font.BOLD : Font.PLAIN));
+            ModemParameter parameter = rows.get(row) instanceof ModemParameter one ? one : null;
+            boolean locked = parameter != null && isLocked(parameter);
+            boolean chosen = parameter != null && shown == PROGRAMS_COLUMN && parameters.chosen(parameter) != null;
+            setFont(table.getFont().deriveFont(parameter == null || chosen ? Font.BOLD : Font.PLAIN));
+            setIcon(parameter == null || shown != 0 ? null : new Lock(locked ? selected ? getForeground() : quiet : null));
             if (!selected) {
-                setBackground(group ? UIManager.getColor("Panel.background") : table.getBackground());
-                boolean faint = rows.get(row) instanceof ModemParameter parameter && (parameter.fixed() != null
-                        || shown == 3 && parameters.chosen(parameter) == null || shown == FACTORY_COLUMN);
-                setForeground(faint ? quiet : table.getForeground());
+                setBackground(parameter == null ? UIManager.getColor("Panel.background") : table.getBackground());
+                setForeground(chosen && parameter.access() == Access.RISKY ? UiColors.RISK
+                        : locked ? quiet : table.getForeground());
             }
             setToolTipText(value == null || value.toString().isEmpty() ? null : value.toString());
             return this;
+        }
+    }
+
+    /** A small lock in front of a name, or room for one, so that all names begin at the same place. */
+    private record Lock(Color color) implements Icon {
+
+        private static final int WIDTH = 14;
+        private static final int HEIGHT = 12;
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            if (color == null) {
+                return;
+            }
+            Graphics2D pen = (Graphics2D) g.create();
+            pen.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            pen.translate(x, y);
+            pen.setColor(color);
+            pen.fill(new Rectangle2D.Double(1, 5, 9, 7));
+            pen.draw(new Arc2D.Double(3, 1, 5, 7, 0, 180, Arc2D.OPEN));
+            pen.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return WIDTH;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return HEIGHT;
         }
     }
 }

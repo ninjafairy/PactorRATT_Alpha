@@ -205,7 +205,7 @@ class Ptc2proPartsTest {
 
     @Test
     void theInitFile(@TempDir Path folder) throws Exception {
-        InitFile init = new InitFile(folder);
+        InitFile init = new InitFile(folder, false);
         List<String> problems = new ArrayList<>();
         assertEquals(Map.of(), init.read(problems));
         init.ensure();
@@ -236,7 +236,7 @@ class Ptc2proPartsTest {
                 """);
         assertEquals(Map.of("TXDELAY", "5", "PHASE", "-120"), init.read(problems));
         assertEquals(6, problems.size(), problems.toString());
-        assertEquals("MAXERR = 20: must be 30 to 255.", problems.getFirst());
+        assertEquals("MAXERR = 20: must be 30 to 254.", problems.getFirst());
         init.set("TXDELAY", "4");
         init.set("PHASE", null);
         init.set("CSDELAY", "5");
@@ -262,8 +262,8 @@ class Ptc2proPartsTest {
     @Test
     void everySettingInTheEditorHasTheManualsText(@TempDir Path folder) throws Exception {
         OptionValues options = new OptionValues();
-        ModemParameters parameters = new Parameters(folder, options);
-        List<ModemParameter> free = parameters.all().stream().filter(parameter -> parameter.fixed() == null).toList();
+        ModemParameters parameters = new Parameters(folder, options, false);
+        List<ModemParameter> free = parameters.all().stream().filter(parameter -> parameter.changeable()).toList();
         assertEquals(28, free.size());
         for (ModemParameter parameter : free) {
             assertTrue(parameter.manual().startsWith("Default setting: " + parameter.factory()), parameter.key());
@@ -293,7 +293,7 @@ class Ptc2proPartsTest {
     /** What this modem's manual has and a PTC-IIe's doesn't, and what it allows. */
     @Test
     void theLimitsAreThisModems(@TempDir Path folder) {
-        ModemParameters parameters = new Parameters(folder, new OptionValues());
+        ModemParameters parameters = new Parameters(folder, new OptionValues(), false);
         ModemParameter tones = named(parameters, "TONES");
         assertEquals(6, tones.choices().size());
         assertEquals("4 – Pactor-III, 1400/1600 Hz, recommended", tones.choices().get(4).toString());

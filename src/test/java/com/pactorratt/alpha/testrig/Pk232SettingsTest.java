@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.pactorratt.alpha.modem.DriverContext;
 import com.pactorratt.alpha.modem.ModemDriver;
 import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.OpenResult;
 import com.pactorratt.alpha.modem.OptionValues;
@@ -272,12 +273,54 @@ class Pk232SettingsTest {
         String said = String.join("\n", prompts.warnings);
         assertTrue(said.contains("ADELAY = 6: the TNC didn't take it, and has 4."), said);
         assertTrue(said.contains("ADELAY2 = 3: PactorRATT has no setting with that name."), said);
-        assertTrue(said.contains("PTHUFF = 7: must be 0 to 3."), said);
+        assertTrue(said.contains("PTHUFF = 7: must be 0 to 1."), said);
         assertTrue(said.contains("RECEIVE = $05: "), said);
         assertTrue(said.contains("nonsense: is not a setting"), said);
         assertEquals("5", tnc.settings.get("AQ"));
         driver.close(false);
         assertFalse(Files.exists(folder.resolve(RESTORE)));
+    }
+
+    /** Also not by hand in the file. The reason is the one that the editor gives. */
+    @Test
+    void whatIsLockedStaysLocked() throws Exception {
+        List<ModemParameter> locked = parameters().all().stream().filter(p -> p.access() == Access.LOCKED).toList();
+        assertTrue(locked.size() > 10, locked.toString());
+        StringBuilder lines = new StringBuilder();
+        for (ModemParameter one : locked) {
+            assertNotEquals(null, parameters().usual(one), one.key());
+            assertThrows(IOException.class, () -> parameters().choose(one, "ON"), one.key());
+            lines.append(one.key()).append(" = ON\n");
+        }
+        init(lines + "PTHUFF = 2", "");
+        assertTrue(open().connected());
+        String said = String.join("\n", prompts.warnings);
+        for (ModemParameter one : locked) {
+            assertTrue(said.contains(one.key() + " = ON: " + one.why()), one.key() + " in " + said);
+            assertFalse(driver.setParameter(one.key(), "ON"), one.key());
+        }
+        // Reserved, in the manual.
+        assertTrue(said.contains("PTHUFF = 2: must be 0 to 1."), said);
+        for (String[] now : new String[][] {{"HP", "N"}, {"EA", "N"}, {"TR", "N"}, {"WI", "N"}, {"UB10", "Y"}, {"RE", "$04"}, {"PV", "$1A"}}) {
+            assertEquals(now[1], tnc.settings.get(now[0]), now[0]);
+        }
+    }
+
+    /** What the user can change only after unlocking it, and what is set in other windows. */
+    @Test
+    void whichOnesAreRisky() throws Exception {
+        assertEquals(List.of("UBIT 17", "SQUELCH"), keys(Access.RISKY));
+        assertEquals(List.of("MYPTCALL", "ACRDISP"), keys(Access.ELSEWHERE));
+        // They still count at once, and go back.
+        assertTrue(open().connected());
+        assertTrue(driver.setParameter("UBIT 17", "ON"));
+        assertEquals("Y", tnc.settings.get("UB17"));
+        driver.close(false);
+        assertEquals("N", tnc.settings.get("UB17"));
+    }
+
+    private List<String> keys(Access access) {
+        return parameters().all().stream().filter(p -> p.access() == access).map(ModemParameter::key).toList();
     }
 
     // ---- the firmware
@@ -382,11 +425,10 @@ class Pk232SettingsTest {
         List<String> groups = parameters().all().stream().map(ModemParameter::group).distinct().toList();
         assertTrue(groups.getFirst().startsWith("Firmware 7.0 "), groups.toString());
         assertTrue(groups.get(groups.size() - 2).startsWith("Added in firmware 7.0a"), groups.toString());
-        assertEquals("Set by PactorRATT", groups.getLast());
+        assertEquals("Locked, or set in another window", groups.getLast());
         for (ModemParameter shown : parameters().all()) {
-            boolean changeable = shown.fixed() == null;
-            assertEquals(changeable, !shown.manual().isEmpty(), shown.key());
-            if (changeable) {
+            assertFalse(shown.manual().isEmpty(), shown.key());
+            if (shown.changeable()) {
                 assertNull(parameters().problem(shown, shown.factory()), shown.key());
             }
         }

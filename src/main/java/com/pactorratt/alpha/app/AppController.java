@@ -1988,6 +1988,29 @@ public final class AppController {
         return type.parameters(configStore.configDir(), config.modemOptions(type.id()));
     }
 
+    /** For whoever reads the log and wonders why the modem does something unexpected. */
+    private void noteRiskySettings(ModemType type) {
+        ModemParameters parameters = modemParameters(type);
+        if (parameters == null) {
+            return;
+        }
+        String changed = parameters.all().stream().filter(parameter -> parameter.access() == ModemParameter.Access.RISKY)
+                .map(parameter -> changed(parameters, parameter)).filter(Objects::nonNull).collect(Collectors.joining(", "));
+        if (!changed.isEmpty()) {
+            debugLog.info("Risky modem settings the user has changed: " + changed);
+        }
+    }
+
+    /** @return null when the user hasn't changed it. Of what isn't a number or out of a list, only the name: a text can be personal. */
+    private static String changed(ModemParameters parameters, ModemParameter parameter) {
+        String chosen = parameters.chosen(parameter);
+        if (chosen == null || chosen.equals(parameters.usual(parameter))) {
+            return null;
+        }
+        boolean harmless = !parameter.choices().isEmpty() || parameter.allowed().matches("-?\\d+ to -?\\d+");
+        return parameter.key() + (harmless ? " " + chosen : "");
+    }
+
     /**
      * The user has changed one in the editor. It counts from the next connect, and right away on a connected modem
      * that takes it now.
@@ -2156,6 +2179,9 @@ public final class AppController {
                 }
                 next = newDriver(type, options);
                 OpenResult result = next.open(config.getCallsign(), options, modemPrompts, events);
+                if (result.connected()) {
+                    noteRiskySettings(type);
+                }
                 finishConnect(this, next, result);
             } catch (InterruptedException e) {
                 closeModem(next, false);

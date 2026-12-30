@@ -9,6 +9,7 @@
 #   .\testStations.ps1 -CheckPtc2 COM13 -NoRadio         one real PTC-II by itself, or -Modem ptc2e for a PTC-IIe. Without -NoRadio nothing is transmitted
 #   .\testStations.ps1 -CheckPk232 COM13                 the settings of one real PK-232 by itself, or -Modem pk900 for a PK-900. Nothing is transmitted
 #   .\testStations.ps1 -Sim -Only on-air*               on-air reports, to a server on this PC. -Reports <address> passes them on to another
+#   .\testStations.ps1 -Sim -Modem ptc2 -Modem2 ptc2e -Only try-*   settings that stay locked until a try on real modems has passed
 #
 # -Cable says that no radio is connected to either TNC. The test jar stays in target\teststation. It never
 # goes in Builds, because Run.txt starts the newest jar there.

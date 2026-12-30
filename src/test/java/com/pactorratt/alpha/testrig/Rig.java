@@ -206,10 +206,11 @@ final class Rig {
         config.setWindowFec((x + 60) + ",120,715,520");
         store.save(config);
 
+        // Without what a scenario that failed may have left in it.
+        Path init = store.configDir().resolve("modems").resolve(kind.type.folder()).resolve("init.ini");
+        Files.deleteIfExists(init);
+        kind.type.prepareFiles(store.configDir());
         if (kind.isAea()) {
-            Path init = store.configDir().resolve("modems").resolve(kind.type.folder()).resolve("init.ini");
-            Files.deleteIfExists(init);
-            kind.type.prepareFiles(store.configDir());
             // Its last part is for these.
             Files.writeString(init, setup.initLines().replace("\n", "\r\n"),
                     StandardCharsets.UTF_8, StandardOpenOption.APPEND);

@@ -32,9 +32,12 @@ final class InitFile {
             """;
 
     private final Path file;
+    private final boolean forATry;
 
-    InitFile(Path configDir) {
+    /** @param forATry as in {@link Parameters} */
+    InitFile(Path configDir, boolean forATry) {
         file = ModemFolder.in(configDir).resolve(FILE_NAME);
+        this.forATry = forATry;
     }
 
     void ensure() throws IOException {
@@ -64,7 +67,7 @@ final class InitFile {
             String name = setting == null ? "" : setting[0].toUpperCase(Locale.ROOT);
             String value = setting == null ? "" : setting[1].strip().replaceAll("\\s+", " ");
             String problem = setting == null ? "is not a setting and a value, such as TXDELAY = 4"
-                    : Parameters.initProblem(name, value);
+                    : Parameters.initProblem(name, value, forATry);
             if (problem == null) {
                 wanted.put(name, Parameters.tidy(name, value));
             } else {

@@ -22,6 +22,8 @@ public final class UiColors {
     public static final Color LINK_TRAFFIC = new Color(0x66, 0xBB, 0x6A);
     public static final Color LINK_ERROR = new Color(0xFF, 0x6B, 0x6B);
     public static final Color LINK_RQ = new Color(0xFF, 0xA7, 0x26);
+    /** What can go wrong with a setting, and one the user has changed all the same. Text on white or grey. */
+    public static final Color RISK = new Color(0xA8, 0x4A, 0x00);
 
     private UiColors() {
     }

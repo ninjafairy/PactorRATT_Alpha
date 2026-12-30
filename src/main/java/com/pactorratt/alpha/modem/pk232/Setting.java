@@ -42,7 +42,7 @@ record Setting(String key, String host, Kind kind, int least, int most) {
             setSwitch("HPOLL", "HP"), callsign(CALLSIGN, "ML"), callsign(PACTOR_CALLSIGN, "Mf"),
             number("ADELAY", "AD", 1, 9), number("AUDELAY", "AQ", 0, 120), number(CALL_SECONDS, "AO", 0, 250),
             setSwitch(PACTOR_SPEED, "PB"), number("UCMD 0", "UC0", 0, 30), number("UCMD 1", "UC1", 0, 30),
-            number("UCMD 2", "UC2", 0, 9), number("UCMD 3", "UC3", 0, 60), number("PTHUFF", "PH", 0, 3),
+            number("UCMD 2", "UC2", 0, 9), number("UCMD 3", "UC3", 0, 60), number("PTHUFF", "PH", 0, 1),
             setSwitch("RXREV", "RX"), setSwitch("TXREV", "TX"), setSwitch("UBIT 17", "UB17"),
             setSwitch("SQUELCH", "SQ"), number("ACRRTTY", "AT", 0, 255), setSwitch("ALFDISP", "AI"),
             character("ERRCHAR", "ER"), setSwitch("UBIT 9", "UB9"), new Setting("AAB", "AU", Kind.TEXT, 0, 24),

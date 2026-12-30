@@ -16,7 +16,7 @@ enum Setting {
     MAX_TRY("MAX TRY", Command.MAX_TRY, 1, 255, "2"),
     MAX_ERRORS("MAX ERRORS", Command.MAX_ERRORS, 10, 255, "80"),
     MEMORY_ARQ("MEMORY ARQ", Command.MEMORY_ARQ, 0, 255, "30"),
-    HUFFMAN("HUFFMAN", Command.HUFFMAN_ON, Command.HUFFMAN_OFF),
+    HUFFMAN("HUFFMAN", Command.HUFFMAN_ON, Command.HUFFMAN_OFF, Setting.ON),
     CS_DELAY("CS DELAY", Command.CS_DELAY, 0, 255, "30"),
     CONTROL_DELAY("CONTROL DELAY", Command.CONTROL_DELAY, 0, 255, "50"),
     TRANSMIT_DELAY("TRANSMIT DELAY", Command.TRANSMIT_DELAY, 0, 255, "10"),
@@ -25,8 +25,12 @@ enum Setting {
     TONES("TONES", Command.TONES, 300, 3_000, "2100 2300"),
     /** As E2005 suggests for P-MODE ({@code $80EB}, 3.4). */
     FILTER("FILTER", Command.FILTER, 0, 2, "2"),
-    NORMAL_TONES("NORMAL TONES", Command.NORMAL_TONES_ON, Command.NORMAL_TONES_OFF),
-    FSK_OUTPUT("FSK OUTPUT", Command.FSK_OUTPUT_ON, Command.FSK_OUTPUT_OFF);
+    NORMAL_TONES("NORMAL TONES", Command.NORMAL_TONES_ON, Command.NORMAL_TONES_OFF, Setting.ON),
+    FSK_OUTPUT("FSK OUTPUT", Command.FSK_OUTPUT_ON, Command.FSK_OUTPUT_OFF, Setting.ON),
+    /** Off at disconnect in any case, because nobody would be there for a call. */
+    CONNECT("CONNECT", Command.CONNECT_ENABLE_ON, Command.CONNECT_ENABLE_OFF, Setting.ON),
+    /** On in a DXP38 that was just switched on, and so again at disconnect. */
+    OVER_IN_TEXT("+? OVER", Command.OVER_IN_TEXT_ON, Command.OVER_IN_TEXT_OFF, Setting.OFF);
 
     static final String ON = "ON";
     static final String OFF = "OFF";
@@ -44,8 +48,8 @@ enum Setting {
     private final int least;
     private final int most;
 
-    Setting(String key, Command on, Command off) {
-        this(key, on, off, 0, 1, ON);
+    Setting(String key, Command on, Command off, String standard) {
+        this(key, on, off, 0, 1, standard);
     }
 
     Setting(String key, Command command, int least, int most, String standard) {

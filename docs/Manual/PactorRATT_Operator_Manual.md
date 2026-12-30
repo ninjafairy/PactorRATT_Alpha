@@ -395,7 +395,8 @@ Only for the time of the connection. A PK-232 or PK-900 gets these where it has 
 | `UBIT 10`, `UBIT 11` | On, so that the TNC reports each change of its state |
 | `MYPTCALL` | Your callsign for Pactor, only if **Local callsign** is not blank. `MYCALL` is for packet and is left alone |
 | `ACRDISP` | **Wrap columns**. Default 80 |
-| `RECEIVE`, `PTOVER`, `CWID`, `HEREIS`, `TIME`, `CANLINE` | The standard characters, because the program sends them |
+| `RECEIVE`, `PTOVER` | The standard characters, because the program sends them |
+| `CWID`, `HEREIS`, `TIME`, `CANLINE` | The standard characters, which the program takes out of your text so that they set nothing off |
 | `PT200`, `PTHUFF` | 200 baud and compression, both on unless you change them |
 | `RADIO`, only on a PK-900 | Port 2 off, because Pactor only works on port 1 |
 | `MODEM`, only on a PK-900 | 4 on port 1, which its manual recommends for Pactor |
@@ -408,7 +409,8 @@ An SCS modem gets these where it has something else:
 | `MYLEVEL` | **Highest Pactor level**. Without a license in the modem, no more than Pactor-II |
 | `PSKAMPL`, `FSKAMPL` | The audio levels, only if you have set them |
 | `TONES` | 4, because Pactor-III does not work with the factory value |
-| `BOX`, `REMOTE`, `CMSG`, `HCR`, `PDUPLEX` | Off |
+| `BOX`, `REMOTE`, `CMSG`, `HCR`, `PDUPLEX`, `ARX`, `LOCK` | Off |
+| `MAXERR` | 254, only if the modem has 255. With 255 a call that nobody answers would never end |
 | `LISTEN`, `STATUS` | As the program needs them |
 
 Whatever you choose in the settings editor counts instead of `TONES` 4 and `MODEM` 4. A modem that does not take one of them keeps its own.
@@ -425,10 +427,30 @@ With a blank local callsign the modem keeps whatever callsign it already had. Se
 | --- | --- |
 | **Setting**, **Modem's name** | What it is, and what the modem's manual calls it |
 | **On the modem** | What the modem itself had at the last connect. Empty before the first one |
-| **For PactorRATT** | What is used while connected. `the modem's own` means that it is left alone. `set by PactorRATT` cannot be changed |
+| **For PactorRATT** | What is used while connected. What you have chosen is **bold**. `the modem's own` means that it is left alone. You can change a value marked `(PactorRATT's default)`, but not one marked `(set by PactorRATT)` |
 | **Factory** | What the modem had when it was new |
 
 Click a setting to change it. The window that opens has the text of the modem's manual, what is allowed, and a box for the new value. **Enter** keeps it. **Use the modem's own**, or **Use PactorRATT's** for a setting the program sets by itself, takes your choice back. The line at the bottom says whether the modem has it now, or gets it at the next connect.
+
+### Locked settings
+
+A gray setting with a lock cannot be changed. Click it to see why. There are two kinds:
+
+- **PactorRATT does not work with another value,** or the setting is in another window, such as your callsign. These always stay locked.
+- **Another value can cause trouble.** Tick **Unlock risky settings** below the list to change these. A question tells you what that means, and each setting says what can go wrong.
+
+| Modem | Risky settings |
+| --- | --- |
+| PK-232 | `UBIT 17`, `SQUELCH` |
+| PK-900 | The same, and `MODEM`, `MARK`, `SPACE`, `UBIT 0` |
+| SCS modems | `TONES`, `MARK`, `SPACE`, `PHASE` |
+| DXP38 | `TONES`, `FILTER`, `+? OVER` |
+
+The box is off again each time you open the window. What you changed stays in use at every connect, shows in orange, and you can take it back at any time without the box.
+
+`BOX`, `REMOTE`, `CMSG`, `CTEXT`, `HCR`, `PDUPLEX` and `PDTIMER` on the SCS modems are locked for now, because nobody has tried other values on a real modem yet. The P4dragon's list does not have all of them.
+
+### Backups and the file
 
 **Restore a backup…** is for a modem that has lost its settings, for example because its battery ran out. Disconnect first. PactorRATT keeps what the modem had at the last five connects. Pick one, press **Compare with the modem**, untick what should stay, and press **Restore**. This changes the modem's own settings for good. What it has at that moment is backed up first.
 

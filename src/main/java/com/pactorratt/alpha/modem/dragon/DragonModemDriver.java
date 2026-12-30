@@ -129,8 +129,11 @@ final class DragonModemDriver implements ModemDriver {
     private final OwnSettings settings;
     /** What the modem has now, by command. Null when that couldn't be made out. Guarded like {@link #settings}. */
     private final Map<String, String> now = new LinkedHashMap<>();
-    /** The user sent a command that may have changed a setting, so all have to be looked at afterwards. */
-    private volatile boolean userCommands;
+    /**
+     * A command that the driver knows nothing of may have changed a setting: one of the user's, or of the station it is
+     * linked with. So all have to be looked at afterwards.
+     */
+    private volatile boolean unseenChanges;
 
     DragonModemDriver(DriverContext context, DragonModem type) {
         this.context = context;
@@ -409,13 +412,28 @@ final class DragonModemDriver implements ModemDriver {
 
     private void lost(IOException e) {
         lost = true;
+        boolean restarted = hasRestarted();
         ByteLink closing = port;
         if (closing != null) {
             closing.close();
         }
         if (!closed.get()) {
-            debugLog.info("P4dragon lost: " + reason(e));
-            listener.connectionLost(reason(e));
+            debugLog.info("P4dragon lost: " + reason(e) + (restarted ? " It has restarted." : ""));
+            listener.connectionLost(restarted ? "the P4dragon has restarted.\nConnect again." : reason(e));
+        }
+    }
+
+    /**
+     * One that doesn't answer in Hostmode any more can be at its prompt again, when it was without power for a moment.
+     */
+    private boolean hasRestarted() {
+        try {
+            return !closed.get() && terminal.knock() == Terminal.Found.PROMPT;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -460,7 +478,7 @@ final class DragonModemDriver implements ModemDriver {
      */
     private void setUp(Map<Setting, String> ours, ModemPrompts prompts) throws IOException, InterruptedException {
         List<String> problems = new ArrayList<>();
-        Map<String, String> init = new InitFile(configDir).read(problems);
+        Map<String, String> init = type.initFile(configDir).read(problems);
         Map<String, String> wanted = settings.all();
         wanted.keySet().removeAll(ModemSettings.ONLY_SHOWN);
         wanted.replaceAll(Parameters::usual);
@@ -469,7 +487,7 @@ final class DragonModemDriver implements ModemDriver {
                 problems.add(name + " = " + value + ": this P4dragon doesn't show that it has this one.");
             }
         });
-        ours.forEach((setting, value) -> wanted.replace(setting.command, value));
+        ours.forEach((setting, value) -> wanted.replace(setting.command, init.getOrDefault(setting.command, value)));
         // First, so that the next connect can put them back if the program ends in the middle.
         wanted.forEach((name, value) -> {
             if (!value.equals(settings.own(name))) {
@@ -486,7 +504,7 @@ final class DragonModemDriver implements ModemDriver {
                 String has = now.get(name);
                 String problem = name + " = " + want.getValue() + ": the P4dragon "
                         + (has == null ? "doesn't show whether it took it." : "didn't take it, and has " + has + ".");
-                if (isDriversOwn(name) || !init.containsKey(name) && Parameters.usual(name, null) != null) {
+                if (!init.containsKey(name) && (isDriversOwn(name) || Parameters.usual(name, null) != null)) {
                     debugLog.info(problem);
                 } else {
                     problems.add(problem);
@@ -642,14 +660,14 @@ final class DragonModemDriver implements ModemDriver {
             // Not read yet, so nothing was changed either. What a crash left behind is still for the next connect.
             return;
         }
-        if (userCommands || isLocked()) {
+        if (unseenChanges || isLocked()) {
             // They may have locked it.
             unlock();
         }
         Map<String, String> own = settings.all();
         Map<String, String> before = new HashMap<>(now);
-        if (userCommands) {
-            // What they changed isn't known, so this looks at everything.
+        if (unseenChanges) {
+            // What has changed isn't known, so this looks at everything.
             now.clear();
             now.putAll(ModemSettings.read(terminal, debugLog).values());
             if (now.containsKey(ModemSettings.LEVEL)) {
@@ -1442,7 +1460,7 @@ final class DragonModemDriver implements ModemDriver {
         begin();
         try {
             connected();
-            userCommands |= Commands.mayChangeASetting(command);
+            unseenChanges |= Commands.mayChangeASetting(command);
             command(command.strip());
         } finally {
             action.unlock();
@@ -1458,7 +1476,7 @@ final class DragonModemDriver implements ModemDriver {
             throw new IOException(refusal);
         }
         connected();
-        userCommands |= Commands.mayChangeASetting(command);
+        unseenChanges |= Commands.mayChangeASetting(command);
         host.command(channel, command);
     }
 }

@@ -111,8 +111,11 @@ final class Ptc2usbModemDriver implements ModemDriver {
     private final OwnSettings settings;
     /** What the modem has now, as far as is known, by command. Guarded like {@link #settings}. */
     private final Map<String, String> now = new LinkedHashMap<>();
-    /** The user sent a command that may have changed a setting, so all have to be looked at afterwards. */
-    private volatile boolean userCommands;
+    /**
+     * A command that the driver knows nothing of may have changed a setting: one of the user's, or of the station it is
+     * linked with. So all have to be looked at afterwards.
+     */
+    private volatile boolean unseenChanges;
 
     Ptc2usbModemDriver(DriverContext context, Ptc2usbModem type) {
         this.context = context;
@@ -162,15 +165,13 @@ final class Ptc2usbModemDriver implements ModemDriver {
             loadBack(settings.all());
         }
         List<String> problems = new ArrayList<>();
-        Map<String, String> init = new InitFile(configDir).read(problems);
+        Map<String, String> init = type.initFile(configDir).read(problems);
         type.connectedTo(settings.all());
         setUsersOwn(init, problems);
         type.calls(now.get(ModemSettings.TIMEOUT));
         if (!problems.isEmpty()) {
-            prompts.warn("Modem settings not used", "These lines of "
-                    + ModemFolder.in(configDir).resolve(InitFile.FILE_NAME)
-                    + " can't be used, so the PTC-IIusb keeps its own settings for them:\n\n"
-                    + String.join("\n", problems));
+            prompts.warn("Modem settings not used", "The PTC-IIusb keeps its own settings for these. Those you wrote are in\n"
+                    + ModemFolder.in(configDir).resolve(InitFile.FILE_NAME) + ".\n\n" + String.join("\n", problems));
         }
 
         terminal.enterHostmode();
@@ -180,7 +181,7 @@ final class Ptc2usbModemDriver implements ModemDriver {
         }
         switchToPactor(shown.hostChannel());
         channel = findPactorChannel(shown.hostChannel());
-        setOurOwn(wanted(callsign, options, shown.licensed()));
+        setOurOwn(wanted(callsign, options, shown.licensed(), init));
         fec = shown.licensed() ? Ptc2usbModem.FEC_WITH_LICENSE : Ptc2usbModem.FEC_WITHOUT_LICENSE;
         String mycall = command("I");
 
@@ -397,13 +398,32 @@ final class Ptc2usbModemDriver implements ModemDriver {
 
     private void lost(IOException e) {
         lost = true;
+        boolean restarted = hasRestarted();
         ByteLink closing = port;
         if (closing != null) {
             closing.close();
         }
         if (!closed.get()) {
-            debugLog.info("PTC-IIusb lost: " + reason(e));
-            listener.connectionLost(reason(e) + "\nIs the PTC-IIusb still plugged in and switched on?");
+            debugLog.info("PTC-IIusb lost: " + reason(e) + (restarted ? " It has restarted." : ""));
+            listener.connectionLost(restarted ? "the PTC-IIusb has restarted."
+                    + (takesCommands() ? "\nThe station you were linked with may have done that." : "") + "\nConnect again."
+                    : reason(e) + "\nIs the PTC-IIusb still plugged in and switched on?");
+        }
+    }
+
+    /**
+     * One that doesn't answer in Hostmode any more can be at its prompt again: it was without power for a moment, or the
+     * station it was linked with has told it to restart. That one can when {@link Setting#REMOTE} or
+     * {@link Setting#DIRECT_BOX} is on.
+     */
+    private boolean hasRestarted() {
+        try {
+            return !closed.get() && terminal.knock() == Terminal.Found.PROMPT;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -413,9 +433,10 @@ final class Ptc2usbModemDriver implements ModemDriver {
 
     // ---- settings
 
-    private Map<Setting, String> wanted(String callsign, OptionValues options, boolean licensed) {
+    /** @param init what the user wants, which counts for those PactorRATT can do without */
+    private Map<Setting, String> wanted(String callsign, OptionValues options, boolean licensed,
+                                        Map<String, String> init) {
         Map<Setting, String> wanted = new EnumMap<>(Setting.class);
-        wanted.put(Setting.LOCK, "0");
         if (!callsign.isEmpty()) {
             wanted.put(Setting.CALLSIGN, callsign);
         }
@@ -428,13 +449,11 @@ final class Ptc2usbModemDriver implements ModemDriver {
         if (options.get(Ptc2usbModem.FSK_LEVEL) != null) {
             wanted.put(Setting.FSK_LEVEL, String.valueOf(options.get(Ptc2usbModem.FSK_LEVEL)));
         }
-        wanted.put(Setting.DIRECT_BOX, "0");
-        wanted.put(Setting.REMOTE, "0");
-        wanted.put(Setting.CONNECT_TEXT, "0");
-        wanted.put(Setting.CHANGEOVER_ON_EMPTY_LINE, "0");
-        wanted.put(Setting.AUTO_CHANGEOVER, "0");
+        for (Setting ours : List.of(Setting.LOCK, Setting.DIRECT_BOX, Setting.REMOTE, Setting.CONNECT_TEXT,
+                Setting.CHANGEOVER_ON_EMPTY_LINE, Setting.AUTO_CHANGEOVER, Setting.STATUS_NEWS)) {
+            wanted.put(ours, init.getOrDefault(ours.command, Parameters.usual(ours.command, null)));
+        }
         wanted.put(Setting.LISTEN, "0");
-        wanted.put(Setting.STATUS_NEWS, "2");
         return wanted;
     }
 
@@ -466,11 +485,12 @@ final class Ptc2usbModemDriver implements ModemDriver {
             if (!want.getValue().equals(now.get(name)) && !setAtPrompt(name, want.getValue())) {
                 String problem = name + " = " + want.getValue() + ": the PTC-IIusb didn't take it, and has "
                         + now.get(name) + ".";
-                if (init.containsKey(name)) {
+                // Without a limit, a call that nobody answers never ends.
+                if (init.containsKey(name) || name.equals(ModemSettings.TIMEOUT)) {
                     problems.add(problem);
                 } else {
                     // Not the user's wish. An older firmware may not have it.
-                    debugLog.info(problem);
+                    debugLog.info(name + " wasn't taken, and is " + told(name, now.get(name)));
                 }
                 settings.change(name, now.get(name));
             }
@@ -511,6 +531,13 @@ final class Ptc2usbModemDriver implements ModemDriver {
                 now.put(want.getKey().command, want.getValue());
             }
         }
+        unseenChanges |= takesCommands();
+    }
+
+    /** From the station it is linked with. */
+    private boolean takesCommands() {
+        return Stream.of(Setting.REMOTE, Setting.DIRECT_BOX).map(setting -> now.get(setting.command))
+                .anyMatch(has -> has != null && !has.equals("0"));
     }
 
     /** Caller holds the action lock. */
@@ -537,13 +564,13 @@ final class Ptc2usbModemDriver implements ModemDriver {
             // Not read yet, so nothing was changed either. What a crash left behind is still for the next connect.
             return;
         }
-        if (userCommands || isLocked()) {
+        if (unseenChanges || isLocked()) {
             // They may have locked it.
             unlock();
         }
         Map<String, String> own = settings.all();
-        if (userCommands) {
-            // What they changed isn't known, so this looks at everything.
+        if (unseenChanges) {
+            // What has changed isn't known, so this looks at everything.
             now.clear();
             now.putAll(ModemSettings.read(terminal, debugLog).values());
         } else {
@@ -618,6 +645,7 @@ final class Ptc2usbModemDriver implements ModemDriver {
             settings.save();
             command("#" + key + " " + wanted);
             now.put(key, wanted);
+            unseenChanges |= takesCommands();
             learnOnAir();
             if (key.equals(ModemSettings.TIMEOUT)) {
                 type.calls(wanted);
@@ -1267,7 +1295,7 @@ final class Ptc2usbModemDriver implements ModemDriver {
         begin();
         try {
             connected();
-            userCommands |= Commands.mayChangeASetting(command);
+            unseenChanges |= Commands.mayChangeASetting(command);
             command(command.strip());
         } finally {
             action.unlock();
@@ -1283,7 +1311,7 @@ final class Ptc2usbModemDriver implements ModemDriver {
             throw new IOException(refusal);
         }
         connected();
-        userCommands |= Commands.mayChangeASetting(command);
+        unseenChanges |= Commands.mayChangeASetting(command);
         host.command(channel, command);
     }
 }

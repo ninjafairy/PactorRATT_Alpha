@@ -232,7 +232,7 @@ class Ptc2exPartsTest {
 
     @Test
     void theInitFile(@TempDir Path folder) throws Exception {
-        InitFile init = new InitFile(folder);
+        InitFile init = new InitFile(folder, false);
         List<String> problems = new ArrayList<>();
         assertEquals(Map.of(), init.read(problems));
         init.ensure();
@@ -263,7 +263,7 @@ class Ptc2exPartsTest {
                 """);
         assertEquals(Map.of("TXDELAY", "5", "PHASE", "-120"), init.read(problems));
         assertEquals(6, problems.size(), problems.toString());
-        assertEquals("MAXERR = 20: must be 30 to 255.", problems.getFirst());
+        assertEquals("MAXERR = 20: must be 30 to 254.", problems.getFirst());
         init.set("TXDELAY", "4");
         init.set("PHASE", null);
         init.set("CSDELAY", "5");
@@ -289,8 +289,8 @@ class Ptc2exPartsTest {
     @Test
     void everySettingInTheEditorHasTheManualsText(@TempDir Path folder) throws Exception {
         OptionValues options = new OptionValues();
-        ModemParameters parameters = new Parameters(folder, options);
-        List<ModemParameter> free = parameters.all().stream().filter(parameter -> parameter.fixed() == null).toList();
+        ModemParameters parameters = new Parameters(folder, options, false);
+        List<ModemParameter> free = parameters.all().stream().filter(parameter -> parameter.changeable()).toList();
         assertEquals(28, free.size());
         for (ModemParameter parameter : free) {
             assertTrue(parameter.manual().startsWith("Default setting: " + parameter.factory()), parameter.key());
@@ -323,16 +323,18 @@ class Ptc2exPartsTest {
     void theLimitsAreTheManuals(@TempDir Path folder) {
         Pattern range = Pattern.compile("(?m)^Parameter: X (-?\\d+)(?:\\.{3}|…) ?\\+?(\\d+),");
         Pattern listed = Pattern.compile("(?m)^(?:Parameter:)? +(\\d)  \\S");
-        for (ModemParameter parameter : new Parameters(folder, new OptionValues()).all()) {
+        for (ModemParameter parameter : new Parameters(folder, new OptionValues(), false).all()) {
             // CWID has two lists.
-            if (parameter.fixed() != null || parameter.key().equals("CWID")) {
+            if (!parameter.changeable() || parameter.key().equals("CWID")) {
                 continue;
             }
             String about = parameter.manual().split("\n\n")[1];
             if (parameter.choices().isEmpty()) {
                 Matcher found = range.matcher(about);
                 assertTrue(found.find(), parameter.key());
-                assertEquals(found.group(1) + " to " + found.group(2), parameter.allowed(), parameter.key());
+                // Its highest would switch the limit of a call off.
+                String most = parameter.key().equals(ModemSettings.TIMEOUT) ? "254" : found.group(2);
+                assertEquals(found.group(1) + " to " + most, parameter.allowed(), parameter.key());
             } else {
                 assertEquals(listed.matcher(about).results().map(line -> line.group(1)).toList(),
                         parameter.choices().stream().map(ModemParameter.Choice::value).toList(), parameter.key());

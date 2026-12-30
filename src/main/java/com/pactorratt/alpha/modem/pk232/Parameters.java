@@ -1,6 +1,7 @@
 package com.pactorratt.alpha.modem.pk232;
 
 import com.pactorratt.alpha.modem.ModemParameter;
+import com.pactorratt.alpha.modem.ModemParameter.Access;
 import com.pactorratt.alpha.modem.ModemParameter.Choice;
 import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.SettingsBackup;
@@ -26,7 +27,7 @@ final class Parameters implements ModemParameters {
     /** What this and later firmware adds. 7.1 and 7.2 have no Pactor setting that 7.0a doesn't. */
     private static final String FIRST = "Firmware 7.0 (March 1993) – ";
     private static final String LATER = "Added in firmware 7.0a (December 1993). 7.1 and 7.2 add none for Pactor";
-    private static final String OURS = "Set by PactorRATT";
+    private static final String OURS = "Locked, or set in another window";
 
     private static final List<Choice> ON_OFF = List.of(new Choice(Setting.ON, ""), new Choice(Setting.OFF, ""));
 
@@ -44,12 +45,15 @@ final class Parameters implements ModemParameters {
         add(manual, group, "UCMD 1", "Bad packets before 100 baud");
         add(manual, group, "UCMD 2", "Tries at 200 baud");
         add(manual, group, "UCMD 3", "Memory ARQ limit (0 is off)");
-        add(manual, group, "PTHUFF", "Compression", "None", "Huffman", "Reserved", "Reserved");
+        add(manual, group, "PTHUFF", "Compression", "None", "Huffman");
         group = FIRST + "signal";
         add(manual, group, "RXREV", "Turn the received signal around");
         add(manual, group, "TXREV", "Turn the sent signal around");
         add(manual, group, "UBIT 17", "Wait for a clear channel");
+        risky("The TNC only starts sending when the channel is clear. With the threshold set wrong it never starts, and "
+                + "PactorRATT can't tell you why.");
         add(manual, group, "SQUELCH", "Squelch line, positive is open");
+        risky("It only counts with UBIT 17. The wrong way round, the TNC waits while the channel is clear.");
         group = FIRST + "text";
         add(manual, group, "ACRRTTY", "New line after (characters sent)");
         add(manual, group, "ALFDISP", "Line feed after each received line");
@@ -58,30 +62,53 @@ final class Parameters implements ModemParameters {
         add(manual, group, "AAB", "That answer");
         group = LATER;
         add(manual, group, "PTROUND", "Listen after FEC");
-
-        String talk = "PactorRATT needs this one to talk to the TNC, so it sets it itself while connected.";
-        String needed = "PactorRATT handles this itself, so the TNC has to have it like this while connected.";
-        String character = "PactorRATT sends this character to the TNC, so it has to be the standard one while connected.";
         group = OURS;
-        fixed(group, Setting.PACTOR_CALLSIGN, "Callsign for Pactor", "Set your callsign under Settings → Program. At most "
-                + PactorCall.MOST + " characters.");
-        fixed(group, Setting.WRAP, "Wrap received text at", "Set the wrap columns under Settings → Modem.");
-        fixed(group, "EAS", "Echo as sent", needed);
-        fixed(group, "WORDOUT", "Send whole words only", needed);
-        fixed(group, "TRACE", "Show raw packets", needed);
-        fixed(group, "WIDESHFT", "Wide shift", "Pactor needs a shift of 200 Hz, so this is off while connected.");
-        fixed(group, "ARXTOR", "Change to AMTOR by itself", "PactorRATT needs the TNC in Pactor, so this is off while "
-                + "connected.");
-        fixed(group, "HPOLL", "Wait to be asked for news", talk);
-        fixed(group, "UBIT 10", "Report each change of status", talk);
-        fixed(group, "UBIT 11", "Report a new link", talk);
-        fixed(group, "RECEIVE", "Character that ends sending", character);
-        fixed(group, "PTOVER", "Character for a changeover", character);
-        fixed(group, "CWID", "Character for a Morse ID", character);
-        fixed(group, "HEREIS", "Character for the answerback", character);
-        fixed(group, "TIME", "Character for the time", character);
-        fixed(group, "CANLINE", "Character that deletes a line", character);
+        add(manual, group, Setting.PACTOR_CALLSIGN, "Callsign for Pactor");
+        elsewhere("Set your callsign under Settings → Program. At most " + PactorCall.MOST + " characters.");
+        add(manual, group, Setting.WRAP, "Wrap received text at");
+        elsewhere("Set the wrap columns under Settings → Modem.");
+        add(manual, group, "WIDESHFT", "Wide shift");
+        locked("Pactor needs a shift of 200 Hz.");
+        add(manual, group, "ARXTOR", "Change to AMTOR by itself");
+        locked("With ON, a signal in AMTOR takes the TNC out of Pactor.");
+        add(manual, group, "HPOLL", "Wait to be asked for news");
+        locked("With ON the TNC only speaks when it is asked, and PactorRATT wouldn't hear from it.");
+        add(manual, group, "UBIT 10", "Report each change of status");
+        locked("With OFF, PactorRATT doesn't learn what the TNC is doing.");
+        add(manual, group, "UBIT 11", "Report a new link");
+        locked("With OFF, PactorRATT doesn't learn that a link is up.");
+        add(manual, group, "RECEIVE", "Character that ends sending");
+        locked("PactorRATT sends this character to end a link or an FEC send.");
+        add(manual, group, "PTOVER", "Character for a changeover");
+        locked("PactorRATT sends this character to hand the link over.");
+        String character = "PactorRATT takes the usual character out of your text, so that it can't set anything off. Another "
+                + "one would get through.";
+        add(manual, group, "CWID", "Character for a Morse ID");
+        locked(character);
+        add(manual, group, "HEREIS", "Character for the answerback");
+        locked(character);
+        add(manual, group, "TIME", "Character for the time");
+        locked(character);
+        add(manual, group, "CANLINE", "Character that deletes a line");
+        locked(character);
+        String unknown = "PactorRATT has no use for it, and nobody has tried yet what the TNC sends then in Pactor. It could show up as "
+                + "the other station's text.";
+        add(manual, group, "EAS", "Echo as sent");
+        locked(unknown);
+        add(manual, group, "TRACE", "Show raw packets");
+        locked(unknown);
+        add(manual, group, "WORDOUT", "Send whole words only");
+        locked("It makes no difference. PactorRATT always sends whole lines.");
     }
+
+    /**
+     * What the rest of the driver counts on, by name. The callsign and the wrap columns come on top. The reasons are above.
+     */
+    static final Map<String, String> NEEDED = Map.ofEntries(Map.entry("HPOLL", Setting.OFF), Map.entry("EAS", Setting.OFF),
+            Map.entry("WORDOUT", Setting.OFF), Map.entry("TRACE", Setting.OFF), Map.entry("WIDESHFT", Setting.OFF),
+            Map.entry("ARXTOR", Setting.OFF), Map.entry("UBIT 10", Setting.ON), Map.entry("UBIT 11", Setting.ON),
+            Map.entry("RECEIVE", "$04"), Map.entry("PTOVER", "$1A"), Map.entry("CWID", "$06"), Map.entry("HEREIS", "$02"),
+            Map.entry("TIME", "$14"), Map.entry("CANLINE", "$18"));
 
     private final Path configDir;
     private final InitFile init;
@@ -101,11 +128,22 @@ final class Parameters implements ModemParameters {
             choices.add(new Choice(String.valueOf(i), means[i]));
         }
         String[] section = manual.get(key);
-        ALL.add(new ModemParameter(key, name, group, section[0], choices, setting.allowed(), section[1], null));
+        ALL.add(new ModemParameter(key, name, group, section[0], choices, setting.allowed(), section[1], Access.FREE, null));
     }
 
-    private static void fixed(String group, String key, String name, String why) {
-        ALL.add(new ModemParameter(key, name, group, "", List.of(), "", "", why));
+    // Each of these is about the one that was added last.
+
+    /** @param why what can go wrong */
+    private static void risky(String why) {
+        ALL.set(ALL.size() - 1, ALL.getLast().with(Access.RISKY, why));
+    }
+
+    private static void locked(String why) {
+        ALL.set(ALL.size() - 1, ALL.getLast().with(Access.LOCKED, why));
+    }
+
+    private static void elsewhere(String where) {
+        ALL.set(ALL.size() - 1, ALL.getLast().with(Access.ELSEWHERE, where));
     }
 
     /** By name: the factory value and the text. */
@@ -147,7 +185,7 @@ final class Parameters implements ModemParameters {
     /** Whether the user can change it. The TNC confirms a change in Host Mode, so it then counts at once. */
     static boolean changeable(String key) {
         ModemParameter known = known(key);
-        return known != null && known.fixed() == null;
+        return known != null && known.changeable();
     }
 
     // ---- what the user wants
@@ -156,13 +194,13 @@ final class Parameters implements ModemParameters {
     static String initProblem(String key, String value) {
         ModemParameter known = known(key);
         return known == null ? "PactorRATT has no setting with that name."
-                : known.fixed() != null ? known.fixed() : Setting.named(key).wrong(value);
+                : known.changeable() ? Setting.named(key).wrong(value) : known.why();
     }
 
     @Override
     public String problem(ModemParameter parameter, String value) {
-        if (parameter.fixed() != null) {
-            return parameter.fixed();
+        if (!parameter.changeable()) {
+            return parameter.why();
         }
         String wrong = Setting.named(parameter.key()).wrong(value);
         return wrong == null ? null : parameter.key() + " " + wrong;
@@ -180,6 +218,11 @@ final class Parameters implements ModemParameters {
     @Override
     public String modems(ModemParameter parameter) {
         return lastSeen().get(parameter.key());
+    }
+
+    @Override
+    public String usual(ModemParameter parameter) {
+        return NEEDED.get(parameter.key());
     }
 
     @Override

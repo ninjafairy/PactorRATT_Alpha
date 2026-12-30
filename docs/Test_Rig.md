@@ -75,6 +75,8 @@ What is sent at connect and disconnect depends on the modem's own settings, beca
 .\testStations.ps1 -Sim -Modem ptc2 -Modem2 ptc2e -Compare src\test\resources\ptc2-baseline
 ```
 
+With simulated PTCs, 6 of the 35 scenarios always differ. The simulated PTC-II has `TONES` 2 of its own, as the real one had on 2026-12-22, so it gets 4 at connect and 2 back at the end (`connect`, `connect-cancel`, `program-exit`, `exit-linked-iss`, `exit-linked-irs`). And in `call-incoming`, a `%L 0` is in the recording that the simulated modem got earlier. Any other difference is a real one.
+
 ```powershell
 .\testStations.ps1 -Sim -Modem ptc2 -Modem2 pk232 -Only call-answered,text-both-ways
 ```
@@ -116,9 +118,21 @@ Two more take over 5 minutes each, because that is what they are about:
 - `-Reports <address>` also passes each good report on to another server, and `on-air-reports.txt` shows what that answered. **Only use the address of a server that keeps simulated reports apart.** Others would put N0AAA on the public list.
 - A test station's reports always say `"simulated": true`, also with real modems. The rig's server passes on nothing without it.
 
+## Settings that wait for a try
+
+The `try-…` scenarios set one thing that PactorRATT has always set itself, or kept locked, and see what happens. They only run when they are named, have no recordings, and print what both stations show. For these, the stations have the untried settings open, which no build for users has. What to look at is in [Settings_Locks_Plan.md](Settings_Locks_Plan.md#what-has-to-be-tried).
+
+```powershell
+.\testStations.ps1 -Sim -Modem ptc2 -Modem2 ptc2e -Only try-*
+```
+
+Each checks at the end that the modem has its own settings again. The simulated modems answer from the manual, so only a run with real ones counts.
+
 ## One real PTC-II or PTC-IIe
 
-One real PTC-II or PTC-IIe can be tried by itself, with no cable. FEC and calls transmit, so they are only tried with `-NoRadio`, which is your word that no radio is connected. Without it, only connecting and settings are tried: two crashes, connects that are cut off halfway, a locked modem, and a restored backup. Afterwards the modem has all its own settings again.
+One real PTC-II or PTC-IIe can be tried by itself, with no cable. FEC and calls transmit, so they are only tried with `-NoRadio`, which is your word that no radio is connected. Without it, only connecting and settings are tried: some crashes, connects that are cut off halfway, a locked modem, two settings typed in Hostmode, and a restored backup. Afterwards the modem has all its own settings again.
+
+With `-NoRadio` it also calls nobody with `MAXERR` 255 as the modem's own, which has to end by itself. That alone takes about 6 minutes.
 
 ```powershell
 .\testStations.ps1 -CheckPtc2 COM13 -Modem ptc2e -NoRadio

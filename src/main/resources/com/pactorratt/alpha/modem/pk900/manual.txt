@@ -1,5 +1,5 @@
 // Quoted from the "PK-900 Data Controller Operating Manual" of November 2004 by AEA and Timewave, and its "Gateway Option Supplement". Only
-// line breaks and page headings were left out. What PactorRATT adds is marked as a note.
+// line breaks and page headings were left out, and what […] stands for. What PactorRATT adds is marked as a note.
 
 == MODEM = 4
 All PACTOR operation uses 200 Hz shift FSK modems.  Modem 4 (default)
@@ -235,3 +235,128 @@ order to copy another station's PACTOR transmission. PTROUND has no effect
 when PACTOR connection ends-the unit will always return to PACTOR Standby.
 
 Note by PactorRATT: PactorRATT itself makes sure that listening goes on after FEC, whatever this says.
+
+== MYPTCALL = PK900
+Mode: PACTOR
+
+Use the MYPTCALL command to load your call sign into your PK-900. Only radio port 1 will operate on PACTOR.
+
+If you have not loaded a call into the PK-900 with MYPTCALL the call loaded in MYCALL will be used. The difference between MYCALL and MYPTCALL is that MYCALL allows only the dash (-) to be used while MYPTCALL will allow any punctuation with the call. […]
+
+== ACRDISP = 0
+Mode: ALL
+
+- "n" - 0 to 255 specifies the screen width, in columns or characters. 0 (zero) disables this function.
+
+The numerical value "n" sets the terminal output format for your needs. Your PK-900 sends a <CR><LF> sequence to your computer or terminal at the end of a line in the Command and Converse Modes when "n" characters have been printed. Most computers and terminals do this automatically so ACRDISP defaults to 0. […]
+
+== EAS = OFF
+Mode: Baudot, ASCII, AMTOR, PACTOR and MORSE
+
+- ON - Echo characters when actually sent on the air by the PK-900.
+- OFF - Echo characters when sent to the PK-900 by the computer.
+
+The ECHO-AS-SENT (EAS) command functions in all modes except packet. EAS lets you to choose the way data is displayed on your monitor screen or printer. To display your typing exactly as you are typing the keyboard characters or sending from a disk file, set EAS "OFF" (default). To see the actual data being sent from your PK-900 to your radio and transmitted on the air, set EAS "ON". […] In PACTOR, you will see the data blocks echoed as they are sent. […]
+
+== TRACE = OFF
+Mode: Packet/FAX/Baudot/AMTOR/PACTOR/Analog
+
+- ON - Trace function is activated.
+- OFF - Trace function is disabled.
+
+Packet: The TRACE command activates the AX.25 protocol display. When TRACE is ON all received frames are displayed in their entirety, including all header information. […]
+
+Note by PactorRATT: the manual names Pactor, but doesn't say what it does there.
+
+== WORDOUT = OFF
+Mode: Baudot, ASCII, AMTOR, PACTOR and Morse
+
+- ON - Typed characters are held in the transmit buffer until a space, CR, LF, TAB, RECEIVE, CWID, ENQ or +? character(s) is typed.
+- OFF - Typed characters are sent directly to the transmitter.
+
+Use the WORDOUT Command to choose whether or not you can edit while entering text for transmission. […]
+
+== WIDESHFT = OFF
+Mode: All
+
+The WIDESHIFT command allows backwards compatibility with hostmode software designed for use with the PK-232. This command coupled with the QWIDE command selects a modem for wide shift operation such as 850 Hz shift used on some VHF data repeaters. […]
+
+== ARXTOR = OFF
+Mode: AMTOR and PACTOR
+
+ON Enables automatic detection and switching between AMTOR and PACTOR modes.
+OFF Disables the automatic detection of non-selected operating modes.
+
+The ARXTOR command allows the automatic switching from PACTOR Listen mode to AMTOR FEC receive, and from PACTOR Standby to AMTOR ARQ. It also allows the automatic switching from AMTOR Listen to AMTOR FEC receive. […]
+
+ARXTOR is defaulted OFF to accommodate old application programs that have no provision for handling a spontaneous change of modes from PACTOR to AMTOR. […]
+
+== HPOLL = ON
+Mode: Host
+
+- ON - The HOST Mode program must poll the PK-900 for all data (default).
+- OFF - The HOST Mode program must accept data from the PK-900 at anytime.
+
+When HPOLL is ON (default) the HOST Mode program must poll the PK-900 (using the <CTRL-A> O G G <CTRL-W>) for all data that might be available to be displayed to the screen. When HPOLL is OFF, the HOST Mode program must be able to accept any data from the PK-900 whenever it becomes available.
+
+== UBIT 10 = OFF
+Mode: All
+
+- "n" - 0 to 255 specifying a User BIT that may be set ON or OFF.
+
+UBIT 10: OFF: Polling in the HOST mode is subject to HPOLL and must be done for all changes in status. ON: Status changes (e.g., Idle to Tfc) in AMTOR, FAX, TDM, PACTOR or NAVTEX causes the PK-900 to issue the following host block: SOH $50 n ETB where n is $30-36, the same number that the OPMODE command furnishes. This block is subject to HPOLL.
+
+== UBIT 11 = ON
+Mode: All
+
+- "n" - 0 to 255 specifying a User BIT that may be set ON or OFF.
+
+UBIT 11: ON: A "Connected" message appears when an ARQ link is first established using seven-character SELCALLs (CCIR 625). OFF: No Connected message appears at the start of ARQ communications.
+
+== RECEIVE = $04
+Mode: Baudot/ASCII/Morse/AMTOR/PACTOR/FAX
+
+- "n" - 0 to $7F (0 to 127 decimal) specifies an ASCII character code.
+
+Parameter "n" is the numeric ASCII code for the character you'll use when you want the PK-900 to return to receive. The RECEIVE command allows you to insert a character (default <CTRL-D>) in your typed text that will cause the PK-900 to return to receive after all the text has been transmitted.
+
+== PTOVER = $1A
+Mode: PACTOR
+
+- "n" - A hexadecimal value from $00 to $7F used to select the change-over character used in linked PACTOR.
+
+PTOver is the character, conventionally <CTRL-Z>, that is used to change the direction of data transmission in a linked PACTOR operation. When you are finished transmitting information and you are ready to receive information from the other station, use the PTOver character. Also see AChg.
+
+== CWID = $06
+Mode: Baudot, ASCII, RTTY, AMTOR, FAX, PACTOR
+
+The CWID command lets you change the "send CWID" control character typed at the end of your RTTY dialogue. When the PK-900 reads this character embedded in the text or keyboard input, it switches modes and sends your call sign in Morse code, at the keying speed set by MSPEED. As soon as your call sign has been sent in Morse, the PK-900 turns off your transmitter and returns to receive and displays the command mode prompt "cmd:".
+
+== HEREIS = $02
+Mode: Baudot, ASCII, AMTOR and PACTOR
+
+- "n" - Is the hex representation ($01-$7F) of the character that causes the AAB string to be sent in the middle of transmitted text.
+
+If you wish to send your own AAB string for identification during a transmission simply enter the HEREIS character (default <CTRL-B>). Also see the command AAB.
+
+== TIME = $14
+Mode: All
+
+- "n" - 0 to $7F (0 to 127 decimal) specifies an ASCII character code.
+
+The TIME command specifies which control character sends the time-of-day in the text you type into the transmit buffer or into a text file stored on disk. At transmit time, the PK-900 reads the embedded control code (default <CTRL-T>), reads the time-of-day from the PK-900's internal clock and then sends the time to the radio in the data transmission code in use at that time. […]
+
+== CANLINE = $18
+Mode: All
+
+- "n" - 0 to $7F (0 to 127 decimal) specifies an ASCII character code.
+
+The parameter "n" is the ASCII code for the character you want to use to cancel an input line. You can enter the code in either hex or decimal. […]
+
+== RADIO = 1/2
+Mode: All
+
+- "n1" - 0 or 1 with 0 meaning Radio Port 1 is OFF and 1 meaning it is ON.
+- "n2" - 0 to 2 with 0 meaning Radio Port 2 is OFF and 2 meaning it is ON.
+
+The Radio command allows the user to control whether each of the Radio Ports is enabled. Sometimes it is desirable to disable one or both of the Radio Ports when operation on that port is not desired. The RADIO command allows full control by you over operation of each Port. […]

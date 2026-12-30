@@ -119,8 +119,9 @@ public final class RunnerMain {
         URI passOnTo = options.containsKey("reports") ? URI.create(options.get("reports")) : null;
         try (SimAir.Hub hub = real ? null : new SimAir.Hub();
              ReportCatcher reports = reporting ? new ReportCatcher(passOnTo) : null) {
-            Station a = station("A", options.getOrDefault("call1", "N0AAA"), out, hub, reports);
-            Station b = station("B", options.getOrDefault("call2", "N0BBB"), out, hub, reports);
+            boolean tries = chosen.stream().anyMatch(TryScenarios::isOne);
+            Station a = station("A", options.getOrDefault("call1", "N0AAA"), out, hub, reports, tries);
+            Station b = station("B", options.getOrDefault("call2", "N0BBB"), out, hub, reports, tries);
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 a.stopByForce();
                 b.stopByForce();
@@ -310,8 +311,12 @@ public final class RunnerMain {
         }
     }
 
-    /** A folder with its own copy of the test jar, marked as a cable test station. */
-    private static Station station(String name, String call, Path out, SimAir.Hub hub, ReportCatcher reports)
+    /**
+     * A folder with its own copy of the test jar, marked as a cable test station.
+     *
+     * @param tries its modems also take what no build lets a user change yet
+     */
+    private static Station station(String name, String call, Path out, SimAir.Hub hub, ReportCatcher reports, boolean tries)
             throws IOException, URISyntaxException {
         Path jar = Path.of(RunnerMain.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         if (!Files.isRegularFile(jar)) {
@@ -332,6 +337,9 @@ public final class RunnerMain {
         }
         if (reports != null) {
             command.add("-D" + StationMain.REPORTS + "=" + reports.address());
+        }
+        if (tries) {
+            command.add("-D" + StationMain.TRIES + "=true");
         }
         command.add("-jar");
         command.add(copy.toString());

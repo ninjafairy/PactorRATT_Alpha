@@ -1,5 +1,6 @@
 // Quoted word for word from "SCS PTC-IIpro manual", version 4.0, chapter 6. Copyright SCS GmbH & Co. KG.
-// Only page numbers and line breaks were left out. One section for each setting in the settings editor.
+// Only page numbers and line breaks were left out, and what […] stands for. One section for each setting in the settings
+// editor.
 
 == PSKAMPL 6.74
 Default setting: 140
@@ -353,3 +354,171 @@ Default setting: 6
 Parameter:  X  1... 7, brightness value.
 
 This serves to set the brightness of the LED display between 6% and 100%. The parameter 1 is equivalent to 6% of the maximum brightness. Parameter 7 represents 100%. The LED dot-matrix display requires considerable current at higher brightness levels, and increases the power requirements of the PTC-IIpro considerably it is recommended therefore, that the brightness during STBY periods (particularly for mailboxes that operate round the clock) should be reduced to 6%.
+
+== CMSG 6.21
+Default setting: 1
+
+Parameter:  0  Connect text off.
+           1  Connect text on.
+
+This command turns the connect text on or off. There is only one common connect text for AMTOR and PACTOR. Therefore CMsg 1 enables the connect text in PACTOR as well as in AMTOR.
+
+== CTEXT 6.25
+Default setting: PTC-IIpro DSP/QUICC System Maildrop QRV...
+
+Parameter:     String of 249 characters, maximum.
+
+There is only one connect text for PACTOR and AMTOR. The Connect text is transmitted when CMsg is set to 1 and the PTC receives a connect. In this case the PTC immediately switches into TX mode. As the CTEXT input happens using the command interpreter, one convention for the <CR>-character has to be followed: A <CR> is represented in the CTEXT string by a '#'. […]
+
+== BOX 6.15
+Default setting: 0
+
+Parameter:  0  Mailbox control with // sequence.
+           1  Mailbox in direct mode.
+           2  As in 0 but only personal messages.
+           3  As in 1 but only personal messages.
+
+The command Box 1 brings the PTC mailbox into the direct access mode. Remote commands can be given without using the //-sequence, and the remote command is ended with a <Return>. The PTC indicates that it is in the direct mode by giving out next? as a prompt to the remote station, showing it is ready for the next command. The next? command prompt is changed to an identification output at every fourth occurrence. The identification prompt looks like: hiscall de mycall> and is to comply with the regulations of virtually all amateur licenses concerning identification of stations. This increases the Overhead of the box only very slightly, as the callsigns are given in small letters, and thus lend themselves to efficient Huffman coding. If the remote-user wants enter a command with using the //, the two slashes are ignored and the command will be executed. Direct box access has priority compared with the REMote parameter of the PTC. (The direct access is always possible, even when REMote = 0). Indirect mailbox access means that commands can only be given using the // sequence, (e.g. //help, and ending with a CHANGEOVER). The indirect box access can be disabled with the REMote command. Direct box access is automatically disabled when the PTC works as master. (if the PTC has initiated QSO). If however, the Box command is used to change the box access parameters during the connect, this new setting will be valid immediately, independent of whether the PTC is the Master or Slave.
+
+At Box 2 and Box 3 settings only messages to the own callsign (MYCALL) will be accepted.
+
+== REMOTE 6.82
+Default setting: 1
+
+Parameter:  0  Remote control disabled.
+           1  Remote control enabled.
+           2  Remote control enabled to the TRX command set.
+
+This command permits the access to the remotable control commands for a distant station. With REMote 1 the remote commands are enabled. The other station can now use all the commands signified with Remote . All these commands must, however, have the remote control characters // prefixing the commands (e.g. //Write test or //Dir). The remote sequence "//" must be placed at the beginning of a new line, to be valid.
+
+The REMote command should be set to 0 for 7plus transmission. Also, directly after a connect, or CHANGEOVER to receive, the PTC-IIpro is internally at the beginning of a new line, and thus processes the directly following // sequence as a remote control sequence, this limitation of only being accepted at the beginning of a new line increases the data transparency quite considerably. Multiple remote control commands are allowed. Each command must end with a <CR>. A single command does not need the <CR> to end it, if a CHO character immediately follows the command. System messages of the remote controlled PTC are transmitted in lower case, as this gives better Huffman compression, and a clearer display. REMote 2 additionally enables the full transceiver-control command set. All TRX commands as TRX <TRX command> at BOX=1 or //TRX <TRX command> at BOX=0 is available. The user has the chance to receive the frequency list of the PTC-IIpro, including the capability of changing the transmit frequency or modifying the channel list (e.g. 'TRX S 0' or '//TRX S 0' stops the scan function) with the command //TRX L or //TRX C. The Remote control access may be blocked with REMote 0.
+
+== HCR 6.44
+Default setting: 0
+
+Parameter:  0  Auto CHO after an empty line off.
+           1  Auto CHO after an empty line on.
+
+If HCr is 1, then, in hostmode, a CHANGEOVER is carried out after an empty line (double <CR> or <Return>).
+
+== PDUPLEX 6.71
+Default setting: 0
+
+Parameter:  0  PACTOR Duplex switched off.
+           1  PACTOR Duplex switched on.
+
+PACTOR Duplex offers an intelligent CHANGEOVER automatic. For further information about PACTOR Duplex refer to chapter 5.12, page 55.
+
+== PDTIMER 6.70
+Default setting: 12
+
+Parameter: X    2... 30, PACTOR Duplex BREAKIN time in seconds.
+
+Defines the PACTOR Duplex BREAKIN time. This is the minimum time the PTC has to be in IRS state (data receiving), until a BREAKIN is sent automatically in the case that own transmission data are available, and takes the keys.
+
+The PDTimer value is only valid in the PACTOR Duplex mode (PDuplex is set to 1).
+
+== MYCALL 6.63
+Default setting: ROM-Callsign
+
+Parameter:  CALL  Station's callsign, 2 to 8 characters.
+
+Defines the own Callsign. Whenever the callsign is received during STBY, the PTC performs slave synchronization and responds with a control signal attempting to establish the requested connect. […]
+
+== MYLEVEL 6.64
+Default setting: 3
+
+Parameter:  1  The PTC-IIpro behaves as a Level I controller.
+            2  The PTC-IIpro behaves as a Level II controller, and will switch to PACTOR-II when the other station is so fitted.
+            3  The PTC-IIpro behaves as a Level III controller, and will switch to PACTOR-III when the other station is so fitted.
+
+This command serves to maintain the highest possible PACTOR level. The parameter should only be set to 1 or 2 for test purposes. The default value 3 leads to a very reliable and automatic level choice procedure during the link initialization, so that the link always proceeds using the highest possible level. There are no disadvantages incurred by using this auto negotiate procedure. […]
+
+== LISTEN 6.50
+Default setting: 1
+
+Parameter:  0     Listen mode disabled.
+           1     Listen mode enabled.
+              2..4   reserved
+           5     Listen PACTOR-I only
+
+The Listen mode is turned on with Listen 1, so that it is possible to 'Listen-in' to what is being sent in PACTOR QSO and to read Unproto transmissions. Listen is only possible in the STBY condition. If the Listen mode is active Connect packets are also monitored and displayed: [CONNECT-FRAME: CALL], e.g. [CONNECT-FRAME: DL6MAA] means that a station is trying to connect to DL6MAA. With poor signals it is possible that the CALL is displayed only partially because it couldn´t be decoded correctly.
+
+Parameter 5 will be accepted by the Listen command (PACTOR monitor operation). If the listen parameter is set to 5, only PACTOR-I transmissions are monitored. PACTOR-II/III-transmissions are ignored. This has the advantage with SailMail/WinLink, that the identifier is monitord at the end of a connection, but not the text of the whole (PSK) data transfer itself. No Channel busy status is given in Listen mode.
+
+== LOCK 6.51
+Default setting: 0
+
+Parameter:  0  Lock off.
+           1  Lock on.
+
+With this command it is possible to protect PTC parameters against accidental change. LOCk 1 switches the function on, LOCk 0 switches it off. The following commands are not affected by LOCk: CHeck, CLR, Connect, Disconnect, DD, DELete, DIR, HElp, LIst, Listen, LOCk, LOG, Qrt, Read, RESEt, Send, SHow, Unproto, Version, Write.
+
+== ARX 6.6
+Default setting: 1
+
+Parameter:  0  AMTOR phasing disabled.
+           1  AMTOR phasing enabled.
+
+With ARX 0 it is not possible to obtain an AMTOR connect in the standby mode. Also the reception of AMTOR FEC and NAVTEX is disabled. With ARX 1, the SCS-PTC reacts on an AMTOR connect attempt in the standby mode. Reception of AMTOR FEC and NAVTEX is enabled, provided that the BC parameter is set to 1. The next table explains the interrelationship between ARX and BC:
+
+ARX  BC  Function
+ 0   X   AMTOR Connects, AMTOR-FEC + NAVTEX reception disabled.
+ 1   0   AMTOR Connects enabled, AMTOR-FEC + NAVTX reception disabled.
+ 1   1   AMTOR Connects, AMTOR-FEC + NAVTEX reception enabled.
+
+== TNC 6.96
+Default setting: 0
+
+Parameter:  0  Simple PTC terminal mode.
+           1  TNC mode with Ctrl-A echo.
+           2  TNC mode with Ctrl-A echo and *-prompt.
+
+[…] The PTC-IIpro shows the same behavior as in the TNC 1 mode, but additionally the prompt will be altered to asterisk *, i.e., the PTC answers to a ESC character not with the cmd:-prompt but with the asterisk. […]
+
+== SERBAUD 6.87
+Default setting: auto
+
+Parameter:  baudrate  The serial interface of the PTC-IIpro is pre-set to the given baud rate.
+            auto      Automatic baud rate recognition.
+
+Sometimes it is recommended to avoid the automatically baud rate recognition of the PTC-IIpro. This is for example the case if the PTC-IIpro (and the whole station) is switched on and off by a timer. Also if you want to make the PTC-IIpro react on a hostmode program after switching on you have to set the baudrate to a fixed value. The SERBaud command allows the PTC-IIpro to be set to a certain baud rate and to avoid the automatic baud rate recognition after switching on the PTC-IIpro. The PTC-IIpro doesn’t display AUTOBAUD / press CR, but will start directly! […]
+
+== PTCHN 6.77
+Default setting: 4
+
+Parameter: X   1... 31, hostmode channel for PACTOR.
+
+Defines the hostmode channel for PACTOR, which can then only be used by a hostmode program on the channel defined here.
+
+== TERM 6.94
+Default setting: 0
+
+Parameter:  0  Simple terminal mode.
+           1  Terminal mode with delayed echo.
+           2   Split screen terminal mode.
+           3  Enhanced split screen.
+           4   Split screen with command prompt recognition.
+           5   Split screen also for Packet-Radio.
+
+With this command it is possible to make the PTC-IIpro support split screen terminals. In simple terminal mode text is not sent to the terminal when the PTC receives commands from the user. The text stream is interrupted by the first command given. At maximum 2000 characters are stored. The terminal must have local echo (halfduplex). […]
+
+== STATUS 6.92
+Default setting: 1
+
+Parameter:  0   Status checking on (see text).
+           1   Status checking on.
+           2   Status checking on (automatic status output).
+
+The status word polling in the PTC-IIpro is permanently turned on. The parameter 0 has only been retained for compatibility reasons. […]
+
+In status mode 2, the PTC-IIpro has an automatic status output. This means that the status no longer needs to be regularly polled by the terminal program. Instead, every status change causes the status information automatically to be given. […]
+
+== ESCCHR 6.39
+Default setting: 27 (ESCAPE)
+
+Parameter: X    1... 127, decimal ASCII code of a character.
+
+Defines the ESCAPE character. When the PTC is in the converse mode (ARQ, FEC, CW terminal or RTTY) an ESCAPE character is required in order to get a command prompt and input a command. Note: To ensure proper operation of the PTC-IIpro´s automatic baudrate detection only odd values for the ESCAPE character should be used (Refer also to chapter 3.2, page 11)!
+
+We recommend not to experiment with this character, since it is criticial to the control of the PTC.

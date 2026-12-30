@@ -181,6 +181,7 @@ final class WindowDriver {
             ModemType type = app.modemType();
             ModemParameters parameters = app.modemParameters(type);
             ModemParameter parameter = parameters.all().stream().filter(p -> p.key().equals(key)).findFirst().orElseThrow();
+            parameters.choose(parameter, value);
             app.modemParameterChosen(type, parameter, value, told::complete);
             return null;
         });
@@ -241,7 +242,8 @@ final class WindowDriver {
                     labels.add(t.getText());
                 }
             } else if (c instanceof JLabel l && l.isVisible() && !plain(l.getText()).isEmpty()) {
-                if (l.getName() != null) {
+                // Swing gives each line of a message the same name.
+                if (l.getName() != null && !l.getName().startsWith("OptionPane.")) {
                     fields.addProperty(l.getName(), l.getText().trim());
                 } else {
                     labels.add(plain(l.getText()));

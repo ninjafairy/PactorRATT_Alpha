@@ -8,11 +8,11 @@ An RS-232 modem for CLOVER, RTTY, AMTOR and "P-MODE", HAL's name for Pactor-I. P
 
 **The wire.** `$80` and the next byte are a command or a report. `$81` makes the next byte text whatever it is, and everything else is text (2.3). The modem confirms each command by repeating it, or refuses it with `$807F`. It reports by itself when something changes.
 
-**Text is held back in the driver.** Text and commands go through one buffer in the modem, in order. In P-MODE it takes text out only when it can send it, and turns CTS off when 3 characters are waiting (2.4). A command behind text that can't go out would have no effect, not even Abort. So the driver gives the modem 3 characters at a time, only while CTS is on and this end is sending. It opens the port **without** Windows' own flow control, because with it a write waits for CTS, however long that takes, and nothing gets past it. If a command stays without an answer, the driver turns DTR off for 350 ms, HAL's way to empty that buffer (2.2).
+**Text is held back in the driver.** Text and commands go through one buffer in the modem, in order. In P-MODE it takes text out only when it can send it, and turns CTS off when 3 characters are waiting (2.4). A command behind text that can't go out would have no effect, not even Abort. So the driver gives the modem 3 characters at a time, only while CTS is on and this end is sending. It opens the port **without** Windows' own flow control, because with it a write waits for CTS, however long that takes, and nothing gets past it. If a command stays without an answer, the driver turns DTR off for 350 ms, HAL's way to empty that buffer (2.2). It also does that when the modem has said nothing for longer than a call can last and text may be in the buffer, before it takes the modem for dead.
 
 | Action | Sent |
 |---|---|
-| Connect | `$8002` until it answers, up to 6 times. Then `$807B` `$8077` `$8076` `$8078` `$80A0` for the log, `$8006`, `$8084`, `$8083` (P-MODE standby), `$80EC` 2100 2300 (the tones), `$8013` and the callsign, `$8049` `$804D` `$8057` `$80CC` `$80C2`, `$80EE` 0, `$80EB` 2, `$80F5` 80, `$80DA` `$8052` `$807D`, and the lines of `init.ini` (below). Last, `$8058` to see whether it has Listen, and `$8048` `$8083` to turn that off again |
+| Connect | `$8002` until it answers, up to 6 times. Then `$807B` `$8077` `$8076` `$8078` `$80A0` for the log, `$8006`, `$8084`, `$8083` (P-MODE standby), `$80EC` 2100 2300 (the tones), `$8013` and the callsign, `$8049` `$804D` `$8057` `$80CC` `$80C2`, `$80EE` 0, `$80EB` 2, `$80F5` 80, the lines of `init.ini` (below), `$80DA`, `$8052` (or `$8042` if the user has `CONNECT` off), and `$807D`. Last, `$8058` to see whether it has Listen, and `$8048` `$8083` to turn that off again |
 | Disconnect from the TNC menu, program exit | `$8006` if something is going on, `$8042`, `$8048` `$8083` if it listens, `$80DA` `$80DC`, `$80EE` 7, `$80F6` 0, `$80F7` 2, and the standard value for each setting that had another one |
 | Listen on, off | `$8058` or `$8048`, then `$8083`. During a link, once that is over |
 | Call, long path | `$8019` or `$801A`, and the callsign |
@@ -30,7 +30,7 @@ An RS-232 modem for CLOVER, RTTY, AMTOR and "P-MODE", HAL's name for Pactor-I. P
 
 **What can't be done, and is said:** E2005 has no command to drop text the modem already has. "Dump traffic" and "Disconnect now" drop what is in the driver, and the few characters in the modem and the block on the air still go out. If Seize has to empty the modem's buffer, those few characters are lost, and the notice says so.
 
-**Its settings.** The editor under **Settings → Modem** has 15 that matter in P-MODE, and saves them in `config\modems\DXP38\init.ini`. The modem can't show what it has and forgets all of it when it is switched off, so there is nothing to back up or restore. "Standard" is what E2005 says a DXP38 has, except for the tones and the filter, which are what P-MODE needs.
+**Its settings.** The editor under **Settings → Modem** has 17 that matter in P-MODE, and saves them in `config\modems\DXP38\init.ini`. The modem can't show what it has and forgets all of it when it is switched off, so there is nothing to back up or restore. "Standard" is what E2005 says a DXP38 has, except for the tones and the filter, which are what P-MODE needs.
 
 | Setting | Command | What it can be | Standard |
 |---|---|---|---|
@@ -49,6 +49,10 @@ An RS-232 modem for CLOVER, RTTY, AMTOR and "P-MODE", HAL's name for Pactor-I. P
 | `FILTER` | `$80EB` | 0 to 2 | 2 |
 | `NORMAL TONES` | `$805B`, `$804B` | on, off | on |
 | `FSK OUTPUT` | `$80DB`, `$80CB` | on, off | on |
+| `CONNECT` | `$8052`, `$8042` | on, off. Off means that nobody can call | on |
+| `+? OVER` | `$80DC`, `$80CC` | on, off. On means that a `+?` in the text hands the link over | off. The modem has it on |
+
+The user has to unlock `TONES`, `FILTER` and `+? OVER` first. Why, and why `ECHO`, `CROSS CODE` and `WRU` are locked: [Settings_Locks_Plan.md](../Settings_Locks_Plan.md#hal-dxp38).
 
 **The receive gain (`$806C`) isn't there on purpose.** It is the one setting the modem writes to its permanent memory, so it couldn't be undone by switching the modem off.
 

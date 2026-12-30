@@ -1,5 +1,6 @@
-// Quoted from the command summary of the "PK-232MBX Operating Manual" by AEA and Timewave, and PTROUND from their "PK-900 Gateway Option
-// Supplement". Only line breaks and page headings were left out. What PactorRATT adds is marked as a note.
+// Quoted from the command summary of the "PK-232MBX Operating Manual" by AEA and Timewave, PTROUND and ARXTOR from their "PK-900 Gateway
+// Option Supplement", and TRACE from their "PK-900 Data Controller Operating Manual". Only line breaks and page headings were left out, and
+// what […] stands for. What PactorRATT adds is marked as a note.
 
 == ADELAY = 4
 Mode: AMTOR
@@ -225,3 +226,125 @@ order to copy another station's PACTOR transmission. PTROUND has no effect
 when PACTOR connection ends-the unit will always return to PACTOR Standby.
 
 Note by PactorRATT: PactorRATT itself makes sure that listening goes on after FEC, whatever this says.
+
+== MYPTCALL = PK232
+Mode: Pactor
+
+Use the MYPTCALL command to load your call sign into your PK-232.
+
+If you have not loaded a call into the PK-232 with MYPTCALL, the call loaded in MYCALL will be used. The difference between MYCALL and MYPTCALL is that MYCALL allows only the dash (-) to be used while MYPTCALL will allow any punctuation with the call. […]
+
+== ACRDISP = 0
+Mode: ALL
+
+- "n" - 0 to 255 specifies the screen width, in columns or characters. 0 (zero) disables this function.
+
+The numerical value "n" sets the terminal output format for your needs. Your PK-232 sends a <CR><LF> sequence to your computer or terminal at the end of a line in the Command and Converse Modes when "n" characters have been printed. Most computers and terminals do this automatically so ACRDISP defaults to 0. […]
+
+== EAS = OFF
+Mode: Baudot, ASCII, AMTOR and MORSE
+
+- ON - Echo characters when actually sent on the air by the PK-232.
+- OFF - Echo characters when sent to the PK-232 by the computer.
+
+The ECHO-AS-SENT (EAS) command functions in all modes except packet. EAS lets you to choose the way data is displayed on your monitor screen or printer. To display your typing exactly as you are typing the keyboard characters or sending from a disk file, set EAS "OFF" (default). To see the actual data being sent from your PK-232 to your radio and transmitted on the air, set EAS "ON". […]
+
+== TRACE = OFF
+Mode: Packet/FAX/Baudot/AMTOR/PACTOR/Analog
+
+- ON - Trace function is activated.
+- OFF - Trace function is disabled.
+
+Packet: The TRACE command activates the AX.25 protocol display. When TRACE is ON all received frames are displayed in their entirety, including all header information. […]
+
+Note by PactorRATT: the manual names Pactor, but doesn't say what it does there.
+
+== WORDOUT = OFF
+Mode: Baudot, ASCII, AMTOR, Pactor and Morse
+
+- ON - Typed characters are held in the transmit buffer until a space, CR, LF, TAB, RECEIVE, CWID, ENQ or +? character(s) is typed.
+- OFF - Typed characters are sent directly to the transmitter.
+
+Use the WORDOUT Command to choose whether or not you can edit while entering text for transmission. […]
+
+== WIDESHFT = OFF
+Mode: Baudot/ASCII RTTY/AMTOR/Pactor
+
+- ON - RTTY tones are shifted 1000 Hz.
+- OFF - RTTY tones are shifted 200 Hz (emulates 170-Hz shift).
+
+The WIDESHFT command permits the use of the PK-232 on VHF or HF with either wide (1000 Hz) or narrow (200 Hz) shifts. […]
+
+== ARXTOR = OFF
+Mode: AMTOR and PACTOR
+
+ON Enables automatic detection and switching between AMTOR and PACTOR modes.
+OFF Disables the automatic detection of non-selected operating modes.
+
+The ARXTOR command allows the automatic switching from PACTOR Listen mode to AMTOR FEC receive, and from PACTOR Standby to AMTOR ARQ. It also allows the automatic switching from AMTOR Listen to AMTOR FEC receive. […]
+
+ARXTOR is defaulted OFF to accommodate old application programs that have no provision for handling a spontaneous change of modes from PACTOR to AMTOR. […]
+
+== HPOLL = ON
+Mode: Host
+
+- ON - The HOST Mode program must poll the PK-232 for all data (default).
+- OFF - The HOST Mode program must accept data from the PK-232 at anytime.
+
+When HPOLL is ON (default) the HOST Mode program must poll the PK-232 (using the <CTRL-A> O G G <CTRL-W>) for all data that might be available to be displayed to the screen. When HPOLL is OFF, the HOST Mode program must be able to accept any data from the PK-232 whenever it becomes available.
+
+== UBIT 10 = OFF
+Mode: All
+
+- "n" - 0 to 255 specifying a User BIT that may be set ON or OFF.
+
+UBIT 10: OFF: polling in the HOST mode is subject to HPOLL and must be done for all changes in status. ON: Status changes (e.g., Idle to Tfc) in AMTOR, FAX, TDM or NAVTEX causes the PK-232 to issue the following host block: SOH $50 n ETB where n is $30-36, the same number that the OPMODE command furnishes. This block is subject to HPOLL.
+
+Note by PactorRATT: the firmware does this in Pactor too.
+
+== UBIT 11 = ON
+Mode: All
+
+- "n" - 0 to 255 specifying a User BIT that may be set ON or OFF.
+
+UBIT 11: ON: A "Connected" message appears when an AMTOR or Pactor ARQ link is first established using seven-character SELCALLs (CCIR 625). OFF: No Connected message appears at the start of ARQ communications.
+
+== RECEIVE = $04
+Mode: Baudot/ASCII/Morse/AMTOR/FAX/Pactor
+
+- "n" - 0 to $7F (0 to 127 decimal) specifies an ASCII character code.
+
+Parameter "n" is the numeric ASCII code for the character you'll use when you want the PK-232 to return to receive. The RECEIVE command allows you to insert a character (default <CTRL-D>) in your typed text that will cause the PK-232 to return to receive after all the text has been transmitted.
+
+== PTOVER = $1A
+Mode: Pactor
+
+- "n" - A hexadecimal value from $00 to $7F used to select the change-over character used in linked Pactor.
+
+PTOver is the character, conventionally <CTRL-Z>, that is used to change the direction of data transmission in a linked Pactor operation. When you are finished transmitting information and you are ready to receive information from the other station, use the PTOver character. Also see AChg.
+
+== CWID = $06
+Mode: Baudot/ASCII RTTY/AMTOR/FAX
+
+The CWID command lets you change the "send CWID" control character typed at the end of your Baudot and ASCII RTTY dialogue. When the PK-232 reads this character embedded in the text or keyboard input, it switches modes and sends your call sign in Morse code, at the keying speed set by MSPEED. As soon as your call sign has been sent in Morse, the PK-232 turns off your transmitter and returns to receive.
+
+== HEREIS = $02
+Mode: Baudot, ASCII and AMTOR
+
+- "n" - Is the hex representation ($01-$7F) of the character that causes the AAB string to be sent in the middle of transmitted text.
+
+If you wish to send your own AAB string for identification during a transmission simply enter the HEREIS character (default <CTRL-B>). Also see the command AAB.
+
+== TIME = $14
+Mode: All
+
+- "n" - 0 to $7F (0 to 127 decimal) specifies an ASCII character code.
+
+The TIME command specifies which control character sends the time-of-day in the text you type into the transmit buffer or into a text file stored on disk. At transmit time, the PK-232 reads the embedded control code (default <CTRL-T>), reads the time-of-day from the PK-232's internal clock and then sends the time to the radio in the data transmission code in use at that time. […]
+
+== CANLINE = $18
+Mode: All
+
+- "n" - 0 to $7F (0 to 127 decimal) specifies an ASCII character code.
+
+The parameter "n" is the ASCII code for the character you want to use to cancel an input line. You can enter the code in either hex or decimal. […]

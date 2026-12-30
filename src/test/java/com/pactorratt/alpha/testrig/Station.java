@@ -271,15 +271,23 @@ final class Station {
 
     /** One of the modem's own settings, as the editor sets it. @param value null for the modem's own */
     void parameter(String key, String value) {
+        if (!choose(key, value)) {
+            throw new Failed(name + ": " + key + " " + value + " only counts from the next connect");
+        }
+    }
+
+    /** The same. @return false when it only counts from the next connect */
+    boolean choose(String key, String value) {
         JsonObject request = request("parameter");
         request.addProperty("key", key);
         if (value != null) {
             request.addProperty("value", value);
         }
-        JsonObject reply = send(request);
-        if (!reply.get("told").getAsString().startsWith("The modem has it now")) {
-            throw new Failed(name + ": " + key + " " + value + ": " + reply.get("told").getAsString());
+        String told = send(request).get("told").getAsString();
+        if (told.contains("next connect:")) {
+            throw new Failed(name + ": " + key + " " + value + ": " + told);
         }
+        return told.startsWith("The modem has it now");
     }
 
     void close(String window) {

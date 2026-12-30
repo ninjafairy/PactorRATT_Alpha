@@ -156,7 +156,7 @@ public final class Pk232Check {
         say("== 2 every setting the user can change");
         for (ModemParameter parameter : type.parameters(out, options).all()) {
             String key = parameter.key();
-            if (parameter.fixed() != null) {
+            if (!parameter.changeable()) {
                 continue;
             }
             StringBuilder took = new StringBuilder();
