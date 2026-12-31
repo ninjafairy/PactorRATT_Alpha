@@ -9,10 +9,10 @@ import com.pactorratt.alpha.serial.SerialPortService;
 import com.pactorratt.alpha.ui.CallsignDialog;
 import com.pactorratt.alpha.ui.MainWindow;
 import com.pactorratt.alpha.ui.MissingSettingsDialog;
+import com.pactorratt.alpha.ui.Popups;
 import com.pactorratt.alpha.ui.StartupWarningDialog;
 import com.pactorratt.alpha.util.DebugLog;
 
-import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import java.io.IOException;
@@ -188,16 +188,15 @@ public final class PactorRattAlphaApp {
             case FAILED -> "config\\settings.json couldn't be read or set aside.\n"
                     + "PactorRATT will start with default settings and won't save over it.";
         };
-        JOptionPane.showMessageDialog(null, text, "PactorRATT", JOptionPane.WARNING_MESSAGE);
+        Popups.warn(null, "Settings not readable", text);
     }
 
     /** Another copy holds the lock: say so, write nothing else, and exit 10 once the message closes. */
     private static void alreadyRunning() {
         try {
             setLookAndFeel();
-            SwingUtilities.invokeAndWait(() -> JOptionPane.showMessageDialog(null,
-                    "PactorRATT is already running from this folder.",
-                    "PactorRATT", JOptionPane.INFORMATION_MESSAGE));
+            SwingUtilities.invokeAndWait(() -> Popups.tell(null, "Already running",
+                    "PactorRATT is already running from this folder."));
         } catch (Throwable ignored) {
             // Exit regardless.
         } finally {

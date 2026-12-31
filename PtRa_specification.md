@@ -565,25 +565,26 @@ The modem to use, and the options that modem has. Another modem can be picked on
 - Port name
 - Baud / framing **defaults: 9600 baud, 8 data bits, no parity, 1 stop bit (9600 8N1)**
 - Flow control (hardware/software as applicable)
-- Wrap columns (sent as `AA`), XMIT enable on launch, Display Startup
+- Where lines wrap (sent as `AA`), whether each connect switches XMIT Inhibit off, and whether it shows the modem's startup text
 
 Persist last successful settings.
 
 Note: Host Mode still sends `AWLEN 8` / `PARITY 0` on the TNC during Connect. First-run COM settings are **9600 8N1** unless the user changes them.
 
-### 12.2 Settings → Program
+### 12.2 The other pages of the settings
+
+The names are those on screen since 2026-12-31. Where older parts of this document have another name, see the [list of old and new names](docs/Modem_Driver_API.md#old-and-new-names).
 
 | Setting | Values / notes |
 |---|---|
 | Callsign | String, may be empty |
 | Pactor Callsign | String |
-| Commit mode | Line (Enter commits line) or Message (Send commits compose) |
-| Listen on start | Boolean |
-| Debug log | Boolean |
-| Canned handover text | String |
-| Canned disconnect text | String |
-| Canned CQ text | String (Listen CQ button) |
-| CQ repeat | Integer 0–10 (copies of canned CQ; 0 = send nothing) |
+| Enter key | **Sends the line**, or **Starts a new line, and Send sends all of it**. In the FEC window it always starts a new line |
+| Open the FEC window once connected | Boolean |
+| Debug log | Boolean, under **Modem → Dev Tools → Debug settings…** |
+| Changeover | String, for **Canned changeover** |
+| Disconnect | String, for **Canned disconnect** |
+| CQ | **Edit CQ…** has the text, how often it is repeated (1–10), the footer and the FEC mode |
 | UI list expand states | Persisted booleans |
 
 ### 12.3 TNC parameters

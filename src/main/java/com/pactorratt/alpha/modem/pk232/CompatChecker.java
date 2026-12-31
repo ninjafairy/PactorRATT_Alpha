@@ -55,8 +55,8 @@ final class CompatChecker {
                         CompatResult.Disposition.HARD_REFUSE,
                         "Unsupported",
                         fp,
-                        "This TNC firmware is not supported (fingerprint " + hex + "). "
-                                + "Pactor mode not available on this firmware or TNC type.");
+                        "This modem's firmware is not supported (fingerprint " + hex + "). "
+                                + "Pactor mode not available on this firmware or modem type.");
             }
         }
 
@@ -105,7 +105,7 @@ final class CompatChecker {
 
     private static CompatResult warnContinue(byte[] fp, String label, String hex) {
         String detail = label.equals("unknown")
-                ? "Unknown TNC fingerprint " + hex + "."
+                ? "Unknown modem fingerprint " + hex + "."
                 : label + " (fingerprint " + hex + ").";
         String message = detail
                 + " You may continue at your own risk. Please email the fingerprint to "

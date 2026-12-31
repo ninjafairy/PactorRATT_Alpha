@@ -35,7 +35,7 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 | Type | What it is |
 |---|---|
-| `ModemType` | One kind of modem: what the program must know without a connection. Its ID, name, options, features, what it takes as callsigns, what is sure about FEC, tools, wording, and how to make a driver |
+| `ModemType` | One kind of modem: what the program must know without a connection. Its ID, name, options, features, what it takes as callsigns, what is sure about FEC, tools, wording, its quick start guide on the web, and how to make a driver |
 | `ModemDriver` | One connection to one modem, and everything it can be asked to do |
 | `ModemListener` | What a connected modem reports: text, a connect frame heard, link up, link down, call failed, FEC ended, FEC choices changed, state changed, connection lost |
 | `LinkState` | Mode, ISS or IRS, activity and speed. Any part is null when it isn't known, or when an event has no news of it |
@@ -60,7 +60,9 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 **The `modem` setting.** Missing means `pk232`, since every older file is from a PK-232. A name this version doesn't know is asked about at startup, before anything connects: a guess would send one modem's commands to another. The PK-232 keeps its settings where they always were, so an older version still finds the right port.
 
-**Options.** Each modem lists its own, and **Settings → Modem…** and the startup prompt are built from that list. A modem without a COM port simply has no COM port field. Every modem but the PK-232 saves its options in an object with its ID as the name, so no older version ever opens another modem's port. Only the selected modem's options are asked for when they are missing.
+**Options.** Each modem lists its own, and **Settings → Modem…** and the startup prompt are built from that list, in its order. An option says what the user sees in front of it, and with `withUnit` what is behind it. An `onOff` one is a box to tick, with what ticking it does beside it. Options that follow each other with the same words in front share them. `shownAs` has what the user sees instead of the values in the file, such as None for `NONE`.
+
+A modem without a COM port simply has no COM port field. A port can only be picked, never typed (since 2026-12-31). The list has the ones a modem can be on, with their Windows names, and the rest after **Show all ports** (`ComPorts.canBeModem`). Every modem but the PK-232 saves its options in an object with its ID as the name, so no older version ever opens another modem's port. Only the selected modem's options are asked for when they are missing.
 
 | Marked | Means |
 |---|---|
@@ -80,7 +82,7 @@ The API grows as code moves, so it never has an action that no driver performs y
 
 What was locked is only opened after a try on a real modem. Until then the SCS drivers have it in `NOT_TRIED`, and only a type made with `forATry` lets a test change it. Every setting of every modem, and why: [Settings_Locks_Plan.md](Settings_Locks_Plan.md).
 
-**Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, Seize, the Connect list, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. FEC/Monitor goes only when there is neither Listen nor FEC.
+**Features.** The program hides what belongs to a feature the modem doesn't have, and never uses its actions: Listen, long path, **Seize link**, the list **Being called**, XMIT Inhibit, the mailbox warning. A modem that can't send FEC has no FEC buttons, and one with a single way has no choice to show. **Monitor (FEC)** goes only when there is neither Listen nor FEC.
 
 **FEC.** `ModemType.fec` says what is sure before connecting, and `ModemDriver.fec` what the connected modem can do, which may be more: a PK-232 without the PD bug, or a license. A driver lists named ways, and every custom way it can do. The program builds the FEC window, the **Custom FEC** popup and the CQ editor from that list, so the popup never offers what doesn't go together. It keeps the user's choices for each modem (`FecSettings`), and sends the standard way when the modem can't do what was chosen.
 
@@ -135,7 +137,7 @@ The second and third try begin with a double `SOH` and `GG`, in case the TNC is 
 | `macroCommand` | Run a `\` macro line. A modem that takes none refuses, which stops the macro |
 | `sendTyped` | Send what was typed in the Debug Monitor, connected or not |
 
-An action returns what it did in the modem's own words. The program writes the rest: "Seize — sent AG."
+An action returns what it did in the modem's own words. The program writes the rest: "Seize link — sent AG."
 
 **Text can't act as a command.** The PK-232 driver leaves out CTRL-B, C, D, E, F, T, X and Z, which the TNC would act on.
 
@@ -215,6 +217,46 @@ After the [red team report](Red_Team_Report.md), 2026-12-25:
 - Exit asks during a call or an FEC send too.
 - Send FEC and CQ are off during a send. FEC text goes on the transcript once the modem has taken it, and back into App TX if it doesn't.
 
+After the review of all windows, 2026-12-31:
+
+- One settings window with six pages. A modem's options are the first page. **Save** keeps all pages, and disconnects only when a connection setting changed.
+- After the first start has asked for the callsign, the settings open at that page. **Save** then connects.
+- The FEC window has no **Waiting to send** any more. **Send FEC** sends all of Compose, and nothing else starts a send but **CQ**. Text that the modem didn't take goes back into Compose.
+- **Help** opens the modem's quick start guide (`ModemType.quickStart`), if it has one.
+- The program says "modem" on screen, never "TNC". What a driver writes itself should do the same.
+- New names for most buttons and settings, below. The keys in `settings.json` are the same as before.
+
+### Old and new names
+
+What is written above, and older documents, have the names on the left. The recordings have them too, and the test rig knows which button is meant.
+
+| Until 0.0.123 | Now |
+|---|---|
+| Menu **TNC** | Menu **Modem** |
+| **Begin ARQ** | **Call (ARQ)** |
+| **FEC/Monitor** | **Monitor (FEC)** |
+| **Longpath?** | **Long path** |
+| The **Connect** list | **Being called** |
+| **App TX** | **Waiting to send** |
+| **Dump traffic & CHO NOW!** | **Change over now!** |
+| **CHO after traffic** | **Change over when sent** |
+| **Canned CHO** | **Canned changeover** |
+| **Disc. when finished** | **Disconnect when sent** |
+| **Canned text disc.** | **Canned disconnect** |
+| **Disconnect** under Emergency | **Disconnect anyway** |
+| **Seize** | **Seize link** |
+| **Wrap columns** | **Wrap lines after** |
+| **XMIT enable on launch** | At each connect: **Switch XMIT Inhibit off** |
+| **Display Startup** | At each connect: **Show the modem's startup text** |
+| **Autoconnect** | When PactorRATT starts: **Connect to the modem** |
+| **Listen on start** | When PactorRATT starts: **Open the FEC window once connected** |
+| **Close FEC on ARQ** | When a link starts: **Close the FEC window** |
+| **Only 1 ARQ window** | When a link starts: **Close older ARQ windows** |
+| **Commit mode**, Line or Message | **Enter key**: **Sends the line**, or **Starts a new line, and Send sends all of it** |
+| **Send all on CHO** | **Send what is still in Compose first** |
+| **Suppress connect frames** | **Hide their calls to each other** |
+| **Enable on-air reports** | **Show me on the list of stations on the air** |
+
 ## PTC-II control map
 
 What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All of it goes to the Pactor channel in CRC-Hostmode. Those with `#` are commands from the modem's main menu. The polls are left out: `G` on channel 255 ten times a second, and `G3` on 254, the status, when 255 lists it and once a second. That is what `STATUS 2` is for. A modem that never lists it is asked every time. `L` and `%T` after a changeover are left out too.
@@ -222,16 +264,16 @@ What the program sends, as recorded in `src/test/resources/ptc2-baseline`. All o
 | Action | Sent |
 |---|---|
 | Connect | At the prompt: return, `LISTEN`, and `LISTEN 0` if it is on, `LOCK`, 63 settings read, then each line of `init.ini` that differs, such as `TXDELAY 4`, `TONES 4` unless `init.ini` has another, `ARX 0`, and `MAXERR 254` if the modem has 255, all read back, then `JHOST4`. A modem already in Hostmode gets `#DD` if it is sending, then `JHOST0`, first. In Hostmode: `%T` to check the channel, then only what isn't right already out of `I CALL` `#MYLEVEL n` `#PSKAMPL n` `#FSKAMPL n` `#BOX 0` `#REMOTE 0` `#CMSG 0` `#HCR 0` `#PDUPLEX 0` `#STATUS 2`, then `I` to read back. Listen is off first because a listening modem shows what it hears of others in the middle of its answers, and `599` in somebody's text was taken for a setting (2026-12-30). A modem that another program left in its Packet menu (`pac:`) gets `QUIT`. A locked modem shows none of its settings, so it gets `LOCK 0` before they are read, and `LOCK 1` last of all at the disconnect |
-| Disconnect from the TNC menu, program exit | `#DD` if it is sending, the modem's own values for all it changed but Listen, `%L 0` if it is listening, `JHOST0`, then those are read at the prompt, and set there if one isn't right. Its own `LISTEN` comes after all the others. After a macro or Debug Monitor command that may have changed a setting, all 63 are read and compared. The same when `REMOTE` or `BOX` was on, because then the other station can change some |
+| Disconnect from the Modem menu, program exit | `#DD` if it is sending, the modem's own values for all it changed but Listen, `%L 0` if it is listening, `JHOST0`, then those are read at the prompt, and set there if one isn't right. Its own `LISTEN` comes after all the others. After a macro or Debug Monitor command that may have changed a setting, all 63 are read and compared. The same when `REMOTE` or `BOX` was on, because then the other station can change some |
 | Listen on / off | `%L 1` / `%L 0`. The modem goes back to listening by itself after a link or FEC. During a call, and during the Morse ID (`CWID`) after a call or link, the driver waits with it until the modem is quiet: told so earlier, a real one says that it only listens, and cuts the next call short |
 | Call | `C CALL`, with `!` in front for long path |
 | Cancel a call, Abort, a call or FEC that failed | `#DD`, again every 2.5 s until the status shows that it is over: up to 4 times, or 8 for Abort |
 | Send text | Text packets of up to 256 characters, CR line ends |
-| CHO after traffic, Canned CHO | The text if any, `%Q` |
-| Dump traffic & CHO NOW! | `%C`, `%Q` |
-| Disc. when finished, Canned text disc. | The text if any, `D` |
-| Disconnect now, Emergency Disconnect, close or exit during a link | `%I` if IRS, `%C`, the sign-off if any, `D` |
-| Seize | `%I` |
+| Change over when sent, Canned changeover | The text if any, `%Q` |
+| Change over now! | `%C`, `%Q` |
+| Disconnect when sent, Canned disconnect | The text if any, `D` |
+| Disconnect now, Disconnect anyway, close or exit during a link | `%I` if IRS, `%C`, the sign-off if any, `D` |
+| Seize link | `%I` |
 | After a changeover | `L` and `%T` once a second until the other station has the link: how much waits in the modem, and how many characters are confirmed. `%C` if the other station took the link first and nothing but the changeover is left. `%Q` again, twice at most, if the link was handed straight back. [Why](PTC-II_Plan.md#when-both-stations-change-over-at-once) |
 | FEC and CQ | `#U *times`, `#U mode`, the text once the status shows FEC, `#D` |
 
@@ -243,8 +285,8 @@ What the program sends, taken from the recordings in `src/test/resources/pk232-b
 
 | Action | Sent |
 |---|---|
-| Connect | Autobaud `*`, Host Mode entry if needed, `AE6` and four `MM`, all settings read, `ML` and `Mf` with the user's callsigns, those set that aren't right already and each read back, `Pt`, `XOY` if XMIT enable on launch is set, the `[COMMANDS]` lines, then `Mf` (and `ML` if that is empty) and `XO` to read back. More in [Alpha_Init_Sequence.md](Alpha_Init_Sequence.md) |
-| Disconnect from the TNC menu, program exit | `TC`, `RC` if `OP` shows a call, link or FEC, up to 4 rounds. Then the TNC's own value for each setting that was changed except the two callsigns, `HON` |
+| Connect | Autobaud `*`, Host Mode entry if needed, `AE6` and four `MM`, all settings read, `ML` and `Mf` with the user's callsigns, those set that aren't right already and each read back, `Pt`, `XOY` if **Switch XMIT Inhibit off** is ticked, the `[COMMANDS]` lines, then `Mf` (and `ML` if that is empty) and `XO` to read back. More in [Alpha_Init_Sequence.md](Alpha_Init_Sequence.md) |
+| Disconnect from the Modem menu, program exit | `TC`, `RC` if `OP` shows a call, link or FEC, up to 4 rounds. Then the TNC's own value for each setting that was changed except the two callsigns, `HON` |
 | Listen on / off | `PN` / `Pt` |
 | The end of a link in which text was sent | `TC`, because a TNC keeps what it hasn't sent and sends it to the next station. Not after an abort, which has a `TC` already |
 | Call | `PG` + callsign, with `!` in front for long path |
@@ -252,16 +294,16 @@ What the program sends, taken from the recordings in `src/test/resources/pk232-b
 | A call or FEC that failed, if `OP` shows that the TNC is in it | `TC`, `RC`, the same way |
 | No answer, Listen on | `PN`, once the TNC gives up |
 | Send text | Channel 0 data, CR line ends, 330 characters a block |
-| CHO after traffic | Compose text if any, then `$1A` in a block of its own |
-| Dump traffic & CHO NOW! | `TC`, `$1A` |
-| Canned CHO | Canned text + `$1A` in one block |
-| Disc. when finished | Compose text if any, then waiting App TX text + `$04` in one block |
+| Change over when sent | Compose text if any, then `$1A` in a block of its own |
+| Change over now! | `TC`, `$1A` |
+| Canned changeover | Canned text + `$1A` in one block |
+| Disconnect when sent | Compose text if any, then what is waiting to be sent + `$04` in one block |
 | Disconnect now | `TC`, `$04` |
-| Canned text disc. | Canned text + `$04` in one block |
-| Emergency Disconnect | `AG` if IRS, `TC`, `$04` |
+| Canned disconnect | Canned text + `$04` in one block |
+| Disconnect anyway | `AG` if IRS, `TC`, `$04` |
 | Close the window, Disconnect | `AG` if IRS, `TC`, `de CALL SK` + `$04` in one block |
 | Exit during a link, Disconnect | `AG` if IRS, `TC`, `$04` |
-| Seize | `AG` |
+| Seize link | `AG` |
 | Abort | `TC`, `RC`, up to 10 rounds until `OP` shows the link or FEC is down |
 | First connect to new firmware | After the setup: `XO`, `XON` if transmitting was allowed, `PH0` if compression is on, `PD1,3`, 32 random characters + `$04`, `PH1` again, then `XOY` once the TNC has left FEC |
 | FEC and CQ | `PD`, `PD1,1` (Fast) or `PD2,2` (200 baud), then text + `$04` in one block. Without the PD bug, `PD` or any `PDn,x` |

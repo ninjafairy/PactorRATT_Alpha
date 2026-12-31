@@ -3,7 +3,7 @@ package com.pactorratt.alpha.logging;
 import java.util.Set;
 
 /**
- * The logging program chosen in Program settings. Each one gets its own Log QSO window, because each
+ * The logging program chosen in the settings. Each one gets its own Log QSO window, because each
  * wants its own fields and formats.
  */
 public enum LoggingProgram {

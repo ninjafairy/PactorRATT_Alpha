@@ -159,6 +159,11 @@ public final class Ptc2exModem implements ModemType {
     }
 
     @Override
+    public String quickStart() {
+        return "scs-quickstart.pdf";
+    }
+
+    @Override
     public List<ModemOption<?>> options() {
         List<ModemOption<?>> options = new ArrayList<>(PORT.all());
         options.addAll(List.of(HIGHEST_LEVEL, PSK_LEVEL, FSK_LEVEL));

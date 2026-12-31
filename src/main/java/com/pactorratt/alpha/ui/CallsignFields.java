@@ -11,7 +11,7 @@ import javax.swing.event.DocumentListener;
 import java.util.List;
 
 /**
- * The fields for the user's two callsigns, in Settings → Program and in the window at startup.
+ * The fields for the user's two callsigns, in the settings and in the window at startup.
  *
  * <p>While nobody has entered a Pactor Callsign, it follows the other one, without an SSID and the like. One that was there
  * from the start never changes by itself.
@@ -23,18 +23,15 @@ final class CallsignFields {
 
     final JTextField callsign;
     final JTextField pactor;
-    private final List<ModemType> modems;
+    private List<ModemType> modems = List.of();
     private boolean follows;
     private boolean following;
 
     /** @param modems those the callsigns have to suit: the user's, or all while none has been set up */
     CallsignFields(AppConfig config, List<ModemType> modems) {
-        this.modems = modems;
         callsign = new JTextField(config.getCallsign(), 14);
-        pactor = new JTextField(config.getPactorCallsign(), 10);
+        pactor = new JTextField(config.getPactorCallsign(), 14);
         follows = pactor.getText().isBlank();
-        callsign.setEnabled(modems.stream().anyMatch(modem -> modem.callsignUse() != null));
-        callsign.setToolTipText(callsignTip());
         pactor.setToolTipText("<html>What other stations see in Pactor. Logs and on-air reports get it without /P and the like."
                 + "<br>While it is empty, it is filled in from Callsign as you type.</html>");
         onChange(callsign, this::follow);
@@ -43,6 +40,17 @@ final class CallsignFields {
                 follows = pactor.getText().isBlank();
             }
         });
+        suit(modems);
+    }
+
+    /** From now on, the callsigns have to suit these. */
+    void suit(List<ModemType> modems) {
+        if (modems.equals(this.modems)) {
+            return;
+        }
+        this.modems = modems;
+        callsign.setEnabled(modems.stream().anyMatch(modem -> modem.callsignUse() != null));
+        callsign.setToolTipText(callsignTip());
         follow();
     }
 

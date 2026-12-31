@@ -56,7 +56,7 @@ Done in the night of 2026-12-28: all 44 passed both ways, and both sets of recor
 
 ## 3. By hand, in the program
 
-- **Settings → Modem → Edit modem settings…** Are the names clear? Is something missing?
+- **Settings → Modem…**, then **Edit modem settings…** Are the names clear? Is something missing?
 - Change **Transmit delay** while connected and idle. It should say that it counts at once.
 - Change it during a link. It should say that it counts from the next connect.
 - **The callsign.** Out of date since 2026-12-30, because there are two now: see [Live_Test_Plan.md](Live_Test_Plan.md#your-two-callsigns). It goes to `MYPTCALL` only now, and `MYCALL` stays as it is. So this shows whether a real TNC works like that. Change **Local callsign** under **Settings → Program**, then connect:
@@ -70,7 +70,7 @@ Done in the night of 2026-12-28: all 44 passed both ways, and both sets of recor
 
   Then call `N0BBBB/QRP`: a message, and nothing is sent.
 - **Restore a backup…** after disconnecting. It should list only what differs.
-- **TNC → Disconnect**, then **Connect** at once. It should show "connecting…", wait a moment, and connect. The same after cancelling a connect halfway.
+- **Modem → Disconnect**, then **Connect** at once. It should show "connecting…", wait a moment, and connect. The same after cancelling a connect halfway.
 - Close the program while connected, and look in the debug log how long it took from "TNC disconnect requested" to "Left Host Mode". The program waits 6 seconds at most. If it needs more, the TNC keeps PactorRATT's settings until the next connect, and the limit has to go up.
 - An old `config.ini` with a line of your own, such as `MP 25`, in `config`: after the first start, that line should be in `config\modems\PK-232\init.ini`.
 

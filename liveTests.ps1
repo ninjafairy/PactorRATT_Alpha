@@ -221,7 +221,7 @@ $all = switch ($Setup) {
         @{ Name = "All 35 scenarios against the recordings, both ways round"; Do = {
                 Invoke-Scenarios 1 @{ Compare = "src\test\resources\ptc2-baseline" }
                 Invoke-Scenarios 2 @{ Compare = "src\test\resources\ptc2-baseline-swapped" } } }
-        @{ Name = "Text left over, TNC > Disconnect while sending, long FEC"; Do = {
+        @{ Name = "Text left over, Modem > Disconnect while sending, long FEC"; Do = {
                 Invoke-Scenarios 1 @{ Only = "leftover-text", "leftover-text-fec", "disconnect-calling", "disconnect-fec", "fec-long" }
                 Invoke-Scenarios 2 @{ Only = "leftover-text", "leftover-text-fec", "disconnect-calling", "disconnect-fec", "fec-long" } } }
         @{ Name = "TONES, now set by the driver, and calls right after an unanswered one"; Do = {

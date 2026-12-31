@@ -20,6 +20,7 @@ import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
@@ -112,15 +113,22 @@ class CallsignWindowsTest {
 
     private static void type(JDialog window, int field, String text) throws Exception {
         onScreen(() -> {
-            all(window, JTextField.class).get(field).setText(text);
+            field(window, field).setText(text);
             return null;
         });
+    }
+
+    /** @param field 0 for Callsign, 1 for Pactor Callsign */
+    private static JTextField field(JDialog window, int field) {
+        String name = List.of("Callsign", "Pactor Callsign").get(field);
+        return (JTextField) all(window, JLabel.class).stream().filter(label -> name.equals(label.getText())).findFirst().orElseThrow()
+                .getLabelFor();
     }
 
     /** Reads the message about what is wrong and closes it. */
     private String problem() throws Exception {
         JDialog message = shown(PROBLEM);
-        String said = onScreen(() -> all(message, JLabel.class).stream().map(JLabel::getText).filter(text -> text != null)
+        String said = onScreen(() -> all(message, JTextComponent.class).stream().map(JTextComponent::getText)
                 .collect(Collectors.joining("\n")));
         SwingUtilities.invokeAndWait(message::dispose);
         return said;
@@ -138,16 +146,16 @@ class CallsignWindowsTest {
         FutureTask<Boolean> asked = new FutureTask<>(() -> CallsignDialog.ask(config, store, MODEMS));
         SwingUtilities.invokeLater(asked);
         JDialog window = shown(AT_START);
-        press(window, "OK");
+        press(window, "Save");
         assertEquals("Enter your callsign, such as N0CALL.", problem());
         assertTrue(window.isShowing(), "it stays until there is one");
         type(window, 0, "aa6dw/aa6dw");
-        assertEquals("AA6DW", onScreen(() -> all(window, JTextField.class).get(1).getText()));
+        assertEquals("AA6DW", onScreen(() -> field(window, 1).getText()));
         type(window, 1, "aa6dw/mobile");
-        press(window, "OK");
+        press(window, "Save");
         assertTrue(problem().startsWith("AA6DW/MOBILE can't be your Pactor Callsign."));
         type(window, 1, "aa6dw/p");
-        press(window, "OK");
+        press(window, "Save");
         assertTrue(asked.get());
         assertEquals(new OwnCalls("AA6DW/AA6DW", "AA6DW/P"), config.ownCalls());
         // At once, so the next start doesn't ask again.
@@ -166,7 +174,16 @@ class CallsignWindowsTest {
         assertFalse(Files.exists(folder.resolve("config").resolve(ConfigStore.SETTINGS_FILE)));
     }
 
-    // ---- Settings → Program
+    // ---- the settings
+
+    /** One this PC doesn't have. */
+    @SuppressWarnings("unchecked")
+    private static void pickPort(JDialog window) {
+        JComboBox<String> ports = all(window, JComboBox.class).stream().filter(list -> "comPort".equals(list.getName()))
+                .findFirst().orElseThrow();
+        ports.addItem("COM99");
+        ports.setSelectedItem("COM99");
+    }
 
     @Test
     void theProgramSettingsRefuseWhatTheModemCanNotHave() throws Exception {
@@ -174,32 +191,36 @@ class CallsignWindowsTest {
         config.setPactorCallsign("N0AAA");
         config.modemOptions(Pk232Modem.ID).set(Pk232Modem.PORT.port, "COM99");
         controller();
-        SwingUtilities.invokeLater(() -> new ProgramSettingsDialog(null, app).setVisible(true));
-        JDialog window = shown("Settings — Program");
+        SwingUtilities.invokeLater(() -> SettingsDialog.open(null, app, SettingsDialog.Page.STATION));
+        JDialog window = shown("Settings");
+        onScreen(() -> {
+            pickPort(window);
+            return null;
+        });
         type(window, 0, "aa6dw/aa6dw");
         press(window, "Save");
         String said = problem();
         assertTrue(said.contains("MYCALL in a PK-232 is one callsign"), said);
         assertEquals("N0AAA", config.getCallsign());
-        assertEquals("N0AAA", onScreen(() -> all(window, JTextField.class).get(1).getText()), "it was there from the start");
+        assertEquals("N0AAA", onScreen(() -> field(window, 1).getText()), "it was there from the start");
         type(window, 0, "aa6dw-7");
         type(window, 1, "aa6dw/p");
         press(window, "Save");
         await(() -> !window.isShowing());
+        // It is written in the same event, after the window has gone.
+        onScreen(() -> null);
         assertEquals(new OwnCalls("AA6DW-7", "AA6DW/P"), new ConfigStore(folder, MODEMS).read().config().ownCalls());
     }
 
-    // ---- Settings → Modem
-
-    /** Two callsigns are fine for a PK-900. The user hears of it now, and not only at Connect. */
+    /** Two callsigns in one are fine for a PK-900. The user hears of it now, and not only at Connect. */
     @Test
-    void anotherModemThatCanNotHaveThemIsSavedAndTheUserToldSo() throws Exception {
+    void anotherModemNeedsCallsignsItCanHave() throws Exception {
         config.setModem("pk900");
         config.setCallsign("AA6DW/AA6DW");
         config.setPactorCallsign("AA6DW");
         controller();
-        SwingUtilities.invokeLater(() -> new ModemSettingsDialog(null, app).setVisible(true));
-        JDialog window = shown("Settings — Modem");
+        SwingUtilities.invokeLater(() -> SettingsDialog.open(null, app, SettingsDialog.Page.MODEM));
+        JDialog window = shown("Settings");
         onScreen(() -> {
             JComboBox<?> modems = all(window, JComboBox.class).getFirst();
             for (int i = 0; i < modems.getItemCount(); i++) {
@@ -208,15 +229,19 @@ class CallsignWindowsTest {
                     break;
                 }
             }
-            all(window, JComboBox.class).stream().filter(JComboBox::isEditable).findFirst().ifPresent(port -> port.setSelectedItem("COM99"));
+            pickPort(window);
             return null;
         });
         press(window, "Save");
         String said = problem();
         assertTrue(said.contains("AA6DW/AA6DW can't be your Callsign."), said);
-        assertTrue(said.contains("Settings → Program"), said);
+        assertEquals("pk900", config.getModem(), "nothing is saved yet");
+        await(() -> field(window, 0).isShowing());
+        type(window, 0, "AA6DW");
+        press(window, "Save");
+        await(() -> !window.isShowing());
         assertEquals("pk232", config.getModem());
-        assertEquals("AA6DW/AA6DW", config.getCallsign());
+        assertEquals("AA6DW", config.getCallsign());
     }
 
     // ---- where they go

@@ -31,8 +31,8 @@ class ModemBoundaryTest {
 
     /** Commands that can't be taken for anything else, wherever they are in a line. */
     private static final String PK232_COMMANDS =
-            "PG|PN|Pt|PD(?:\\d,\\d)?|TC|RC|AG|OP|TL[NY]?|ML|Mf|XO[NY]?|UB ?10|HO[NY]|HP[NY]|GG"
-                    + "|EA[NY]|PB[NY]|PH0|WO[NY]";
+            "PG|PN|Pt|PD(?:\\d,\\d)?|TC|RC|AG|OP|TL[NY]?|ML|Mf|XO[NY]?(?!/XOFF)|UB ?10|HO[NY]|HP[NY]|GG"
+                    + "|EA[NY]|PB[NY]|PH0|WO[NY](?!'T)";
     /** Ones that can, so only on their own. */
     private static final String PK232_COMMANDS_ALONE = "AE\\d*|MM|IO|HP|AA";
 
@@ -49,7 +49,7 @@ class ModemBoundaryTest {
             Pattern.compile("\"(?:" + PK232_COMMANDS_ALONE + ")\"|\\{@code (?:" + PK232_COMMANDS_ALONE + ")\\}"),
             Pattern.compile("\\$[0-5][0-9A-F]\\b|\\$0009|CTRL-[CDZ]|\\(byte\\) 0x(?:04|1A)|= 0x(?:04|1A);|case 0x3"),
             // Words that only mean something on a PK-232.
-            Pattern.compile("(?i)host ?mode|pk-?232|pk-?900|\\baea\\b|opmode|ubit|tmail|xmitok|mnemonic|tclear|ptsend|ptconn|ptover"),
+            Pattern.compile("(?i)host ?mode|pk-?232|pk-?900|\\baea\\b|opmode|ubit|tmail|xmitok|(?<!set)mnemonic|tclear|ptsend|ptconn|ptover"),
             // The same for the PTC-II. Its Hostmode is caught by the words above.
             Pattern.compile(PTC2_COMMANDS),
             Pattern.compile("\\bSCS\\b|(?i)\\bptc|connect-frame:|dirty ?disconnect|p4dragon|\\bdr-7\\d00"),
@@ -104,6 +104,9 @@ class ModemBoundaryTest {
                 "Color.decode(\"#1A2B3C\")",
                 "DateTimeFormatter.ofPattern(\"MM-dd-yy\")",
                 "new Color(0x33, 0x1A, 0x04)",
+                "menu.setMnemonic('M');",
+                "Map.of(\"XON_XOFF\", \"XON/XOFF\")",
+                "\"It probably WON'T: Do anything terrible.\"",
                 "halfWidth = width / 2;")) {
             assertFalse(isModemOnly(fine), fine);
         }

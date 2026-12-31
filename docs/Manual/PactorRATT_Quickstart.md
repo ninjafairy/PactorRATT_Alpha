@@ -11,11 +11,9 @@ stand_alone: Standalone first session. The operator manual is not required.
 PactorRATT is the terminal. The PK-232 is what keys the radio. You choose the frequency, you identify the station, and you stay at the radio while the program is connected.
 
 :::warning The transmitter is live
-The PK-232 keys the radio. Connecting changes settings stored in the TNC. Exit the program normally when you are done, and do not leave it unattended.
+The PK-232 keys the radio. The program changes some of its settings while it is connected, and it may leave the radio in transmit. The first window you see says so too. Do not leave the station unattended.
 
-The startup dialog says the program will wipe all settings on the PK-232, and that it may leave the radio in transmit.
-
-Connect writes your callsigns and a fixed set of Pactor and Host settings. It is not a full factory-reset command.
+Exit the program normally when you are done. Your PK-232 then gets its own settings back. Only your callsigns stay in it.
 :::
 
 ![Operator to radio](assets/quickstart-signal-path.png)
@@ -44,7 +42,7 @@ One folder runs one copy. If PactorRATT is already open from this folder, the me
 
 The first window is **PactorRATT_Alpha — Warning**. Read it. The close box does nothing.
 
-1. **Dont break my stuff** is the default. It exits. The TNC is not opened.
+1. **Don't break my stuff** is the default. It exits, and nothing is sent to the modem.
 2. **Risk it for the Biscuit** continues.
 
 ## Your callsign
@@ -52,38 +50,42 @@ The first window is **PactorRATT_Alpha — Warning**. Read it. The close box doe
 The first time, **PactorRATT — Your callsign** comes up next. PactorRATT does not start without it.
 
 1. Type your callsign in **Callsign**. **Pactor Callsign** is filled in from it by itself. That is the one other stations see.
-2. Click **OK**.
+2. Click **Save**.
 
-You can change both later under **Settings → Program…** The TNC gets them on the next **TNC → Connect**, not at the moment you click **Save**, and keeps them after you disconnect.
+You can change both later under **Settings → Program…** The modem gets them on the next **Modem → Connect**, not at the moment you click **Save**, and keeps them after you disconnect.
 
-The **Callsign:** box on the main window is the station you want to call. It is not your own callsign.
+The **Callsign** box on the main window is the station you want to call. It is not your own callsign.
 
 ## The COM port
 
-The rest starts at its defaults: no COM port, 9600 8N1, and flow control NONE. Autoconnect is on, so the program tries **TNC → Connect** as soon as the main window opens. With no port saved, it stops and tells you to select a COM port under **Settings → Modem** before connecting.
+The main window opens, and then the settings, on the page **Modem**. They open by themselves because PactorRATT does not know your COM port yet. **Modem** at the top already says PK-232.
+
+1. Choose the **COM port**. The list has the names that Windows gives the ports. If there is only one, it is already chosen. If yours is not in the list, choose **Show all ports** at the end of it.
+2. Leave the rest as it is. 9600 baud, 8 data bits, 1 stop bit, no parity, and no flow control are right for most PK-232s.
+3. Click **Save**. PactorRATT connects right away.
+
+If you click **Cancel**, the modem stays offline. **Modem → Connect** brings the same page back.
 
 The main window title is **PactorRATT_Alpha** and the version. A packaged jar shows **{{version}}**. If this run did not come from a jar, the same place shows **dev**.
 
-Open **Settings → Modem…** The dialog is **Settings — Modem**. It already shows the PK-232, 9600 baud, 8 data bits, 1 stop bit, parity NONE, and flow control NONE. Choose the **COM port**. If the list is empty, type the port name. Click **Save**.
+## Connect the modem
 
-## Connect the TNC
+**Modem → Connect** is the session with the modem. PactorRATT does it by itself at every start, once it knows the COM port. **Call (ARQ)** is an on-air call. Leave **Call (ARQ)** until you mean to call someone.
 
-**TNC → Connect** is the serial and Host session. **Begin ARQ** is an on-air call. Leave **Begin ARQ** until you mean to call someone.
+1. Choose **Modem → Connect**, or **Connect** at the bottom of the main window, if it is not connecting already.
+2. Wait until the bottom of the main window reads **Modem connected**.
+3. Check the callsign on that line. It should be yours.
 
-1. Choose **TNC → Connect**.
-2. Wait until the status reads **TNC: connected**.
-3. Check **Pactor call:**. It should be your callsign.
+The first time, a message titled **New modem firmware** comes up before that. The program checks once how your PK-232 sends FEC. Transmitting is blocked during the check, but the PK-232 still makes sound, so if your radio is keyed by VOX, turn it off first. Click **OK** and wait up to 15 seconds.
 
-The first time, a message titled **New TNC firmware** comes up before that. The program checks once how your TNC sends FEC. Transmitting is blocked during the check, but the TNC still makes sound, so if your radio is keyed by VOX, turn it off first. Click **OK** and wait up to 15 seconds.
+The FEC window then opens on its own. Its title starts with **FEC**. **Monitor (FEC)** opens the same window if you need it again.
 
-The FEC window then opens on its own. Its title starts with **PtR FEC**. Listen on start is the default, so a successful connect opens that window. **FEC/Monitor** opens the same window if you need it again.
-
-If **Pactor call:** is wrong, change **Pactor Callsign** under **Settings → Program…**, choose **TNC → Disconnect**, then **TNC → Connect** again. **TNC → Disconnect** leaves the program open.
+If the callsign on that line is wrong, change **Pactor Callsign** under **Settings → Program…**, choose **Modem → Disconnect**, then **Modem → Connect** again. **Modem → Disconnect** leaves the program open.
 
 :::note If the first connect stops
 A second copy from this same folder shows **PactorRATT is already running from this folder.**
 
-If the TNC is not one this program supports, a dialog titled **Unsupported TNC** appears and the connect stops.
+If the modem is not the one that is picked, a dialog titled **Unsupported modem** appears and the connect stops.
 :::
 
 # FEC
@@ -94,26 +96,25 @@ Use FEC to monitor and to send one-way text, including a CQ. Nothing you type is
 
 ## Monitor, type, and send
 
-Text the TNC hears appears in the **PtR FEC** window.
+Text the modem hears appears in the FEC window.
 
-1. Click in **Compose** and type.
-2. Press Enter. The default is **Line (Enter commits line)**. Enter commits everything currently in **Compose** into the App TX buffer and clears the box. **Send** commits that box the same way. Shift+Enter inserts a line break and does not commit.
-3. Under **FEC mode**, leave **Normal**, or choose another. Most TNCs have **Fast** and **200 baud**. Some have **Custom** instead, and **Change…** beside it sets the speed and the repeats. **Normal** is selected when the window opens.
-4. Click **Send FEC**. That sends the buffer the way you chose, and then ends the transmission.
+1. Click in **Compose** and type. Enter starts a new line, and nothing is sent yet.
+2. Under **FEC mode**, leave **Normal**, or choose another. Most PK-232s have **Fast** and **200 baud**. Some have **Custom** instead, and **Change…** beside it sets the speed and the repeats. **Normal** is selected when the window opens.
+3. Click **Send FEC**. That sends everything in **Compose** the way you chose, and then ends the transmission.
 
-If the buffer is empty, **Send FEC** does not transmit. Commit with Enter or **Send** first.
+If **Compose** is empty, **Send FEC** does not transmit.
 
 ## Send a CQ
 
-**CQ** does not send the Compose box. It sends the canned CQ text, repeated, and then the footer.
+**CQ** does not send the Compose box. It sends your CQ text, repeated, and then the footer.
 
-Right-click **CQ**. The editor is titled **CQ**. It has **Canned CQ text**, **CQ Footer**, **CQ Repeats**, and **Send CQ as**, which is the FEC mode for CQ only. Click **Save**. The first three are also in **Settings → Program…**, under **CQ text**: **CQ**, **Repeat**, and **Footer**.
+Right-click **CQ** to write them. The editor is titled **CQ**. It has **CQ text**, **Repeat**, **Footer**, and **Send as**, which is the FEC mode for CQ only. **Preview** shows what goes out. Click **Save**. **Edit CQ…** opens the same editor. It is under **Settings → Program…**, on the page **Canned text**.
 
-If the canned CQ text and the footer are both empty, **CQ** sends nothing.
+If the CQ text and the footer are both empty, **CQ** sends nothing.
 
 # People you call
 
-**Stations** has four groups: **Buddies**, **Heard**, **Mentioned**, and **Connect**. Double-click a callsign to fill **Callsign:** and start **Begin ARQ**. That places an on-air call. Do it only when you mean to call.
+**Stations** has four lists: **Buddies**, **Heard**, **Mentioned**, and **Being called**. One click on a callsign puts it in **Callsign**. A double-click calls that station at once, on the air. Do it only when you mean to call.
 
 ## Buddies
 
@@ -121,80 +122,80 @@ The first time the buddies file is missing, the program writes two entries with 
 
 Right-click a buddy:
 
-1. **Add buddy** opens **Add buddy**. Type **Callsign:** and, if you want, **Name:** and **Note:**. Click **OK**.
-2. **Edit name and note** opens **Edit buddy**. The callsign stays fixed. Change **Name:** or **Note:** and click **OK**.
+1. **Call** calls that station, like a double-click.
+2. **Edit name and note…** opens **Edit buddy**. The callsign stays fixed. Change **Name** or **Note** and click **Save**.
 3. **Move to top** puts that buddy first.
-4. **Remove** deletes it.
+4. **Remove from buddies** deletes it.
 
-Right-click the **Buddies** heading and choose **Add buddy** to add one that is not already in the list.
+Right-click the word **Buddies** and choose **Add buddy…** to add one. Type **Callsign** and, if you want, **Name** and **Note**. Click **Save**.
 
-## Heard, Mentioned, and Connect
+## Heard, Mentioned, and Being called
 
-These lists fill while **PtR FEC** is monitoring.
+These lists fill while the FEC window is monitoring.
 
 - **Heard** is the station that sent the line: the word `de`, then the callsign.
 - **Mentioned** is another callsign on that same line.
-- **Connect** is a station being called: a connect beacon, a line of the form `>CALL <C>`. A call is added after the beacon repeats.
+- **Being called** is a station that someone is calling: a connect beacon, a line of the form `>CALL <C>`. A call is added after the beacon repeats.
 
-**Heard** and **Mentioned** are saved and come back next time. **Connect** is this session only.
+**Heard** and **Mentioned** are saved and come back next time. **Being called** is this session only.
 
-Right-click a call under **Heard** or **Mentioned** for **Move to buddies** or **Clear**. Under **Connect** the choices are **Add buddy** and **Clear**. Right-click the group name and choose **Clear** to empty that list.
+Right-click a call for **Call**, **Add to buddies…**, or **Remove from this list**. Right-click the name of a list and choose **Clear this list** to empty it.
 
 # An ARQ contact
 
-**Begin ARQ** calls a station. The ARQ window opens when the link is connected, not when the call command is merely accepted. An incoming connect opens the same kind of window with no extra question.
+**Call (ARQ)** calls a station. The ARQ window opens when the link is connected, not when the call command is merely accepted. An incoming connect opens the same kind of window with no extra question.
 
 ![ARQ steps](assets/quickstart-arq-steps.png)
 
 ## Place a call
 
-**Begin ARQ** stays off until the status reads **TNC: connected**.
+**Call (ARQ)** stays off until the modem is connected.
 
-1. Type the other station's callsign in **Callsign:**. This is not your own callsign.
-2. Click **Begin ARQ**, or double-click a call under **Stations**.
-3. A window titled **Calling** shows **Abort**. The status strip shows the call and **Cancel**. Either one cancels the call, and so does the **Calling** window's close box.
-4. When the link connects, a window opens. The title starts with **PtR ARQ** and the other station's callsign.
+1. Type the other station's callsign in **Callsign**, or click it under **Stations**. This is not your own callsign.
+2. Click **Call (ARQ)**.
+3. A window titled **Calling** shows **Abort**. The top of the main window shows the call and **Cancel**. Either one cancels the call, and so does the **Calling** window's close box.
+4. When the link connects, a window opens. The title starts with the other station's callsign and **ARQ**.
 
-If there is no answer, the strip shows the callsign and **no answer**.
+If there is no answer, the top of the main window shows the callsign and **no answer**.
 
-**Longpath?** is optional. Check it before **Begin ARQ** for a long-path call. It lasts for this session only, and it does not change the text in **Callsign:**.
+**Long path** is optional. Check it before **Call (ARQ)** for a long-path call. It lasts for this session only, and it does not change the text in **Callsign**.
 
 ## When someone calls you
 
-A station that connects to you opens the ARQ window immediately. There is no confirm dialog. The title starts with **PtR ARQ** and that station's callsign.
+A station that connects to you opens the ARQ window immediately. There is no confirm dialog. The title starts with that station's callsign and **ARQ**.
 
 ## IRS and ISS
 
-The status line shows **IRS** or **ISS**.
+The bottom of the ARQ window shows **Receiving (IRS)** or **Sending (ISS)**.
 
-On a new link it shows **checking** for a moment, until the TNC says which.
+On a new link it shows **Checking…** for a moment, until the modem says which.
 
-- **IRS** means you are receiving. Text you commit waits in **App TX buffer (IRS hold)** until you are **ISS**. The buttons in the **Changeover** and **Disconnect** boxes are off.
-- **ISS** means you are sending. Enter or **Send** puts the committed text on the air.
+- **Receiving (IRS)** means it is the other station's turn. Enter or **Send** puts your text in **Waiting to send**, and it goes out when it is your turn. The buttons that change over or disconnect are off until then.
+- **Sending (ISS)** means it is your turn. Enter or **Send** puts your text on the air.
 
 ## Changeover, disconnect, and abort
 
-When you are **ISS** and it is time to turn the link over, use **Changeover**:
+When you are sending and it is time to turn the link over, use a button in the **Changeover** box:
 
-1. **Dump traffic & CHO NOW!**
-2. **CHO after traffic**
-3. **Canned CHO**
+1. **Change over now!** drops what has not gone out yet.
+2. **Change over when sent** lets it go out first.
+3. **Canned changeover** adds your changeover text at the end.
 
-To end the contact while you are **ISS**, use **Disconnect**:
+To end the contact while you are sending, use one of these in the box **Disconnect and log**:
 
-1. **Disc. when finished**
-2. **Disconnect now**
-3. **Canned text disc.**
+1. **Disconnect when sent** lets everything go out first.
+2. **Disconnect now** drops what has not gone out yet.
+3. **Canned disconnect** adds your goodbye text at the end.
 
-**Abort**, in the **Emergency** box, takes two presses. The first press arms it. Press it again within about five seconds. In that same box, **Disconnect** stays available while you are **IRS**. Use it when the other disconnect buttons are off and you need the link down.
+**Abort**, in the **Emergency** box, takes two presses. The first press arms it. Press it again within about five seconds. In that same box, **Disconnect anyway** stays available while you are receiving. Use it when the other disconnect buttons are off and you need the link down.
 
 # Leave the link and exit
 
-End the contact from the ARQ window. While you are **ISS**, use **Disc. when finished**, **Disconnect now**, or **Canned text disc.** While you are **IRS**, use **Abort** (press twice) or the **Disconnect** button in the **Emergency** box.
+End the contact from the ARQ window. While you are sending, use **Disconnect when sent**, **Disconnect now**, or **Canned disconnect**. While you are receiving, use **Abort** (press twice) or **Disconnect anyway**.
 
-**TNC → Disconnect** closes the TNC session and leaves PactorRATT open. It is not the quit command.
+**Modem → Disconnect** closes the session with the modem and leaves PactorRATT open. It is not the quit command.
 
-To quit, use **File → Exit** or the main window's close box. If an ARQ link is still up, the dialog **Exit PactorRATT_Alpha** asks you to choose **Abort**, **Disconnect**, or **Cancel**. **Disconnect** counts down about 30 seconds, then aborts if the link is still up. **Cancel** returns you to the program.
+To quit, use **File → Exit** or the main window's close box. If an ARQ link is still up, the dialog **Exit PactorRATT_Alpha** asks you to choose **Disconnect**, **Abort**, or **Cancel**. **Disconnect** counts down about 30 seconds, then aborts if the link is still up. **Cancel** returns you to the program.
 
 A normal exit leaves Host Mode. Ending the process from outside the program does not.
 

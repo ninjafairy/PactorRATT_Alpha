@@ -181,7 +181,7 @@ class ConfigStoreTest {
         settings.addProperty("outgoingText", "#GGGGGG");     // silent, bad colour
         ConfigStore.LoadResult loaded = read(settings);
 
-        assertEquals(List.of("commitMode", "listenOnStart", "baudRate", "dataBits", "parity", "wrapColumns"),
+        assertEquals(List.of("listenOnStart", "commitMode", "baudRate", "dataBits", "parity", "wrapColumns"),
                 keys(loaded.toPrompt()));
         AppConfig config = loaded.config();
         assertEquals(9600, pk232(loaded).get(Pk232Modem.PORT.baud));

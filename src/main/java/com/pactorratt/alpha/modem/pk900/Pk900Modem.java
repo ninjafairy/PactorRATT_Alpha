@@ -35,19 +35,20 @@ public final class Pk900Modem implements ModemType {
     /** 9600 8N1. */
     public static final ComPortOptions PORT = new ComPortOptions(9600);
     public static final ModemOption<Integer> WRAP_COLUMNS =
-            ModemOption.number("wrapColumns", "Wrap columns", List.of(), 80)
-                    .withTip("Sent to the TNC as AA at each connect.")
+            ModemOption.number("wrapColumns", "Wrap lines after", List.of(), 80)
+                    .withUnit("characters")
+                    .withTip("Sent to the modem as AA at each connect.")
                     .askedWhenMissing();
     // Not asked: the default sends nothing, which is what builds without this setting did.
     public static final ModemOption<Boolean> XMIT_ENABLE_ON_LAUNCH =
-            ModemOption.onOff("xmitEnableOnLaunch", "XMIT enable on launch", false)
-                    .withTip("On every TNC connect, send XO Y (XMITOK ON), which clears XMIT Inhibit. "
-                            + "Unchecked sends nothing and leaves the TNC as it is.");
+            ModemOption.onOff("xmitEnableOnLaunch", "At each connect", "Switch XMIT Inhibit off", false)
+                    .withTip("Sends XO Y (XMITOK ON), which clears an XMIT Inhibit left on in the modem. "
+                            + "Unticked, it stays as it is.");
     /** The spaced key is already in users' files. */
     public static final ModemOption<Boolean> DISPLAY_STARTUP =
-            ModemOption.onOff("Display Startup", "Display Startup", false)
+            ModemOption.onOff("Display Startup", "At each connect", "Show the modem's startup text", false)
                     .formerly("displayStartup")
-                    .withTip("Show the PK-900's startup text and its firmware and hardware ($0009) on connect.");
+                    .withTip("Shows the PK-900's startup text, and what firmware and hardware it has ($0009).");
 
     private volatile int callSeconds = 60;
 
@@ -78,6 +79,11 @@ public final class Pk900Modem implements ModemType {
     @Override
     public String folder() {
         return ModemFolder.NAME;
+    }
+
+    @Override
+    public String quickStart() {
+        return "packratt-quickstart.pdf";
     }
 
     @Override
@@ -150,7 +156,7 @@ public final class Pk900Modem implements ModemType {
     @Override
     public StartupWarning startupWarning() {
         return new StartupWarning("Change some settings on your PK-900 while it is connected",
-                "The program should put them back and exit host mode when closed normally. Your callsigns stay.\n"
+                "The program should put them back and exit host mode when closed normally. Your callsigns stay. "
                         + "After a crash, it does that at the next connect.");
     }
 

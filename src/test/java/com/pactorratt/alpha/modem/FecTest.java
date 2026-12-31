@@ -136,7 +136,7 @@ class FecTest {
         choose("level", "Pactor-I");
         choose("speed", "200 baud");
         choose("times", "3 times");
-        press(popup(), "OK");
+        press(popup(), "Save");
         await(() -> texts(window).contains("Custom: P-I 200, x3"));
         // It is saved in the same event as it is shown.
         onEdt(() -> null);
@@ -176,7 +176,7 @@ class FecTest {
         openPopup(editor);
         choose("level", "Pactor-II");
         choose("times", "Once");
-        press(popup(), "OK");
+        press(popup(), "Save");
         await(() -> texts(editor).contains("Custom: P-II 100, short, x1"));
         press(editor, "Save");
         assertEquals("Custom", app.cqFecPicked());
@@ -212,7 +212,7 @@ class FecTest {
         modem.calls.clear();
         if (!text.isEmpty()) {
             onEdt(() -> {
-                Component buffer = named(window, "appTx");
+                Component buffer = named(window, "compose");
                 ((javax.swing.text.JTextComponent) buffer).setText(text);
                 return null;
             });

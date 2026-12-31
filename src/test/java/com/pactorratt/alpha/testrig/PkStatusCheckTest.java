@@ -219,7 +219,7 @@ class PkStatusCheckTest {
         tnc.forget();
         state = FEC;
         await("the warning", FIVE_CHECKS_MS, () -> prompts.warnings.size() == 1);
-        assertTrue(prompts.warnings.getFirst().startsWith("The TNC is sending FEC, and PactorRATT doesn't know why."),
+        assertTrue(prompts.warnings.getFirst().startsWith("The modem is sending FEC, and PactorRATT doesn't know why."),
                 prompts.warnings.getFirst());
         long before = checks();
         await("another check", ONE_CHECK_MS, () -> checks() > before);
@@ -236,7 +236,7 @@ class PkStatusCheckTest {
         driver.call("N0BBB", false);
         state = LINKED;
         await("the warning", FIVE_CHECKS_MS, () -> prompts.warnings.size() == 1);
-        assertTrue(prompts.warnings.getFirst().startsWith("The TNC is calling or linked"), prompts.warnings.getFirst());
+        assertTrue(prompts.warnings.getFirst().startsWith("The modem is calling or linked"), prompts.warnings.getFirst());
     }
 
     /** On 2026-12-29 two checks fell into that gap, each in another link, and the program warned of an ordinary call. */

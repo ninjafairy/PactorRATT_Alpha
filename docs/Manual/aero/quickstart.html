@@ -15,27 +15,26 @@
     <h1>Pick your modem</h1>
     <div class="wide-l pick">
       <div class="glass">
-        <p class="lead">At the first start, PactorRATT asks for your callsign. After that, open <span class="ui">Settings → Modem…</span></p>
+        <p class="lead">At the first start, PactorRATT asks for your callsign, then opens these settings. Later you find them under <span class="ui">Settings → Modem…</span></p>
         <ol class="steps">
-          <li><b>Modem.</b> [[pk]]Choose <b>PK-232</b> or <b>PK-900</b>, whichever you have.[[/pk]][[scs]]Choose the SCS model you have.[[/scs]]</li>
-          <li><b>COM port.</b> Choose the one your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] is on.</li>
-          <li>Leave the rest as it is, and press <span class="ui">Save</span>.</li>
+          <li><b>Modem.</b> [[pk]]Choose <b>PK-232</b> or <b>PK-900</b>.[[/pk]][[scs]]Choose the SCS model you have.[[/scs]]</li>
+          <li><b>COM port.</b> Choose the one your modem is on.</li>
+          <li>Leave the rest as it is, and press <span class="ui">Save</span>. If the modem is switched on, PactorRATT connects right away.</li>
         </ol>
-        [[pk]]<p>On a PK-900, the radio goes on <b>port 1</b>. Pactor only works there.</p>[[/pk]][[scs]]<p>The baud rate is already right for the model you pick. If you change it, switch the modem off and on, because a PTC finds the speed only once.</p>[[/scs]]
-        <p class="soft">You can only pick another modem while you are disconnected.</p>
+        [[pk]]<p>On a PK-900, Pactor only works on <b>radio port 1</b>.</p>[[/pk]][[scs]]<p>The baud rate is right for the model you pick. If you change it, switch the modem off and on.</p>[[/scs]]
       </div>
-      <div class="win" data-title="Settings — Modem"><img src="pictures/{{kind}}-settings-modem.png" alt="The Modem settings window"></div>
+      <div class="win" data-title="Settings"><img src="pictures/{{kind}}-settings-modem.png" alt="The settings, open at the page Modem"></div>
     </div>
     <div class="glass"><h2>Edit modem settings</h2>
-      <p>Your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] has settings of its own. <span class="ui">Edit modem settings…</span> in the same window lists the ones that matter for Pactor. You don’t have to change any to get on the air.</p>
+      <p>Your modem has settings of its own. <span class="ui">Edit modem settings…</span> on the same page lists the ones that matter for Pactor. You don’t have to change any to get on the air.</p>
       <div class="win editor" data-title="[[pk]]PK-232[[/pk]][[scs]]SCS PTC-II[[/scs]] — Settings"><img src="pictures/{{kind}}-settings-editor.png" alt="The list of the modem's settings"></div>
       <div class="two">
-        <div><p><b>To change one,</b> click it. You see what [[pk]]the TNC’s[[/pk]][[scs]]SCS’s[[/scs]] manual says about it. Enter a new value and press <span class="ui">Enter</span>. PactorRATT uses your value while it is connected, and the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] gets its own back when you disconnect.</p></div>
+        <div><p><b>To change one,</b> click it. You see what [[pk]]its[[/pk]][[scs]]SCS’s[[/scs]] manual says about it. Enter a new value and press <span class="ui">Save</span>. PactorRATT uses your value while it is connected, and the modem gets its own back when you disconnect.</p></div>
         <div><p><b>To undo it,</b> click it again and press <span class="ui">Use the modem’s own</span>.</p>
-          <p><b>If the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] loses its settings,</b> disconnect and press <span class="ui">Restore a backup…</span> PactorRATT keeps those of the last five connects.</p></div>
+          <p><b>If the modem loses its settings,</b> disconnect and press <span class="ui">Restore a backup…</span> PactorRATT keeps those of the last five connects.</p></div>
       </div>
     </div>
-    <div class="glass tip"><h2>Which [[pk]]TNCs[[/pk]][[scs]]modems[[/scs]] work</h2>
+    <div class="glass tip"><h2>Which modems work</h2>
       [[pk]]<p>Any PK-232 with Pactor: firmware 7.0 of March 1993 or later. An “N” after the date in its start-up text means it came without Pactor. The PK-900 has a driver of its own, marked <b>(untested)</b>, because we have no PK-900 to try it on.</p>[[/pk]]
       [[scs]]<p>The <b>PTC-II</b> and <b>PTC-IIe</b> are tested on real ones. The PTC-IIex, IIpro, IIusb, IIIusb and the P4dragon are marked <b>(untested)</b>: their drivers were written from SCS’s manuals. If you have one, please try it and send us the log.</p>[[/scs]]
     </div>
@@ -48,27 +47,27 @@
     <h1>Connect</h1>
     <div class="wide-l">
       <div class="glass">
-        <p class="lead"><span class="ui">TNC → Connect</span> joins the program and the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]]. Nothing goes on the air yet.</p>
+        <p class="lead">PactorRATT connects to the modem by itself at every start. Nothing goes on the air yet.</p>
         <ol class="steps">
-          <li>Switch the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] on.</li>
-          <li>Choose <span class="ui">TNC → Connect</span>. It takes [[pk]]about 10 seconds[[/pk]][[scs]]5 to 10 seconds at 9600 baud[[/scs]].</li>
-          <li>Wait for <b style="color:#008a00">TNC: connected</b>, and look at <b>Pactor call:</b>. It should be your callsign.</li>
+          <li>Switch the modem on, and start PactorRATT.</li>
+          <li>Not connecting? Press <span class="ui">Connect</span> at the bottom of the main window. It takes [[pk]]about 10 seconds[[/pk]][[scs]]5 to 10 seconds at 9600 baud[[/scs]].</li>
+          <li>Wait for <b style="color:#008a00">Modem connected</b>. The callsign on the same line should be yours.</li>
         </ol>
-        [[pk]]<p>The first time, PactorRATT checks how your TNC sends FEC. That takes up to 15 seconds and nothing is transmitted, but the TNC makes sound. <b>If VOX keys your radio, turn VOX off first.</b></p>[[/pk]]
+        [[pk]]<p>The first time, PactorRATT checks how your modem sends FEC. That takes up to 15 seconds and nothing is transmitted, but the modem makes sound. <b>If VOX keys your radio, turn VOX off first.</b></p>[[/pk]]
         [[scs]]<p>If the modem is linked or sending when you connect, the program leaves it alone and tells you so.</p>[[/scs]]
       </div>
-      <div class="win" data-title="PactorRATT_Alpha"><img src="pictures/{{kind}}-main.png" alt="The main window, connected"></div>
+      <div class="win" data-title="PactorRATT_Alpha {{version}}"><img src="pictures/{{kind}}-main.png" alt="The main window, connected"></div>
     </div>
     <div class="glass"><h2>What happens at connect</h2>
       {{art:connect}}
-      <p>Your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] gets its own settings back when you disconnect or close the program.[[pk]] Only your callsigns stay in it.[[/pk]] After a crash that happens at the next connect. So always leave with <span class="ui">File → Exit</span>.</p>
+      <p>Your modem gets its own settings back when you disconnect or close the program.[[pk]] Only your callsigns stay in it.[[/pk]] After a crash that happens at the next connect. So always leave with <span class="ui">File → Exit</span>.</p>
     </div>
     <div class="glass"><h2>If it doesn’t connect</h2>
       <table><tr><th style="width:38%">You see</th><th>Try this</th></tr>
-        <tr><td>Select a COM port…</td><td>Pick the port under <span class="ui">Settings → Modem…</span></td></tr>
+        <tr><td>The settings open</td><td>PactorRATT doesn’t know your COM port yet. Pick it, and press <span class="ui">Save</span>.</td></tr>
         <tr><td>[[pk]]Could not enter Host Mode[[/pk]][[scs]]No answer from a PTC…[[/scs]]</td><td>Is it switched on, and is it the right COM port? Switch it off and on again, then connect.</td></tr>
         <tr><td>Failed to open COM port</td><td>Another program has the port. Close it.</td></tr>
-        <tr><td>Pactor call: is wrong</td><td>Change <b>Pactor Callsign</b> under <span class="ui">Settings → Program…</span>, then <span class="ui">TNC → Disconnect</span> and connect again.</td></tr>
+        <tr><td>The callsign at the bottom is wrong</td><td>Change <b>Pactor Callsign</b> under <span class="ui">Settings → Program…</span>, then <span class="ui">Modem → Disconnect</span> and connect again.</td></tr>
         [[pk]]<tr><td>This is a PK-900… or PK-232…</td><td>Pick the other one under <span class="ui">Settings → Modem…</span></td></tr>[[/pk]]
         [[scs]]<tr><td>This is a PTC-IIe… or another model</td><td>Pick that model under <span class="ui">Settings → Modem…</span></td></tr>[[/scs]]
       </table>
@@ -81,24 +80,23 @@
   <div class="sheet">
     <h1>Listen, and call CQ</h1>
     <div class="glass">
-      <p class="lead">The FEC window opens by itself after you connect. If you close it, <span class="ui">FEC/Monitor</span> on the main window brings it back. Any Pactor your radio hears shows up here.</p>
+      <p class="lead">The FEC window opens by itself after you connect. If you close it, <span class="ui">Monitor (FEC)</span> on the main window brings it back. Any Pactor your radio hears shows up here.</p>
     </div>
-    <div class="win mid" data-title="PtR FEC"><div class="shot"><img src="pictures/{{kind}}-fec.png" alt="The FEC window">{{pins:fec}}</div></div>
+    <div class="win mid" data-title="FEC — PactorRATT {{version}}"><div class="shot"><img src="pictures/{{kind}}-fec.png" alt="The FEC window">{{pins:fec}}</div></div>
     <div class="wide-l">
       <div class="glass">
         <ol class="pins">
           <li><b>Transcript.</b> Everything heard, and what you sent.</li>
-          <li><b>Compose.</b> Type here and press <b>Enter</b>. That puts the text in the buffer. It isn’t sent yet.</li>
-          <li><b>Buffer.</b> What waits to be sent.</li>
-          <li><b>Send FEC</b> sends the buffer and then stops.</li>
+          <li><b>Compose.</b> Type here. <b>Enter</b> starts a new line, and nothing is sent yet.</li>
+          <li><b>Send FEC</b> sends all you typed, and then stops.</li>
           <li><b>CQ</b> sends your CQ text. Right-click it to write that text.</li>
           <li><b>FEC mode.</b> [[pk]]<b>Normal</b> is right to start with. <b>Fast</b> repeats less, and <b>200 baud</b> needs a good signal.[[/pk]][[scs]]<b>Normal</b> is right to start with, and every Pactor station can read it. <b>Custom</b> offers more speed or more repeats.[[/scs]]</li>
         </ol>
       </div>
       <div class="glass tip"><h2>Who is out there?</h2>
         <p>The <b>Stations</b> list on the main window fills by itself while you listen.</p>
-        <ul class="dots"><li><b>Heard:</b> sent the line you received.</li><li><b>Mentioned:</b> named in it.</li>[[pk]]<li><b>Connect:</b> being called by someone.</li>[[/pk]]<li><b>Buddies:</b> yours to keep, with a name and a note.</li></ul>
-        <p><b>Careful:</b> a double-click on a callsign calls that station at once.</p>
+        <ul class="dots"><li><b>Heard:</b> sent the line you received.</li><li><b>Mentioned:</b> named in it.</li>[[pk]]<li><b>Being called:</b> someone is calling it.</li>[[/pk]]<li><b>Buddies:</b> yours to keep, with a name and a note.</li></ul>
+        <p>One click puts a callsign in <b>Callsign</b>, ready to call. <b>Careful:</b> a double-click calls that station at once.</p>
       </div>
     </div>
   </div>
@@ -110,28 +108,28 @@
     <h1>Your first contact</h1>
     <div class="glass">
       <ol class="steps">
-        <li>Type the other station’s callsign in <b>Callsign:</b> on the main window, and press <span class="ui">Begin ARQ</span>. Your radio calls until it answers, for up to [[pk]]a minute[[/pk]][[scs]]a minute and a half[[/scs]]. <span class="ui">Cancel</span> stops it.</li>
+        <li>Type the other station’s callsign in <b>Callsign</b> on the main window, and press <span class="ui">Call (ARQ)</span>. Your radio calls until it answers, for up to [[pk]]a minute[[/pk]][[scs]]a minute and a half[[/scs]]. <span class="ui">Cancel</span> stops it.</li>
         <li>When you are linked, the ARQ window opens. You called, so you send first. Type, and press <b>Enter</b>.</li>
-        <li>Done? <span class="ui">CHO after traffic</span> hands over the turn. Now the other station types.</li>
-        <li>What you type while you receive waits in the buffer, and goes out on your next turn.</li>
-        <li>Say 73, then <span class="ui">Disc. when finished</span> sends the rest and ends the link.</li>
+        <li>Done? <span class="ui">Change over when sent</span> hands over the turn. Now the other station types.</li>
+        <li>What you send while you receive waits under <b>Waiting to send</b>, and goes out on your next turn.</li>
+        <li>Say 73, then <span class="ui">Disconnect when sent</span> sends the rest and ends the link.</li>
       </ol>
     </div>
-    <div class="win mid" data-title="PtR ARQ – N0BBB"><div class="shot"><img src="pictures/{{kind}}-arq-iss.png" alt="The ARQ window during a link">{{pins:arq}}</div></div>
+    <div class="win mid" data-title="N0BBB — ARQ — PactorRATT {{version}}"><div class="shot"><img src="pictures/{{kind}}-arq-iss.png" alt="The ARQ window during a link">{{pins:arq}}</div></div>
     <div class="two">
       <div class="glass">
         <ol class="pins">
-          <li><b>ISS</b> you send, <b>IRS</b> you receive.</li>
+          <li><b>Sending (ISS)</b> or <b>Receiving (IRS)</b>: whose turn it is.</li>
           <li><b>The chip</b> shows how the link is doing.</li>
           <li><b>Changeover:</b> hand over the turn.</li>
-          <li><b>Disconnect:</b> end the link.</li>
+          <li><b>Disconnect and log:</b> end the link, and keep the contact.</li>
           <li><b>Emergency:</b> when nothing else works.</li>
         </ol>
       </div>
       <div class="glass tip"><h2>When someone calls you</h2>
-        <p>The ARQ window opens by itself, and you are the one receiving. Wait for your turn, or press <span class="ui">Seize</span> to take it.</p>
+        <p>The ARQ window opens by itself, and you are the one receiving. Wait for your turn, or press <span class="ui">Seize link</span> to take it.</p>
         [[scs]]<p>After a call or a link, the modem sends your callsign in Morse. That is its ID, and it takes a few seconds.</p>[[/scs]]
-        [[pk]]<p>No answer? Check the frequency and try again. <b>Longpath?</b> is for a station on the far side of the world.</p>[[/pk]]
+        [[pk]]<p>No answer? Check the frequency and try again. <b>Long path</b> is for a station on the far side of the world.</p>[[/pk]]
       </div>
     </div>
   </div>
@@ -155,15 +153,15 @@
     </div>
     <div class="glass warn"><h2>Getting off the air</h2>
       <table style="font-size:10pt"><tr><th style="width:33%">Button</th><th>What it does</th></tr>
-        <tr><td><b>Disc. when finished</b></td><td>Sends what is left, then ends the link. The polite way.</td></tr>
+        <tr><td><b>Disconnect when sent</b></td><td>Sends what is left, then ends the link. The polite way.</td></tr>
         <tr><td><b>Disconnect now</b></td><td>Drops unsent text and ends the link.</td></tr>
         <tr><td><b>Abort</b>, pressed twice</td><td>Cuts the link or FEC without a goodbye. The first press only arms it.</td></tr>
-        [[pk]]<tr><td><b>TNC → XMIT Inhibit</b></td><td>Keeps the TNC from keying the radio at all, until you turn it off.</td></tr>[[/pk]]
+        [[pk]]<tr><td><b>Modem → XMIT Inhibit</b></td><td>Keeps the modem from keying the radio at all, until you turn it off.</td></tr>[[/pk]]
       </table>
-      <p><b>If the radio keeps transmitting whatever you press, switch the [[pk]]TNC[[/pk]][[scs]]modem[[/scs]] off.</b></p>
+      <p><b>If the radio keeps transmitting whatever you press, switch the modem off.</b></p>
     </div>
     <div class="two">
-      [[pk]]<div class="glass"><h2>Speed</h2><p>Pactor-I runs at 100 or 200 baud. Your TNC picks the speed by itself and drops back when the signal gets worse. Compression is on, so plain text goes faster still.</p></div>[[/pk]]
+      [[pk]]<div class="glass"><h2>Speed</h2><p>Pactor-I runs at 100 or 200 baud. Your modem picks the speed by itself and drops back when the signal gets worse. Compression is on, so plain text goes faster still.</p></div>[[/pk]]
       [[scs]]<div class="glass"><h2>Speed</h2><p>Every link starts in Pactor-I. If both modems can, it goes up to Pactor-II by itself after about a second, and to Pactor-III if yours has a license.</p></div>[[/scs]]
       <div class="glass"><h2>Your text</h2><p>Use plain letters, digits and signs. Accents and emoji can’t be sent, and arrive as “?”. <span class="ui">Save transcript</span> keeps a chat. The program doesn’t save it by itself.</p></div>
     </div>
@@ -175,7 +173,7 @@
   <div class="sheet">
     <h1>Good to know</h1>
     <div class="glass"><h2>[[pk]]Talking to a station with an SCS modem[[/pk]][[scs]]Talking to a station with a PK-232[[/scs]]</h2>
-      [[pk]]<p>The two put their signal in a different place above the dial. A PK TNC is centered on 2,210 Hz, and an SCS modem goes by its <code>TONES</code> setting. So with both dials on the same number, you usually miss each other. On upper sideband, set your dial like this:</p>
+      [[pk]]<p>The two put their signal in a different place above the dial. Your modem is centered on 2,210 Hz, and an SCS modem goes by its <code>TONES</code> setting. So with both dials on the same number, you usually miss each other. On upper sideband, set your dial like this:</p>
       <table><tr><th style="width:46%">Their TONES</th><th style="width:22%">Their center</th><th>Your dial</th></tr>
         <tr><td><b>4</b>. PactorRATT sets this</td><td>1,500 Hz</td><td><b>710 Hz lower</b> than theirs</td></tr>
         <tr><td><b>0</b> or 3. A new PTC has 0</td><td>1,300 Hz</td><td><b>910 Hz lower</b> than theirs</td></tr>
@@ -189,16 +187,16 @@
     </div>
     <div class="two">
       [[pk]]<div class="glass"><h2>Your two callsigns</h2><p><b>Pactor Callsign</b> is what other stations see. <code>N0AAA/P</code> and <code>ZL/N0AAA</code> work, up to 8 characters in all. <b>Callsign</b> is for packet, with an SSID if you like. On a PK-900 it can be one for each radio port: <code>N0AAA/N0AAA-1</code>.</p></div>
-      <div class="glass"><h2>Your TNC’s mailbox</h2><p>If the TNC’s own MailDrop is on, it can answer callers for you. The ARQ window then shows a button to turn it off.</p></div>[[/pk]]
+      <div class="glass"><h2>Your modem’s mailbox</h2><p>If the modem’s own MailDrop is on, it can answer callers for you. The ARQ window then shows a button to turn it off.</p></div>[[/pk]]
       [[scs]]<div class="glass"><h2>Audio level</h2><p>An SCS modem has two transmit levels: <b>FSK</b> for Pactor-I and <b>PSK</b> for Pactor-II and III. Both are under <span class="ui">Settings → Modem…</span> Leave them empty to use the modem’s own.</p></div>
       <div class="glass"><h2>Calls never link?</h2><p>If only long path calls work, the modem’s delays are too long. Under <span class="ui">Edit modem settings…</span> set <code>TXDELAY</code> to 4 and <code>CSDELAY</code> to 5.</p></div>[[/scs]]
     </div>
     <div class="glass"><h2>Where things are kept</h2>
-      <p>Everything is in the <code>config</code> folder next to the program: your settings, buddies, macros, and a backup of your [[pk]]TNC[[/pk]][[scs]]modem[[/scs]]’s settings from each of the last five connects. To move to another PC, copy the whole folder.</p>
+      <p>Everything is in the <code>config</code> folder next to the program: your settings, buddies, macros, and a backup of your modem’s settings from each of the last five connects. To move to another PC, copy the whole folder.</p>
     </div>
     <div class="glass tip"><h2>On the air in one minute</h2>
       {{art:minute}}
-      <p>There is much more in the operator manual: macros, logging to DXKeeper, on-air reports and every setting. Questions, or something broke? <span class="ui">Help → About</span> shows where to write.</p>
+      <p>There is much more under <span class="ui">Help → Operator manual</span>: macros, logging to DXKeeper, on-air reports and every setting. Questions, or something broke? <span class="ui">Help → About</span> shows where to write.</p>
     </div>
     <div style="flex:1"></div>
   </div>

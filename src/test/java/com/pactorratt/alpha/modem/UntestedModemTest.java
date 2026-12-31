@@ -10,8 +10,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.JButton;
 import javax.swing.JDialog;
-import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
@@ -89,7 +89,7 @@ class UntestedModemTest {
         String[] said = new String[1];
         SwingUtilities.invokeAndWait(() -> {
             JDialog dialog = question();
-            said[0] = all(dialog).filter(c -> c instanceof JLabel).map(c -> ((JLabel) c).getText())
+            said[0] = all(dialog).filter(c -> c instanceof JTextComponent).map(c -> ((JTextComponent) c).getText())
                     .collect(Collectors.joining("\n"));
             all(dialog).filter(c -> c instanceof JButton b && button.equals(b.getText())).map(JButton.class::cast)
                     .findFirst().orElseThrow().doClick(0);

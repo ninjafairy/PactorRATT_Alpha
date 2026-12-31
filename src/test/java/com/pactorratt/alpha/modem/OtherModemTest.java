@@ -2,7 +2,7 @@ package com.pactorratt.alpha.modem;
 
 import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.ui.MainWindow;
-import com.pactorratt.alpha.ui.ModemSettingsDialog;
+import com.pactorratt.alpha.ui.SettingsDialog;
 import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -206,11 +206,11 @@ class OtherModemTest {
             app.setMainWindow(main);
             assertEquals(List.of("Debug settings\u2026", "Debug Monitor\u2026", "Preview ARQ window", "Preview FEC window"),
                     devTools(main));
-            assertEquals(List.of("Connect", "Disconnect", "Dev Tools"), menu(main, "TNC"));
-            assertFalse(shows(main, "FEC/Monitor"));
-            assertFalse(shows(main, "Longpath?"));
-            assertTrue(shows(main, "Begin ARQ"));
-            assertFalse(shows(made(new ConnectionWindow(app, ConnectionWindow.Kind.ARQ, "N0BBB")), "Seize"));
+            assertEquals(List.of("Connect", "Disconnect", "Dev Tools"), menu(main, "Modem"));
+            assertFalse(shows(main, "Monitor (FEC)"));
+            assertFalse(shows(main, "Long path"));
+            assertTrue(shows(main, "Call (ARQ)"));
+            assertFalse(shows(made(new ConnectionWindow(app, ConnectionWindow.Kind.ARQ, "N0BBB")), "Seize link"));
             ConnectionWindow fec = made(new ConnectionWindow(app, ConnectionWindow.Kind.LISTEN, "Listen"));
             for (String button : List.of("Send FEC", "CQ", "Abort", "Only")) {
                 assertFalse(shows(fec, button), button);
@@ -242,7 +242,7 @@ class OtherModemTest {
         assertEquals(1, open("Fake tool"));
 
         SwingUtilities.invokeAndWait(() -> {
-            ModemSettingsDialog settings = made(new ModemSettingsDialog(null, app));
+            SettingsDialog settings = made(new SettingsDialog(null, app, SettingsDialog.Page.MODEM));
             find(settings, JComboBox.class, "modem").setSelectedIndex(1);
             find(settings, JTextField.class, "address").setText("10.0.0.5");
             find(settings, JCheckBox.class, "loud").setSelected(true);
@@ -293,7 +293,7 @@ class OtherModemTest {
     private String volume(AppController app, String typed) throws Exception {
         String[] shown = new String[1];
         SwingUtilities.invokeAndWait(() -> {
-            ModemSettingsDialog settings = made(new ModemSettingsDialog(null, app));
+            SettingsDialog settings = made(new SettingsDialog(null, app, SettingsDialog.Page.MODEM));
             JTextField field = find(settings, JTextField.class, "volume");
             shown[0] = field.getText();
             if (typed != null) {
@@ -313,7 +313,7 @@ class OtherModemTest {
         app.connectTnc();
         await(() -> app.isTncConnected() && !app.isTncBusy());
         SwingUtilities.invokeAndWait(() -> {
-            ModemSettingsDialog settings = made(new ModemSettingsDialog(null, app));
+            SettingsDialog settings = made(new SettingsDialog(null, app, SettingsDialog.Page.MODEM));
             assertFalse(find(settings, JComboBox.class, "modem").isEnabled());
             find(settings, JCheckBox.class, "loud").setSelected(true);
             press(settings, "Save");
@@ -321,7 +321,7 @@ class OtherModemTest {
         assertTrue(app.isTncConnected());
         assertTrue(app.config().modemOptions("fake").get(FakeModem.LOUD));
         SwingUtilities.invokeAndWait(() -> {
-            ModemSettingsDialog settings = made(new ModemSettingsDialog(null, app));
+            SettingsDialog settings = made(new SettingsDialog(null, app, SettingsDialog.Page.MODEM));
             find(settings, JTextField.class, "address").setText("elsewhere");
             press(settings, "Save");
         });

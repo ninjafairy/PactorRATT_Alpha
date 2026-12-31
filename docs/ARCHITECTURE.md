@@ -139,20 +139,21 @@ stateDiagram-v2
 
 ### Main window (AIM-like)
 
-- Menu: File (Exit), Settings (Modem / Program), Help (About).
-- Collapsible sections (persist expand state): **Buddies**, **Heard** (whole-word `de CALL`), **Mentioned** (bare CALL), **Connect** (session-only connect frames, for a modem that reports them).
-- Callsign field + **Connect**; **Listen** toggle; **LP:** + checkbox; mode label; TNC-connected indicator + **Pactor call:** as the modem has it (PK-232 and PK-900: Host `Mf`, MYPTCALL).
+- Menu: File (Exit), Settings (Modem / Program / Reset window locations), Modem (Connect, Disconnect, XMIT Inhibit, Dev Tools), Help (Quick start, Operator manual, Stations on the air, About).
+- Collapsible sections (persist expand state): **Buddies**, **Heard** (whole-word `de CALL`), **Mentioned** (bare CALL), **Being called** (session-only connect frames, for a modem that reports them). One click on a station fills in **Callsign**, a double-click calls it, and its menu starts with the call.
+- **Callsign** + **Long path**; below them **Call (ARQ)** and **Monitor (FEC)**, a toggle.
+- **Status row** at the bottom, whatever the width: the modem's state, the mode, and the Pactor callsign as the modem has it (PK-232 and PK-900: Host `Mf`, MYPTCALL). A **Connect** button while the modem is offline.
 - **Frequency row** (`FrequencyRow`): dial frequency, band, favorites. Never disabled with the TNC. Operator changes go through `AppController.setFrequency`, which is where CAT control will send from.
 
 ### Connection window (Listen or ARQ)
 
 - Combined **transcript** (colors below).
-- **App TX buffer** (IRS hold; not freely editable; right-click Edit).
-- **Compose** + **Send**.
-- Control buttons (ARQ set below, including **Flush ISS**).
+- **App TX buffer**, on screen **Waiting to send** (IRS hold; not freely editable; right-click Edit). ARQ only.
+- **Compose**, with **Send** beside it in the ARQ window. The FEC window has no buffer and no **Send**: **Send FEC** sends all of Compose, and Enter only starts a new line.
+- Control buttons (ARQ set below, including **Flush ISS**). F1 to F12 press the macro buttons.
 - **Status bar:** ISS/IRS, TX on/off, FEC/ARQ/IDLE, link speed, link quality, retries, connected callsign, ticker of last N packet-type reports from TNC. Packet-type events: UBIT 10 ON → unsolicited `SOH $50 n ETB` (*w* change; hardware-proven on Pactor). ISS/IRS/speed still from polled `OP`. Ticker UI still stubbed.
 
-**Log QSO** (`ConnectionWindow.logQso`): opens the window belonging to the program chosen in Program settings. DXKeeper's is `DxKeeperLogWindow`. Another program gets a `LoggingProgram` entry and a window of its own. The window is not owned by the ARQ window, so it survives that window closing.
+**Log QSO** (`ConnectionWindow.logQso`): opens the window belonging to the program chosen in the settings. DXKeeper's is `DxKeeperLogWindow`. Another program gets a `LoggingProgram` entry and a window of its own. The window is not owned by the ARQ window, so it survives that window closing.
 
 **Transcript colors:** grey = local outbound (stays grey); black = remote / other.
 
@@ -172,7 +173,7 @@ flowchart LR
 ```
 
 - **ARQ:** Line/Message commit. IRS → App TX. ISS → Host ch0 + grey transcript. **Flush ISS** / OPMODE IRS→ISS drain App TX.
-- **Listen:** same commit setting. **Send** → App TX; **FEC / End TX** unchanged; **CQ** = canned CQ × repeat via the same FEC path (not App TX).
+- **FEC window:** nothing waits. **Send FEC** sends all of Compose, and **CQ** = canned CQ × repeat via the same FEC path. Nothing else starts a send: not Enter, and not a macro's `>` line, which lands in Compose. Text that the modem didn't take goes back into Compose, above what was typed since.
 - **EAS:** off for Alpha (no per-char coloring, no grey→green).
 - **App TX Edit:** flush compose→buffer, then buffer→compose.
 
@@ -236,10 +237,18 @@ GUI remains usable when TNC is disconnected or compat hard-fails (`tncConnected 
 
 All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduce a `logs/` folder or a sibling `buddies.json`.
 
-| Settings submenu | Alpha |
+One window, `SettingsDialog`, with six pages. **Settings → Modem…** and **Settings → Program…** open it at the first and the second. **Save** keeps all pages, and a value that can't be used opens the page it is on.
+
+| Page | Has |
 |---|---|
-| **Modem** | Which modem, and that modem's own options. For the PK-232: port (default **9600 8N1**), wrap, XMIT enable on launch, Display Startup. For the PTC-II: port (default **9600 8N1**), highest Pactor level, audio levels. The other SCS modems have the same, with the USB ones at 115200 baud. For the DXP38: only the port, always 9600 8N1 |
-| **Program** | Line/Message commit, listen-on-start, debug log on/off, canned with-text strings, canned CQ + CQ repeat, FEC 200/Retries, OPPOLL |
+| **Modem** (`ModemPage`) | Which modem, and that modem's own options. For the PK-232: port (default **9600 8N1**), where lines wrap, **Switch XMIT Inhibit off** at each connect, and its startup text. For the PTC-II: port (default **9600 8N1**), highest Pactor level, audio levels. The other SCS modems have the same, with the USB ones at 115200 baud. For the DXP38: only the port, always 9600 8N1 |
+| **Station** | The two callsigns, the logging program, the list of stations on the air, the grid square |
+| **Connecting** | What happens when the program starts, and when a link starts |
+| **Chat** | The Enter key (Line/Message commit), what a changeover or disconnect sends first, times in the transcript |
+| **Canned text** | The CQ (`CqDialog`), the away message, and the texts for a changeover and a disconnect |
+| **Appearance** | Text size, buddy names, frequency unit, colors |
+
+A setting that is new in a release has a light green mark, and so has its page. The mark stays until the owner says that it can go (`Form`).
 
 **Files**
 
@@ -259,7 +268,7 @@ All of the files below are under `{jarDir}/config/` (see §3). Do not reintroduc
 | `pk232-pd-check.txt` | The PK-232's only. What the PD bug check found for each firmware fingerprint. Written at the first connect to each |
 | `debug-YYYYMMDD-HHMMSS.log` | Toggleable; new file each launch; no size limit/rotate; written only when enabled |
 
-**Debug log:** Program settings toggle; `DebugLog` opens `{jarDir}/config/debug-YYYYMMDD-HHMMSS.log` when enabled. Not a `logs/` directory.
+**Debug log:** a toggle in **Modem → Dev Tools → Debug settings…**; `DebugLog` opens `{jarDir}/config/debug-YYYYMMDD-HHMMSS.log` when enabled. Not a `logs/` directory.
 
 ---
 

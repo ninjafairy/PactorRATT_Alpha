@@ -10,7 +10,7 @@ The SCS PTC-II becomes the second modem, in its own driver package, as [`Modem_D
 
 Decided by the owner:
 
-1. **Hostmode.** The driver reads all the modem's settings in terminal mode, then enters Hostmode. A modem that is already in Hostmode is taken out of it first, read, and put back. Terminal mode is only for reading: every change goes through Hostmode. Once connected, the driver leaves Hostmode only on program exit and **TNC → Disconnect**.
+1. **Hostmode.** The driver reads all the modem's settings in terminal mode, then enters Hostmode. A modem that is already in Hostmode is taken out of it first, read, and put back. Terminal mode is only for reading: every change goes through Hostmode. Once connected, the driver leaves Hostmode only on program exit and **Modem → Disconnect**.
 2. **No branching on the modem.** Nothing about SCS outside `modem.ptc2`. The build check gets SCS commands and words too.
 3. **Restore.** Whatever the driver changes on the PTC-II is put back on exit and on Disconnect, the audio levels included. The one exception is the FEC repeat count, which can't be read and is left as it is.
 4. **Firmware.** Every PTC-II is taken to run the latest firmware, 4.1. No code for older ones.
@@ -190,11 +190,11 @@ What each button sends, all confirmed on the modems:
 | Call, long path | `C CALL`, `C !CALL` |
 | Cancel, Abort | `#DD`, repeated until the status shows that it is over |
 | Send | Text, up to 256 characters a packet |
-| CHO after traffic, Canned CHO | The text if any, then `%Q` |
-| Dump traffic & CHO NOW! | `%C`, `%Q` |
-| Disc. when finished, Canned text disc. | The text if any, then `D` |
-| Disconnect now, Emergency Disconnect | `%I` while IRS, `%C`, `D` |
-| Seize | `%I` |
+| Change over when sent, Canned changeover | The text if any, then `%Q` |
+| Change over now! | `%C`, `%Q` |
+| Disconnect when sent, Canned disconnect | The text if any, then `D` |
+| Disconnect now, Disconnect anyway | `%I` while IRS, `%C`, `D` |
+| Seize link | `%I` |
 | Listen on, off | `%L 1`, `%L 0` |
 | Send FEC, CQ | `#U *count`, `#U mode`, the text, `#D` |
 

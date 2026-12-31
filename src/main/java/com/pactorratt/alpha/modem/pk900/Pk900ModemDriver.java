@@ -185,7 +185,7 @@ final class Pk900ModemDriver implements ModemDriver {
                 },
                 firmware -> {
                     if (displayStartup) {
-                        prompts.notice("TNC Firmware / Hardware", firmware, FIRMWARE_NOTICE_SECONDS);
+                        prompts.notice("Modem firmware and hardware", firmware, FIRMWARE_NOTICE_SECONDS);
                     }
                 },
                 inTesting -> inTestingNotice(prompts, inTesting),
@@ -195,7 +195,7 @@ final class Pk900ModemDriver implements ModemDriver {
 
     /** What a connect shows for firmware that is still in testing. */
     static void inTestingNotice(ModemPrompts prompts, String firmware) {
-        prompts.notice("TNC compatibility", firmware + CompatResult.NOTIFY_BUGS_SUFFIX, IN_TESTING_NOTICE_SECONDS);
+        prompts.notice("Modem compatibility", firmware + CompatResult.NOTIFY_BUGS_SUFFIX, IN_TESTING_NOTICE_SECONDS);
     }
 
     /** The open Host session a tool can use, set up or not, or null. */
@@ -292,7 +292,7 @@ final class Pk900ModemDriver implements ModemDriver {
         String intro = label.isBlank() || label.equalsIgnoreCase("unknown")
                 ? ""
                 : label + " (fingerprint " + fingerprint + ").";
-        return prompts.confirm("TNC compatibility warning", intro, "Unknown TNC fingerprint " + fingerprint,
+        return prompts.confirm("Modem compatibility warning", intro, "Unknown modem fingerprint " + fingerprint,
                 "You may continue at your own risk.\n"
                         + "Please email the fingerprint to " + AppConfig.SUPPORT_EMAIL + ".\n"
                         + "Continue connecting?");
@@ -369,8 +369,8 @@ final class Pk900ModemDriver implements ModemDriver {
             if (stopped == Stopped.NO || stopped == Stopped.NO_ANSWER && sending) {
                 debugLog.info("The TNC may still be transmitting");
                 if (!programExit) {
-                    warnLater("The TNC may still be transmitting", "The TNC didn't confirm that it has stopped.\n"
-                            + "Look at the radio. If it is still transmitting, switch the TNC off.");
+                    warnLater("The modem may still be transmitting", "The modem didn't confirm that it has stopped.\n"
+                            + "Look at the radio. If it is still transmitting, switch the modem off.");
                 }
             }
         } finally {
@@ -493,10 +493,10 @@ final class Pk900ModemDriver implements ModemDriver {
                 // The link looks at every answer itself, and ends after two like this.
             }
             case LISTEN_OFF -> applyListen();
-            case ON_AIR -> warnLater("The TNC may be transmitting", (found.mode() == Mode.FEC ? "The TNC is sending FEC"
-                    : "The TNC is calling or linked") + ", and PactorRATT doesn't know why.\n"
-                    + "It may have missed a message from the TNC.\n"
-                    + "To stop it, use TNC → Disconnect, and look at the radio until it has stopped.");
+            case ON_AIR -> warnLater("The modem may be transmitting", (found.mode() == Mode.FEC ? "The modem is sending FEC"
+                    : "The modem is calling or linked") + ", and PactorRATT doesn't know why.\n"
+                    + "It may have missed a message from the modem.\n"
+                    + "To stop it, use Modem → Disconnect, and look at the radio until it has stopped.");
         }
         return CHECK_MS;
     }
@@ -534,7 +534,7 @@ final class Pk900ModemDriver implements ModemDriver {
         current.stop();
         gone.close();
         listener.connectionLost("it stopped answering." + (mayStillSend
-                ? "\nIt may still be transmitting. Look at the radio, and if it is, switch the TNC off."
+                ? "\nIt may still be transmitting. Look at the radio, and if it is, switch the modem off."
                 : "\nIs it switched on, and is the cable in?"));
     }
 
@@ -556,7 +556,7 @@ final class Pk900ModemDriver implements ModemDriver {
             }
             LinkState found = applyListen();
             if (on && found.mode() != Mode.STANDBY && found.mode() != Mode.LISTEN) {
-                throw new IOException("The TNC is not in Pactor standby.\nCurrent mode: "
+                throw new IOException("The modem is not in Pactor standby.\nCurrent mode: "
                         + (found.modeName() == null ? "unknown" : found.modeName()));
             }
         } catch (IOException | InterruptedException e) {
@@ -675,7 +675,7 @@ final class Pk900ModemDriver implements ModemDriver {
                     // Still a call, so that it can be cancelled.
                     if (e instanceof IOException failure) {
                         throw new StillSending(mustGiveWay() ? reason(failure)
-                                : "The TNC may still be calling. " + reason(failure));
+                                : "The modem may still be calling. " + reason(failure));
                     }
                     throw e;
                 }
@@ -705,8 +705,8 @@ final class Pk900ModemDriver implements ModemDriver {
             Pk900Link current = linkOrFail();
             Stopped stopped = stop(EnumSet.of(Mode.ARQ), false, this::mustGiveWay);
             if (stopped != Stopped.YES) {
-                throw new IOException(stopped == Stopped.NO ? "The TNC may still be calling."
-                        : "The TNC doesn't answer.");
+                throw new IOException(stopped == Stopped.NO ? "The modem may still be calling."
+                        : "The modem doesn't answer.");
             }
             current.abandoned();
         } finally {
@@ -833,7 +833,7 @@ final class Pk900ModemDriver implements ModemDriver {
     @Override
     public String sendFec(String text, Fec how) throws IOException, InterruptedException {
         if (!fec.allows(how)) {
-            throw new IOException("This TNC can't send FEC as " + how.label() + ".");
+            throw new IOException("This modem can't send FEC as " + how.label() + ".");
         }
         String command = how.equals(NORMAL) ? "PD" : "PD" + how.speed() / 100 + "," + how.times();
         byte[] data = data(text, CTRL_D);
@@ -852,7 +852,7 @@ final class Pk900ModemDriver implements ModemDriver {
             watchFecSoon();
             if (e instanceof IOException failure) {
                 throw new StillSending(mustGiveWay() ? reason(failure)
-                        : "The TNC may still be sending. Press Abort. " + reason(failure));
+                        : "The modem may still be sending. Press Abort. " + reason(failure));
             }
             throw e;
         } finally {
@@ -914,16 +914,16 @@ final class Pk900ModemDriver implements ModemDriver {
                 setTransmitInhibit(false);
                 pdBugResults.save(fingerprint, null);
             }
-            prompts.tell("New TNC firmware", "PactorRATT hasn't seen this TNC's firmware before (" + fingerprint + "),\n"
-                    + "so it will check how the TNC sends FEC. It does this once, and it takes up to 15 seconds.\n\n"
-                    + "Transmitting is blocked during the check, but the TNC still makes sound.\n"
+            prompts.tell("New modem firmware", "PactorRATT hasn't seen this modem's firmware before (" + fingerprint + "),\n"
+                    + "so it will check how the modem sends FEC. It does this once, and it takes up to 15 seconds.\n\n"
+                    + "Transmitting is blocked during the check, but the modem still makes sound.\n"
                     + "A radio keyed by VOX would transmit. If yours is, turn it off before you click OK.");
             PdBug.Verdict verdict = checkInhibited();
             learned(verdict);
-            prompts.notice("TNC firmware checked", switch (verdict) {
-                case BUG -> "This TNC ignores the FEC repeat count, as nearly all of them do.\n"
+            prompts.notice("Modem firmware checked", switch (verdict) {
+                case BUG -> "This modem ignores the FEC repeat count, as nearly all of them do.\n"
                         + "FEC has three choices: Fast, Normal and 200 baud.";
-                case OK -> "This TNC uses the FEC repeat count.\nFEC has two choices: Normal, and Custom to make your own.";
+                case OK -> "This modem uses the FEC repeat count.\nFEC has two choices: Normal, and Custom to make your own.";
                 case UNCLEAR -> "The check gave no clear answer, so FEC has Fast, Normal and 200 baud for now.\n"
                         + "It runs again at the next connect.";
             }, PD_RESULT_NOTICE_SECONDS);
@@ -1018,9 +1018,9 @@ final class Pk900ModemDriver implements ModemDriver {
                 action.unlock();
             }
             step.accept("Waiting for Traffic");
-            awaitReport(watch::awaitTraffic, PD_CHECK_TRAFFIC_MS, "The TNC didn't report that it was sending.");
+            awaitReport(watch::awaitTraffic, PD_CHECK_TRAFFIC_MS, "The modem didn't report that it was sending.");
             step.accept("Traffic");
-            awaitReport(watch::awaitIdle, PD_CHECK_IDLE_MS, "The TNC didn't report that it was done.");
+            awaitReport(watch::awaitIdle, PD_CHECK_IDLE_MS, "The modem didn't report that it was done.");
             debugLog.info("PD bug check: " + PdBug.verdict(watch.millis()) + ", " + watch.millis() + " ms");
             return watch.millis();
         } catch (IOException | InterruptedException | RuntimeException e) {
@@ -1029,7 +1029,7 @@ final class Pk900ModemDriver implements ModemDriver {
                 if (!stopFec() && !mustGiveWay()) {
                     debugLog.info("PD bug check: the TNC may still be sending");
                     if (e instanceof IOException failure) {
-                        throw new IOException("The TNC may still be sending. " + reason(failure));
+                        throw new IOException("The modem may still be sending. " + reason(failure));
                     }
                 }
             } finally {
@@ -1297,7 +1297,7 @@ final class Pk900ModemDriver implements ModemDriver {
             String has = settings.change(key, wanted);
             learnOnAir(settings.now());
             if (wanted != null && !wanted.equals(Setting.first(has))) {
-                throw new IOException("the TNC didn't take it, and has " + has + ".");
+                throw new IOException("the modem didn't take it, and has " + has + ".");
             }
             if (key.equals(Setting.CALL_SECONDS)) {
                 type.calls(has);
@@ -1414,7 +1414,7 @@ final class Pk900ModemDriver implements ModemDriver {
                 throw refused(command, response);
             }
             if (now != null && now != wanted) {
-                throw new IOException("TNC " + name + " is still " + (now ? "ON" : "OFF") + " after " + command + ".");
+                throw new IOException("The modem's " + name + " is still " + (now ? "ON" : "OFF") + " after " + command + ".");
             }
             debugLog.info(name + " " + (wanted ? "ON" : "OFF") + " (" + command + ")");
         } finally {
@@ -1454,7 +1454,7 @@ final class Pk900ModemDriver implements ModemDriver {
 
     private void stopIfAborting() throws IOException {
         if (closing) {
-            throw new IOException("TNC not connected.");
+            throw new IOException("The modem is not connected.");
         }
         if (aborting) {
             throw new IOException("stopped by Abort.");
@@ -1469,7 +1469,7 @@ final class Pk900ModemDriver implements ModemDriver {
     private HostSession open() throws IOException {
         HostSession open = session;
         if (open == null || !open.isOpen()) {
-            throw new IOException("TNC not connected.");
+            throw new IOException("The modem is not connected.");
         }
         return open;
     }
@@ -1477,7 +1477,7 @@ final class Pk900ModemDriver implements ModemDriver {
     private Pk900Link linkOrFail() throws IOException {
         Pk900Link current = link;
         if (current == null) {
-            throw new IOException("TNC not connected.");
+            throw new IOException("The modem is not connected.");
         }
         return current;
     }

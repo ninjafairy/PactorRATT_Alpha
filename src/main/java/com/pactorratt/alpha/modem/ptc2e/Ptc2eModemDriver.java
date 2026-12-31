@@ -293,7 +293,7 @@ final class Ptc2eModemDriver implements ModemDriver {
     private static boolean confirmModel(ModemPrompts prompts, String model) throws InterruptedException {
         return prompts.confirm("Modem not tested", model == null
                         ? "This modem doesn't say which SCS modem it is." : "This is an SCS " + model + ".", "",
-                "PactorRATT has only been tested with the PTC-IIe and the PTC-IIe. Others may work much the same.\n"
+                "PactorRATT has only been tested with the PTC-II and the PTC-IIe. Others may work much the same.\n"
                         + "Continue connecting at your own risk?");
     }
 

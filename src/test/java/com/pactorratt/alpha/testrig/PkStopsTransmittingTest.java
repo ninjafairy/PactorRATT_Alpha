@@ -234,7 +234,7 @@ class PkStopsTransmittingTest {
         ignored = Integer.MAX_VALUE;
         IOException e = assertThrows(IOException.class, () -> driver.sendFec("CQ", NORMAL));
         assertInstanceOf(StillSending.class, e);
-        assertTrue(e.getMessage().startsWith("The TNC may still be sending. Press Abort."), e.getMessage());
+        assertTrue(e.getMessage().startsWith("The modem may still be sending. Press Abort."), e.getMessage());
         Thread.sleep(1200);
         assertEquals(List.of(), heard.only("fec"));
 
@@ -323,7 +323,7 @@ class PkStopsTransmittingTest {
         ignored = Integer.MAX_VALUE;
         IOException e = assertThrows(IOException.class, () -> driver.call("N0BBB", false));
         assertInstanceOf(StillSending.class, e);
-        assertTrue(e.getMessage().startsWith("The TNC may still be calling."), e.getMessage());
+        assertTrue(e.getMessage().startsWith("The modem may still be calling."), e.getMessage());
         ignored = 0;
         driver.cancelCall();
         assertEquals("Pt", mode);
@@ -365,7 +365,7 @@ class PkStopsTransmittingTest {
         connect(which);
         driver.call("N0BBB", false);
         ignored = Integer.MAX_VALUE;
-        assertEquals("The TNC may still be calling.",
+        assertEquals("The modem may still be calling.",
                 assertThrows(IOException.class, driver::cancelCall).getMessage());
         // A real one needed two to leave FEC.
         ignored = 1;
@@ -380,7 +380,7 @@ class PkStopsTransmittingTest {
         driver.call("N0BBB", false);
         tnc.forget();
         lost.putAll(Map.of("TC", 9, "RC", 9, "OP", 99));
-        assertEquals("The TNC doesn't answer.", assertThrows(IOException.class, driver::cancelCall).getMessage());
+        assertEquals("The modem doesn't answer.", assertThrows(IOException.class, driver::cancelCall).getMessage());
         assertEquals(List.of("TC", "RC"), sent());
     }
 

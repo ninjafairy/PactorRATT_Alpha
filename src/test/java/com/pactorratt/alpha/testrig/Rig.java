@@ -264,8 +264,8 @@ final class Rig {
         disconnect(s);
         Files.delete(ConfigStore.configDir(s.folder).resolve(PdBugResults.FILE_NAME));
         pressConnect(s);
-        s.waitFor("the message about the check", 60, state -> state.dialogs().contains("New TNC firmware"));
-        s.press("dialog:New TNC firmware", "OK");
+        s.waitFor("the message about the check", 60, state -> state.dialogs().contains("New modem firmware"));
+        s.press("dialog:New modem firmware", "OK");
         s.waitFor("TNC connection", 90, Station.State::connected);
         s.waitFor("the result closed by itself", 20, state -> state.dialogs().isEmpty());
         s.expect("transmitting allowed again", state -> !state.flag("xmitInhibited"));
@@ -274,7 +274,7 @@ final class Rig {
 
     /** Presses Connect. The first time, a modem nobody has tried on a real one yet needs the user's OK. */
     void pressConnect(Station s) {
-        s.menu("TNC", "Connect");
+        s.menu("Modem", "Connect");
         if (!(s == a ? modemA : modemB).type.tested() && agreed.add(s)) {
             s.waitFor("the question about an untested modem", 20, state -> state.dialogs().contains("Untested modem"));
             s.press("dialog:Untested modem", "Yes");
@@ -319,7 +319,7 @@ final class Rig {
     }
 
     void disconnect(Station s) {
-        s.menu("TNC", "Disconnect");
+        s.menu("Modem", "Disconnect");
         s.waitFor("TNC disconnect", 20, state -> !state.flag("connected") && !state.flag("busy"));
         settle(s);
     }
@@ -327,7 +327,7 @@ final class Rig {
     void listen(Station s, boolean on) {
         boolean now = s.state().window("fec") != null;
         if (on && !now) {
-            s.press("main", "FEC/Monitor");
+            s.press("main", "Monitor (FEC)");
             s.waitFor("FEC window", 20, state -> state.window("fec") != null);
             // The SCS modems say so. A PK-232 says that it is phasing, and a DXP38 nothing.
             if ((s == a ? modemA : modemB).id.matches("ptc.*|dragon")) {
@@ -342,7 +342,7 @@ final class Rig {
 
     void startCall(Station from, String call) {
         from.type("main", "callsign", call);
-        from.press("main", "Begin ARQ");
+        from.press("main", "Call (ARQ)");
     }
 
     /** Calls and waits until both sides show the link and know who is sending. */
@@ -356,9 +356,10 @@ final class Rig {
         settle(to);
     }
 
+    /** Types it and sends it. */
     void send(Station s, String window, String text) {
         s.type(window, "compose", text);
-        s.press(window, "Send");
+        s.press(window, window.equals("fec") ? "Send FEC" : "Send");
     }
 
     void waitForText(Station s, String window, String text) {

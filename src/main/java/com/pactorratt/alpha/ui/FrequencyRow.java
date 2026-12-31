@@ -12,10 +12,10 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
@@ -32,6 +32,7 @@ import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -56,11 +57,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The dial frequency under the Begin ARQ row: large text that becomes a box when clicked, the band,
+ * The dial frequency under the Call button: large text that becomes a box when clicked, the band,
  * and a menu of favorites.
  *
  * <p>Only Enter accepts a typed number. Esc, a click anywhere else, or switching windows discards it.
- * The wheel changes the digit under the pointer. Nothing here depends on the TNC, so nothing here is
+ * The wheel changes the digit under the pointer. Nothing here depends on the modem, so nothing here is
  * ever disabled with it.
  */
 final class FrequencyRow extends JPanel {
@@ -92,8 +93,7 @@ final class FrequencyRow extends JPanel {
     FrequencyRow(AppController app) {
         this.app = app;
         setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
-        setBackground(UiColors.PANEL_BG);
-        setBorder(BorderFactory.createEmptyBorder(4, 5, 4, 5));
+        setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
         setAlignmentX(Component.LEFT_ALIGNMENT);
 
         Font font = bandLabel.getFont().deriveFont(Font.BOLD, TEXT_SIZE);
@@ -112,6 +112,8 @@ final class FrequencyRow extends JPanel {
 
         bandLabel.setFont(bandLabel.getFont().deriveFont(Font.BOLD));
         favoritesButton.setMargin(new Insets(2, 4, 2, 4));
+        favoritesButton.setPreferredSize(new Dimension(22, 18));
+        Look.fix(favoritesButton);
         favoritesButton.setToolTipText("Favorite frequencies");
         favoritesButton.getAccessibleContext().setAccessibleName("Favorite frequencies");
         favoritesButton.addActionListener(e -> showFavorites());
@@ -143,6 +145,13 @@ final class FrequencyRow extends JPanel {
     @Override
     public Dimension getMaximumSize() {
         return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+    }
+
+    /** The digits line up with the rows above and below, and not the frame that is around them while one is typed. */
+    @Override
+    public void setBounds(int x, int y, int width, int height) {
+        int frame = box.getInsets().left;
+        super.setBounds(x - frame, y, width + frame, height);
     }
 
     /** Shows the current frequency and unit. An open box keeps what is being typed. EDT. */
@@ -187,7 +196,7 @@ final class FrequencyRow extends JPanel {
      * Back to plain text, dropping whatever was typed.
      *
      * @param keepFocus put the focus on the readout. Left alone, Swing would pass it to some other
-     *                  control, where a second Enter could press a button such as Begin ARQ.
+     *                  control, where a second Enter could press a button such as Call.
      */
     private void closeBox(boolean keepFocus) {
         if (!editing) {
@@ -229,7 +238,7 @@ final class FrequencyRow extends JPanel {
         Window to = opposite instanceof Window window ? window
                 : opposite == null ? null : SwingUtilities.getWindowAncestor(opposite);
         if (to != null && knownWindows.add(to)) {
-            // PactorRATT opened this window, such as FEC once the TNC connects. Typing can go on after.
+            // PactorRATT opened this window, such as FEC once the modem connects. Typing can go on after.
             return;
         }
         closeBox(to != own);
@@ -297,15 +306,23 @@ final class FrequencyRow extends JPanel {
     }
 
     private void addFavorite(Frequency frequency, String savedName) {
-        String name = savedName;
-        while (true) {
-            name = (String) JOptionPane.showInputDialog(SwingUtilities.getWindowAncestor(this),
-                    "Name for " + frequency.label(unit()) + " (optional):", "Add favorite frequency",
-                    JOptionPane.PLAIN_MESSAGE, null, null, name);
-            if (name == null || !warn(app.saveFavoriteFrequency(frequency, name))) {
-                return;
+        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Add favorite frequency",
+                Dialog.ModalityType.APPLICATION_MODAL);
+        JTextField name = new JTextField(savedName, 24);
+        Form form = new Form(76);
+        form.row("Frequency", null, new JLabel(frequency.label(unit())));
+        form.wide("Name", "Shown beside the frequency. Can stay empty.", name);
+        dialog.setLayout(new BorderLayout());
+        dialog.add(form, BorderLayout.CENTER);
+        dialog.add(Look.buttons(dialog, null, Look.button("Save", () -> {
+            if (!warn(app.saveFavoriteFrequency(frequency, name.getText()))) {
+                dialog.dispose();
             }
-        }
+        }), Look.button("Cancel", dialog::dispose)), BorderLayout.SOUTH);
+        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        dialog.setResizable(false);
+        Look.finish(dialog, SwingUtilities.getWindowAncestor(this));
+        dialog.setVisible(true);
     }
 
     /** Shows {@code warning} unless it is null. True when there was one. */
@@ -313,8 +330,7 @@ final class FrequencyRow extends JPanel {
         if (warning == null) {
             return false;
         }
-        JOptionPane.showMessageDialog(SwingUtilities.getWindowAncestor(this), warning,
-                "Favorite frequencies", JOptionPane.WARNING_MESSAGE);
+        Popups.warn(this, "Favorite frequencies", warning);
         return true;
     }
 

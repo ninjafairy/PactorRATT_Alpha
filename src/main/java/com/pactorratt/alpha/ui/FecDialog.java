@@ -3,7 +3,6 @@ package com.pactorratt.alpha.ui;
 import com.pactorratt.alpha.modem.Fec;
 import com.pactorratt.alpha.modem.FecAbility;
 
-import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -12,7 +11,6 @@ import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
@@ -55,7 +53,7 @@ final class FecDialog extends JDialog {
         rows = List.of(level, speed, cycle, times);
 
         JPanel form = new JPanel(new GridBagLayout());
-        form.setBorder(new EmptyBorder(12, 14, 4, 14));
+        form.setBorder(new EmptyBorder(Look.EDGE, Look.EDGE, 4, Look.EDGE));
         for (int i = 0; i < rows.size(); i++) {
             rows.get(i).addTo(form, i);
         }
@@ -70,22 +68,15 @@ final class FecDialog extends JDialog {
         wide.insets = new Insets(2, 0, 4, 0);
         form.add(new JLabel("More repeats take longer, but more of them get through."), wide);
 
-        JButton cancel = new JButton("Cancel");
-        cancel.addActionListener(e -> dispose());
-        JButton ok = new JButton("OK");
-        ok.addActionListener(e -> {
-            made = shown();
-            dispose();
-        });
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttons.add(cancel);
-        buttons.add(ok);
-
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout());
         add(form, BorderLayout.CENTER);
-        add(buttons, BorderLayout.SOUTH);
-        getRootPane().setDefaultButton(ok);
+        add(Look.buttons(this, null, Look.button("Save", () -> {
+            made = shown();
+            dispose();
+        }), Look.button("Cancel", this::dispose)), BorderLayout.SOUTH);
+        Look.icon(this);
+        Look.closeOnEsc(this);
         fill(now);
         rows.forEach(row -> row.list.addActionListener(e -> {
             if (!filling) {

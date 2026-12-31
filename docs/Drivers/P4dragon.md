@@ -79,14 +79,14 @@ The log is `config\modems\P4dragon\log-….txt`. `TX` and `RX` lines are bytes, 
 No radio for steps 1 to 7: unplug it, or switch it off. After the last step, send the newest log.
 
 1. Under **Settings → Modem…**, pick **SCS P4dragon** and its COM port. Leave the speed at 829440.
-2. **TNC → Connect**. The main window should show your callsign as the modem has it.
-3. In **TNC → Dev Tools → Debug Monitor…**, send the command `#TXDELAY 9`.
-4. **TNC → Disconnect**. The log now shows whether the command worked, and the modem gets its own value back.
-5. **TNC → Connect** again.
+2. **Modem → Connect**. The main window should show your callsign as the modem has it.
+3. In **Modem → Dev Tools → Debug Monitor…**, send the command `#TXDELAY 9`.
+4. **Modem → Disconnect**. The log now shows whether the command worked, and the modem gets its own value back.
+5. **Modem → Connect** again.
 6. Send a short text with FEC, Normal. Watch whether the modem sends it and then stops.
 7. Send a long text with FEC, and press **Abort** while it goes out. The modem should stop at once.
 8. With the radio on, call a station you have arranged this with.
 9. Send text both ways, with a changeover each way. Note the speed the window shows and the one on the modem's display.
-10. End the link with **Disc. when finished**.
+10. End the link with **Disconnect when sent**.
 
 If all that works, one more: set **Highest Pactor level** to Pactor-III under **Settings → Modem…** and connect. A message comes only if the modem didn't take it.

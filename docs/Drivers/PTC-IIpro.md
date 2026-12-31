@@ -10,7 +10,7 @@ Its Hostmode chapter is the PTC-II's but for a few words. So the driver talks to
 
 | Action | Sent |
 |---|---|
-| Disconnect from the TNC menu, program exit | `#DD` if it is sending, `%L 0` if it is listening, `JHOST0`. At the prompt, each setting that was changed is read, gets the modem's own value, and is read again. After a macro or Debug Monitor command that may have changed a setting, all 63 are read first |
+| Disconnect from the Modem menu, program exit | `#DD` if it is sending, `%L 0` if it is listening, `JHOST0`. At the prompt, each setting that was changed is read, gets the modem's own value, and is read again. After a macro or Debug Monitor command that may have changed a setting, all 63 are read first |
 
 The PTC-II's and PTC-IIe's drivers put the settings back before they leave Hostmode. This one looks first, because Hostmode says OK to everything: only the prompt shows whether a change made there worked. The log has a line for each, such as `After Hostmode, CMSG is 0, as it was set`.
 
@@ -69,11 +69,11 @@ Steps 1 to 9 put nothing on the air, because no radio is connected.
 
 1. Unplug the radio's cable from the modem, then switch the modem on.
 2. Under **Settings → Modem…**, pick **SCS PTC-IIpro (untested)** and its COM port, and save.
-3. **TNC → Connect**, and answer **Yes**. It should be connected within 10 seconds.
-4. In **TNC → Dev Tools → Debug Monitor…**, type `#BRIGHTN 1` under **Command** and press **Send**. The modem's display should get dimmer at once. If it is dim already, type `#BRIGHTN 7`.
+3. **Modem → Connect**, and answer **Yes**. It should be connected within 10 seconds.
+4. In **Modem → Dev Tools → Debug Monitor…**, type `#BRIGHTN 1` under **Command** and press **Send**. The modem's display should get dimmer at once. If it is dim already, type `#BRIGHTN 7`.
 5. Send `#TXDELAY 9` the same way. Nothing shows, but the log will say whether it worked.
-6. Click **FEC/Monitor**, type TEST in that window, and press **Send**, then **Send FEC**. The modem's **Send** light should come on for some seconds.
-7. Put N0CALL in the **Callsign** box and press **Begin ARQ**. The display should show `CON>N0CALL`. After 10 seconds press **Abort**, and that should go away.
-8. **TNC → Disconnect**. Within 10 seconds the display should get as bright as it was at first.
-9. **TNC → Dev Tools → Open modem log folder**, and send the newest `log-….txt`, whether it all worked or not.
+6. Click **Monitor (FEC)**, type TEST in that window, and press **Send FEC**. The modem's **Send** light should come on for some seconds.
+7. Put N0CALL in the **Callsign** box and press **Call (ARQ)**. The display should show `CON>N0CALL`. After 10 seconds press **Abort**, and that should go away.
+8. **Modem → Disconnect**. Within 10 seconds the display should get as bright as it was at first.
+9. **Modem → Dev Tools → Open modem log folder**, and send the newest `log-….txt`, whether it all worked or not.
 10. Only if it did: connect the radio, chat with someone who knows about the test, disconnect, and send that log too.

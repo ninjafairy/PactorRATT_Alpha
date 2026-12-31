@@ -9,7 +9,7 @@ import com.pactorratt.alpha.onair.ReportServer;
 import com.pactorratt.alpha.radio.Frequency;
 import com.pactorratt.alpha.ui.ConnectionWindow;
 import com.pactorratt.alpha.ui.MainWindow;
-import com.pactorratt.alpha.ui.ProgramSettingsDialog;
+import com.pactorratt.alpha.ui.SettingsDialog;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,7 +19,6 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.swing.AbstractButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
@@ -50,6 +49,8 @@ class OnAirReportsTest {
 
     @TempDir
     Path folder;
+    private static final String REPORTS = "Show me on the list of stations on the air";
+
     private final FakeModem fake = FakeModem.able("fake");
     private final AppConfig config = new AppConfig();
     private final List<JsonObject> got = new CopyOnWriteArrayList<>();
@@ -185,16 +186,18 @@ class OnAirReportsTest {
     void theSettingsWindowAsksForTheGridSquare() throws Exception {
         start(false);
         config.setGridSquare("");
-        ProgramSettingsDialog settings = openSettings();
-        AbstractButton box = button(settings, "Enable on-air reports");
+        SettingsDialog settings = openSettings();
+        AbstractButton box = button(settings, REPORTS);
         JTextField grid = field(settings, "Grid square");
         assertFalse(box.isSelected());
-        assertFalse(grid.isShowing());
+        // Always there, so that the user sees what the reports need.
+        assertTrue(grid.isShowing());
+        assertFalse(grid.isEnabled());
         onEdt(() -> {
             box.doClick(0);
             return null;
         });
-        await(grid::isShowing);
+        await(grid::isEnabled);
 
         for (String wrong : new String[] {"", "ZZ22"}) {
             onEdt(() -> {
@@ -202,12 +205,12 @@ class OnAirReportsTest {
                 return null;
             });
             SwingUtilities.invokeLater(() -> button(settings, "Save").doClick(0));
-            await(() -> dialog("On-air reports") != null);
+            await(() -> dialog("Grid square") != null);
             onEdt(() -> {
-                button(dialog("On-air reports"), "OK").doClick(0);
+                button(dialog("Grid square"), "OK").doClick(0);
                 return null;
             });
-            await(() -> dialog("On-air reports") == null);
+            await(() -> dialog("Grid square") == null);
             assertTrue(settings.isShowing());
             assertFalse(config.isOnAirReports());
         }
@@ -223,13 +226,13 @@ class OnAirReportsTest {
         assertEquals(config.getStationId(), expect(1, "Idle", "14089.5").get("station").getAsString());
 
         // Off again: QRT at once, and the grid square stays for the next time.
-        ProgramSettingsDialog again = openSettings();
-        assertTrue(field(again, "Grid square").isShowing());
+        SettingsDialog again = openSettings();
+        assertTrue(field(again, "Grid square").isEnabled());
         onEdt(() -> {
-            button(again, "Enable on-air reports").doClick(0);
+            button(again, REPORTS).doClick(0);
             return null;
         });
-        await(() -> !field(again, "Grid square").isShowing());
+        await(() -> !field(again, "Grid square").isEnabled());
         onEdt(() -> {
             button(again, "Save").doClick(0);
             return null;
@@ -305,8 +308,8 @@ class OnAirReportsTest {
         assertEquals(3, got.size());
     }
 
-    private ProgramSettingsDialog openSettings() throws Exception {
-        ProgramSettingsDialog made = onEdt(() -> new ProgramSettingsDialog(main, app));
+    private SettingsDialog openSettings() throws Exception {
+        SettingsDialog made = onEdt(() -> new SettingsDialog(main, app, SettingsDialog.Page.STATION));
         SwingUtilities.invokeLater(() -> made.setVisible(true));
         await(made::isShowing);
         return made;
@@ -314,8 +317,7 @@ class OnAirReportsTest {
 
     private static JDialog dialog(String title) {
         return Stream.of(Window.getWindows())
-                .filter(w -> w instanceof JDialog d && d.isShowing() && title.equals(d.getTitle())
-                        && all(d).anyMatch(c -> c instanceof JOptionPane))
+                .filter(w -> w instanceof JDialog d && d.isShowing() && title.equals(d.getTitle()))
                 .map(JDialog.class::cast).findFirst().orElse(null);
     }
 

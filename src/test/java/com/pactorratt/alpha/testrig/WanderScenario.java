@@ -128,7 +128,7 @@ final class WanderScenario {
         Station.sleep(after);
         s.press("dialog:Calling", "Abort");
         s.waitFor("Calling window closed", 30, state -> !state.dialogs().contains("Calling"));
-        s.waitFor("Begin ARQ again", 30, state -> state.button("main", "Begin ARQ").startsWith("on"));
+        s.waitFor("Begin ARQ again", 30, state -> state.button("main", "Call (ARQ)").startsWith("on"));
     }
 
     private void fec(Station from) {
@@ -142,7 +142,6 @@ final class WanderScenario {
         boolean aborted = dice.nextInt(4) == 0;
         move(from.name + " sends " + sent.size() + " lines of FEC" + (aborted ? " and aborts" : ""));
         r.send(from, "fec", text(sent));
-        from.press("fec", "Send FEC");
         from.waitFor("FEC on the air", 20, state -> state.flag("fecSending"));
         if (aborted) {
             Station.sleep(500 + dice.nextInt(5_000));
@@ -182,7 +181,7 @@ final class WanderScenario {
         arrived(r.b, fromA, r.secs(5, 20));
         for (Station s : List.of(r.a, r.b)) {
             boolean listened = s == r.a ? listenedA : listenedB;
-            s.waitFor("Begin ARQ again", 30, state -> state.button("main", "Begin ARQ").startsWith("on"));
+            s.waitFor("Begin ARQ again", 30, state -> state.button("main", "Call (ARQ)").startsWith("on"));
             if (listened) {
                 s.waitFor("Listen back on", 30, state -> state.json().get("mode").getAsString().equals("LISTEN"));
             }
@@ -208,36 +207,36 @@ final class WanderScenario {
             case 4 -> {
                 say(iss);
                 say(irs);
-                changeover(iss, "CHO after traffic");
+                changeover(iss, "Change over when sent");
             }
             case 5 -> {
                 Line last = line(iss);
                 from(iss).add(last);
                 move(iss.name + " leaves a line in Compose");
                 iss.type("arq", "compose", last.text);
-                changeover(iss, "CHO after traffic");
+                changeover(iss, "Change over when sent");
             }
-            case 6 -> changeover(iss, "Canned CHO");
+            case 6 -> changeover(iss, "Canned changeover");
             case 7 -> {
                 if (dice.nextBoolean()) {
                     say(iss);
                 }
                 losesWhatIsLeft(iss);
-                changeover(iss, "Dump traffic & CHO NOW!");
+                changeover(iss, "Change over now!");
             }
             case 8 -> {
                 losesWhatIsLeft(iss);
-                changeover(irs, "Seize");
+                changeover(irs, "Seize link");
             }
             default -> {
                 // Both at once: each may win, but in the end they have to agree.
                 // With nothing left to send, the changeover comes at once.
                 allArrived(irs, from(iss));
                 move("both at once:");
-                press(iss, "CHO after traffic");
+                press(iss, "Change over when sent");
                 Station.sleep(dice.nextInt(2_500));
-                if (irs.state().button("arq", "Seize").startsWith("on")) {
-                    press(irs, "Seize");
+                if (irs.state().button("arq", "Seize link").startsWith("on")) {
+                    press(irs, "Seize link");
                 }
                 return whoSends();
             }
@@ -268,11 +267,11 @@ final class WanderScenario {
                 from(iss).add(last);
                 iss.type("arq", "compose", last.text);
                 losesWhatIsLeft(irs);
-                press(iss, "Disc. when finished");
+                press(iss, "Disconnect when sent");
             }
             case 2 -> {
                 losesWhatIsLeft(irs);
-                press(iss, "Canned text disc.");
+                press(iss, "Canned disconnect");
             }
             case 3, 4 -> {
                 losesWhatIsLeft(iss);
@@ -282,7 +281,7 @@ final class WanderScenario {
             case 5 -> {
                 losesWhatIsLeft(iss);
                 losesWhatIsLeft(irs);
-                press(any(), "Disconnect");
+                press(any(), "Disconnect anyway");
             }
             case 6 -> {
                 losesWhatIsLeft(iss);

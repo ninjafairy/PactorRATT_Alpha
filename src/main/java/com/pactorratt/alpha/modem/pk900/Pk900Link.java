@@ -127,7 +127,7 @@ final class Pk900Link {
         if (calling) {
             news++;
             calling = false;
-            listener.callFailed("The TNC has stopped calling (no $50 Timeout)");
+            listener.callFailed("The modem has stopped calling (no $50 Timeout)");
             freed.run();
         }
     }

@@ -276,7 +276,7 @@ def generate_assets() -> None:
         [
             ("Operator", "You", False),
             ("PactorRATT", "The program", False),
-            ("PK-232", "The TNC", False),
+            ("PK-232", "The modem", False),
             ("Radio", "On the air", True),
         ],
         ["uses", "COM port", "keys"],
@@ -293,9 +293,9 @@ def generate_assets() -> None:
     draw_path_strip(
         ASSETS / "quickstart-fec-steps.png",
         [
-            ("Connect", "TNC session", False),
-            ("FEC/Monitor", "Open PtR FEC", False),
-            ("Compose", "Type, then Enter", False),
+            ("Connect", "To the modem", False),
+            ("Monitor (FEC)", "Open the window", False),
+            ("Compose", "Type your text", False),
             ("Send FEC", "On the air", True),
         ],
         None,
@@ -313,7 +313,7 @@ def generate_assets() -> None:
         ASSETS / "quickstart-arq-steps.png",
         [
             ("Callsign", "Other station", False),
-            ("Begin ARQ", "Place the call", False),
+            ("Call (ARQ)", "Place the call", False),
             ("Connected", "Link is up", False),
             ("IRS / ISS", "Receive or send", False),
             ("Changeover", "or disconnect", True),
@@ -915,6 +915,9 @@ def parse_markdown(text: str, styles) -> list:
                 break
             para.append(nxt)
             i += 1
+        if para[-1].endswith(":") and not (flow and isinstance(flow[-1], Heading)):
+            # What it announces starts on the same page. A heading above has seen to that already.
+            flow.append(CondPageBreak(60))
         flow.append(Paragraph(inline(" ".join(para)), styles["body"]))
     return flow
 
@@ -1089,14 +1092,14 @@ def check_text(path: Path, version: str) -> None:
         parts.append(page.extract_text() or "")
     blob = "\n".join(parts)
     required = [
-        "FEC/Monitor",
-        "Begin ARQ",
+        "Monitor (FEC)",
+        "Call (ARQ)",
         "Buddies",
-        "TNC → Connect",
+        "Modem → Connect",
         "File → Exit",
-        "Dont break my stuff",
+        "break my stuff",
         "Risk it for the Biscuit",
-        "Disc. when finished",
+        "Disconnect when sent",
         "Contents",
         "Quickstart",
         version,
@@ -1160,6 +1163,8 @@ def build(qa: bool = False) -> None:
     story = [
         NextPageTemplate("body"),
         PageBreak(),
+        # Shows nothing. At the end it would get an empty page when the last one is full.
+        sync,
         Paragraph("Contents", styles["contents"]),
         AccentRule(),
         Spacer(1, 6),
@@ -1168,7 +1173,6 @@ def build(qa: bool = False) -> None:
         Spacer(1, 8),
     ]
     story.extend(body)
-    story.append(sync)
 
     frame = Frame(
         LEFT,

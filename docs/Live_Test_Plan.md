@@ -38,7 +38,7 @@ The 7.0a on the first port, the 7.2 on the second.
 |---|---|---|---|
 | 1 | Each by itself: settings, crash, backup | 2 to 3 min | Since 2026-12-30: `N0AAA-7` and `N0AAA/P` stay in the TNC through all of it, and part 9 puts its own callsigns back |
 | 2 | All 44 scenarios against the recordings, both ways round | 38 min | Any difference. Seven are expected, because the recordings are from when PactorRATT still put the TNC's own `MYPTCALL` back: `connect`, `connect-init-lines`, `connect-cancel`, `connect-first-time`, `program-exit`, `exit-linked-iss` and `exit-linked-irs`. In these, `Mf` is no longer sent at disconnect and at the next connect, and simulated TNCs show nothing else. If real ones don't either, record the seven again, in both baselines. The other 37 should be the same: the 15-second check only asks with `OP`, which the comparison leaves out |
-| 3 | A link of 6 minutes, a long FEC, text left over after a broken link, and TNC → Disconnect while sending | 15 min | These last long enough for the 15-second check to come up. It must not disturb them, and no "doesn't know why" warning may appear |
+| 3 | A link of 6 minutes, a long FEC, text left over after a broken link, and Modem → Disconnect while sending | 15 min | These last long enough for the 15-second check to come up. It must not disturb them, and no "doesn't know why" warning may appear |
 | 4 | Three scenarios with on-air reports on | 2 min | The TNC gets the same commands |
 | 5 | The five `try-…` settings, both ways round | About 12 min | The table below |
 | 6 | A [random mix](Test_Rig.md#a-random-mix) of calls, text, changeovers, FEC and endings, half an hour each way round, then [CHO and Seize at the same moment](Test_Rig.md#a-random-mix) for 15 minutes. **Never run on a PK-232** | 1 h 15 min | Any round that failed. The PK drivers don't have the [changeover fix](PTC-II_Plan.md#when-both-stations-change-over-at-once) of the SCS drivers, because nobody knows yet whether these TNCs need it. A link that timed out in the middle of a long text is the known one, below |
@@ -78,7 +78,7 @@ In case that fails too: the PTC-II has 31 and 30, the PTC-IIe 4 and 5 since its 
 |---|---|---|---|
 | 1 | Each by itself, one after the other: settings, crash, FEC, calls, and `MAXERR` 255 | 20 min | The call with `MAXERR` 255 has to end by itself, after about 6 minutes |
 | 2 | All 35 scenarios against the recordings, both ways round | 27 min | Any difference. None is expected while the PTC-IIe has its factory settings, as in the recordings ([which count](Test_Rig.md#ptc-ii)) |
-| 3 | Text left over after a broken link, TNC → Disconnect while sending, and a long FEC | 19 min | The next station must not get the old text |
+| 3 | Text left over after a broken link, Modem → Disconnect while sending, and a long FEC | 19 min | The next station must not get the old text |
 | 4 | `TONES` 0, 1, 3, 4 and 5, and calls right after one that nobody answered | 9 min | The driver now sets `TONES` 4 itself |
 | 5 | Three scenarios with on-air reports on | 2 min | The modem gets the same commands |
 | 6 | The `try-…` settings, both ways round | 25 min | The table below |
@@ -168,7 +168,7 @@ Run without `try-chobell`, and with `CHOBELL` 0 on both. The PTC-IIe had its fac
 |---|---|
 | 1 | 58 of 58 on both. The call with `MAXERR` 255 ended by itself |
 | 2 | 29 of 35 the same as in the recordings of 2026-12-23, both ways round. The other 6 worked, but sent something else at connect, disconnect or the first call. All of it comes from the first fix below and from the PTC-IIe's factory settings, so there are [new recordings](Test_Rig.md#ptc-ii) |
-| 3 | Passed. No PTC keeps text for the next station, so the SCS drivers don't need the PK drivers' fix. TNC → Disconnect stops a call or FEC first |
+| 3 | Passed. No PTC keeps text for the next station, so the SCS drivers don't need the PK drivers' fix. Modem → Disconnect stops a call or FEC first |
 | 4, 5 | Passed. `TONES` 0, 1, 3, 4 and 5, and all reports in the right format |
 | 6 | All passed, both ways round. The table below |
 | 7 | Failed at first, passes with the second fix below |
@@ -205,7 +205,7 @@ All seven SCS drivers had this. Now Listen is switched off at the prompt before 
 | `try-hcr` | The link changes over at the empty line. The rest of the text stays, and goes out at the next turn |
 | `try-pduplex` | The buttons follow |
 | `try-remote`, `try-box` | The modem answers `VERSION`, `DIR` and `CSD 9` by itself, and all of it shows at the other station. The PTC-IIe only shows its value for `CSD 9`, and doesn't change it. With `BOX` it asks `next?` after each |
-| `try-reset` | "The connection to the TNC was lost: the PTC-II has restarted. The station you were linked with may have done that. Connect again." Connecting again works |
+| `try-reset` | "The connection to the modem was lost: the PTC-II has restarted. The station you were linked with may have done that. Connect again." Connecting again works |
 | `try-trx` | `TRX L` lists no channels. Only with the PTC-II as station A |
 | `try-tones-2`, `try-phase` | Links and FEC worked |
 | `try-chobell` | No odd character in the chat, with the PTC-II as station A, in an earlier run that night. Not run with the PTC-IIe as station A, because the owner wanted no more tests with the bell that night |
@@ -220,12 +220,12 @@ The owner decided on 2026-12-29: these come after the build has passed the above
 
 | Do | Expect |
 |---|---|
-| Switch a PK-232 off while it listens | "TNC connection lost" within about half a minute |
+| Switch a PK-232 off while it listens | "Modem connection lost" within about half a minute |
 | Switch a modem off during a link. On each of the four | The same, sooner on a PTC. The window says that the link is over |
 | Pull a modem's USB cable during a link | The program says so and doesn't hang. After plugging it in, it connects again, and the modem gets its own settings back |
 | Pull the audio cable during a link, with text waiting | Both ends notice after a while. After the next link, the old text doesn't arrive |
 | Set **Seconds to call before giving up** to 120 on a PK-232, then start a call from the Debug Monitor | After about a minute, one warning that the TNC is on the air and the program doesn't know why. Nothing is stopped. With the usual 60 seconds the call is over before that |
-| TNC → Disconnect during a link | It asks first. SEND goes off within a second or two |
+| Modem → Disconnect during a link | It asks first. SEND goes off within a second or two |
 
 ### Your two callsigns
 
@@ -233,8 +233,8 @@ New on 2026-12-30, and only tried on simulated TNCs. On a PK-232, with a termina
 
 | Do | Expect | At `cmd:` after disconnecting |
 |---|---|---|
-| Start in a new folder | A window asks for the callsign. While you type `N0AAA-7`, Pactor Callsign shows `N0AAA`. Exit closes the program | |
-| Connect with `N0AAA-7` and `N0AAA` | `Pactor call: N0AAA`, and no message | `MYCALL N0AAA-7`, `MYPTCALL N0AAA` |
+| Start in a new folder | A window asks for the callsign. While you type `N0AAA-7`, Pactor Callsign shows `N0AAA`. Exit closes the program. **Save** opens the settings for the modem, and **Save** there connects | |
+| Connect with `N0AAA-7` and `N0AAA` | `N0AAA` at the bottom of the main window, and no message | `MYCALL N0AAA-7`, `MYPTCALL N0AAA` |
 | Pactor Callsign `N0AAA/ZL`, then a link, then **Log QSO** | The other station shows all 8 characters. DXKeeper gets `N0AAA` | `MYPTCALL N0AAA/ZL` |
 | `MYMAIL N0AAA-7` in the terminal, then connect with Callsign `N0AAA-7`. Put `MYMAIL` back afterwards | Not known. If the TNC refuses it: "Callsign not set", and the connect goes on | |
 | Leave Callsign empty, and connect | No message | `MYCALL` as before |
@@ -248,7 +248,7 @@ New on 2026-12-30, and only tried on simulated TNCs. On a PK-232, with a termina
 | Tick **Unlock risky settings**, cancel, tick it again and unlock | The warning comes each time. The switch is off when the window is opened again |
 | Change **Transmit delay** while idle, then during a link | Idle: it counts at once. Linked: from the next connect |
 | **Restore a backup…** after disconnecting | It lists only what differs |
-| **TNC → Disconnect**, then **Connect** at once. Again after cancelling a connect halfway | It waits a moment, then connects |
+| **Modem → Disconnect**, then **Connect** at once. Again after cancelling a connect halfway | It waits a moment, then connects |
 | Close the program while connected, and look in the debug log how long it took from "TNC disconnect requested" to "Left Host Mode" | Under 6 seconds. If it needs more, the TNC keeps PactorRATT's settings until the next connect, and the limit has to go up |
 | An old `config.ini` with a line of your own, such as `MP 25` | After the first start the line is in `config\modems\PK-232\init.ini` |
 
@@ -262,12 +262,25 @@ With a report server on this PC, never the public list.
 | Pull the audio cable during a link | `Listening` from both, once each has noticed |
 | Switch a modem off, or pull its USB cable, during a link | `QRT` |
 
+### The new windows
+
+Since the review of 2026-12-31. The simulated runs press the same buttons, so this is only what they can't show.
+
+| Do | Expect |
+|---|---|
+| **Settings → Modem…**, and open the list of COM ports | Each port has the name that Windows gives it. Intel's management port is only there after **Show all ports**. Every modem you have is there. Nothing can be typed. A modem you plug in now is there when you open the list again |
+| Type two lines in the FEC window with Enter between them, then **Send FEC** | Enter only starts a new line. Both lines go out, once |
+| A macro with a `>` line in the FEC window | The line lands in Compose. Nothing goes out until **Send FEC** |
+| F1 in an ARQ window during a link, then hold it down | The first macro runs once |
+| **File → Exit** during a link, then Enter | Nothing ends. Enter is Cancel there |
+| Both monitors, if they have another scale | No text is cut off after a window was moved to the other one |
+
 ### Small leftovers
 
 | Do | Expect | From |
 |---|---|---|
 | **XMIT Inhibit** on, then double-click a station in the list | A message, and no call | Session of 2026-12-17 |
-| **XMIT Inhibit** on, disconnect, connect | It is still on, unless "XMIT enable on launch" is ticked | The same |
+| **XMIT Inhibit** on, disconnect, connect | It is still on, unless **Switch XMIT Inhibit off** is ticked under Settings → Modem | The same |
 | **Log QSO** after a link over the cable, then Cancel | The right callsign, and Begin and End match the link | Session of 2026-12-22 |
 
 ## Not on this list

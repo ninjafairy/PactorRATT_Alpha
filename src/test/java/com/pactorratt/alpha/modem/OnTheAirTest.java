@@ -3,9 +3,10 @@ package com.pactorratt.alpha.modem;
 import com.pactorratt.alpha.app.AppController;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.ConfigStore;
+import com.pactorratt.alpha.config.MacroFile;
 import com.pactorratt.alpha.ui.ConnectionWindow;
 import com.pactorratt.alpha.ui.MainWindow;
-import com.pactorratt.alpha.ui.ModemSettingsDialog;
+import com.pactorratt.alpha.ui.SettingsDialog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,7 +16,6 @@ import javax.swing.AbstractButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JMenuBar;
-import javax.swing.JTextField;
 import javax.swing.MenuElement;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
@@ -62,7 +62,7 @@ class OnTheAirTest {
         connectAgain();
     }
 
-    private void connectAgain() throws InterruptedException {
+    private void connectAgain() throws Exception {
         app.connectTnc();
         await(() -> app.isTncConnected() && !app.isTncBusy());
     }
@@ -161,7 +161,7 @@ class OnTheAirTest {
                 .map(c -> (String) ((javax.swing.JComponent) c).getClientProperty("state")).findFirst().orElseThrow();
     }
 
-    // ---- the TNC let go during a link
+    // ---- the modem let go during a link
 
     @Test
     void theNextStationGetsAWindowOfItsOwn() throws Exception {
@@ -172,7 +172,7 @@ class OnTheAirTest {
         });
         assertFalse(first.isSessionActive());
         assertFalse(app.hasActiveArq());
-        assertEquals("ARQ ended — the TNC was disconnected.", notice(first));
+        assertEquals("ARQ ended — the modem was disconnected.", notice(first));
 
         connectAgain();
         ConnectionWindow second = link("N0CCC");
@@ -188,14 +188,14 @@ class OnTheAirTest {
     }
 
     @Test
-    void disconnectingTheTncAsksDuringALink() throws Exception {
+    void disconnectingTheModemAsksDuringALink() throws Exception {
         link("N0BBB");
         SwingUtilities.invokeLater(() -> menu("Disconnect").doClick(0));
-        press("PactorRATT_Alpha", "Cancel");
+        press("End the link?", "Cancel");
         assertTrue(app.isTncConnected() && app.hasActiveArq());
 
         SwingUtilities.invokeLater(() -> menu("Disconnect").doClick(0));
-        press("PactorRATT_Alpha", "End the link");
+        press("End the link?", "End the link");
         await(() -> !app.isTncConnected() && !app.hasActiveArq());
 
         connectAgain();
@@ -206,22 +206,21 @@ class OnTheAirTest {
     @Test
     void aNewModemAddressAsksDuringALink() throws Exception {
         link("N0BBB");
-        SwingUtilities.invokeLater(() -> new ModemSettingsDialog(main, app).setVisible(true));
-        await(() -> dialog("Settings — Modem") != null);
-        JDialog settings = dialog("Settings — Modem");
+        SwingUtilities.invokeLater(() -> new SettingsDialog(main, app, SettingsDialog.Page.MODEM).setVisible(true));
+        await(() -> dialog("Settings") != null);
+        JDialog settings = dialog("Settings");
         onEdt(() -> {
-            all(settings).filter(c -> c instanceof JTextField).map(JTextField.class::cast).findFirst().orElseThrow()
-                    .setText("elsewhere");
+            text(settings, "address").setText("elsewhere");
             return null;
         });
         SwingUtilities.invokeLater(() -> button(settings, "Save").doClick(0));
-        press("PactorRATT_Alpha", "Cancel");
+        press("End the link?", "Cancel");
         assertTrue(settings.isShowing());
         assertTrue(app.hasActiveArq());
         assertEquals("", app.config().modemOptions("fake").get(FakeModem.ADDRESS));
 
         SwingUtilities.invokeLater(() -> button(settings, "Save").doClick(0));
-        press("PactorRATT_Alpha", "End the link");
+        press("End the link?", "End the link");
         await(() -> !app.isTncConnected() && !app.hasActiveArq());
         assertEquals("elsewhere", app.config().modemOptions("fake").get(FakeModem.ADDRESS));
     }
@@ -229,24 +228,38 @@ class OnTheAirTest {
     // ---- FEC
 
     @Test
-    void aSecondFecTextWaitsInAppTx() throws Exception {
+    void aSecondFecTextWaitsInCompose() throws Exception {
         ConnectionWindow fec = fecWindow();
+        assertNull(find(fec, "Send"), "Send FEC is the only one");
         send(fec, "first");
         await(() -> text(fec, "transcript").getText().contains("first"));
-        assertEquals("", text(fec, "appTx").getText());
+        assertEquals("", text(fec, "compose").getText());
         assertFalse(button(fec, "Send FEC").isEnabled() || button(fec, "CQ").isEnabled());
         assertTrue(button(fec, "Abort").isEnabled());
 
         send(fec, "second");
-        assertEquals("second", text(fec, "appTx").getText());
+        assertEquals("second", text(fec, "compose").getText());
         assertFalse(text(fec, "transcript").getText().contains("second"));
         fake.listener.fecEnded();
         await(() -> button(fec, "Send FEC").isEnabled());
         assertFalse(button(fec, "Abort").isEnabled());
-        send(fec, "");
+        assertEquals("second", text(fec, "compose").getText());
+        pressSendFec(fec);
         await(() -> text(fec, "transcript").getText().contains("second"));
+        assertEquals("", text(fec, "compose").getText());
         assertEquals(List.of("fec P1 100 x2 first", "fec P1 100 x2 second"),
                 fake.calls.stream().filter(c -> c.startsWith("fec")).toList());
+    }
+
+    /** Only Send FEC and CQ may put something on the air there. */
+    @Test
+    void aMacroOnlyTypesInTheFecWindow() throws Exception {
+        ConnectionWindow fec = fecWindow();
+        app.runMacro(fec, new MacroFile.Macro("M", List.of("typed", ">with an arrow", ">>literal arrow")));
+        await(() -> notice(fec).startsWith("M — done"));
+        assertEquals("typed\nwith an arrow\n>literal arrow", text(fec, "compose").getText());
+        assertEquals("", text(fec, "transcript").getText());
+        assertTrue(fake.calls.stream().noneMatch(c -> c.startsWith("fec") || c.startsWith("text")), () -> "" + fake.calls);
     }
 
     @Test
@@ -255,18 +268,29 @@ class OnTheAirTest {
         fake.fecFails = new IOException("no answer");
         send(fec, "CQ CQ");
         await(() -> notice(fec).contains("no answer"));
-        assertEquals("CQ CQ", text(fec, "appTx").getText());
+        assertEquals("CQ CQ", text(fec, "compose").getText());
         assertEquals("", text(fec, "transcript").getText());
         assertFalse(button(fec, "Abort").isEnabled());
         assertTrue(button(fec, "Send FEC").isEnabled());
+
+        // What was typed before the modem had answered stays, below it.
+        fake.fecFails = new IOException("still no answer");
+        onEdt(() -> {
+            button(fec, "Send FEC").doClick(0);
+            text(fec, "compose").setText("more");
+            return null;
+        });
+        await(() -> notice(fec).contains("still no answer"));
+        assertEquals("CQ CQ\nmore", text(fec, "compose").getText());
 
         onEdt(() -> {
             app.disconnectTnc();
             return null;
         });
-        send(fec, "");
-        assertEquals("CQ CQ", text(fec, "appTx").getText());
+        pressSendFec(fec);
+        assertEquals("CQ CQ\nmore", text(fec, "compose").getText());
         assertEquals("", text(fec, "transcript").getText());
+        assertEquals("Send FEC — the modem is not connected.", notice(fec));
     }
 
     @Test
@@ -277,7 +301,7 @@ class OnTheAirTest {
         await(() -> notice(fec).contains("may still be sending"));
         assertTrue(button(fec, "Abort").isEnabled());
         assertFalse(button(fec, "Send FEC").isEnabled());
-        assertEquals("CQ CQ", text(fec, "appTx").getText());
+        assertEquals("CQ CQ", text(fec, "compose").getText());
         fake.listener.fecEnded();
         await(() -> !button(fec, "Abort").isEnabled());
         assertTrue(button(fec, "Send FEC").isEnabled());
@@ -292,10 +316,10 @@ class OnTheAirTest {
             return null;
         });
         await(() -> fake.calls.contains("call N0BBB"));
-        fake.cancelFails = new IOException("The TNC doesn't answer.");
+        fake.cancelFails = new IOException("The modem doesn't answer.");
         JDialog calling = dialog("Calling");
         SwingUtilities.invokeAndWait(() -> button(calling, "Abort").doClick(0));
-        press("PactorRATT_Alpha", "OK");
+        press("Call (ARQ)", "OK");
         assertTrue(calling.isShowing());
         assertTrue(button(calling, "Abort").isEnabled());
         assertEquals("A call to N0BBB is going out.", app.sendingWithoutLink());
@@ -309,12 +333,12 @@ class OnTheAirTest {
 
     @Test
     void aFailedCallThatMayGoOnCanBeCancelled() throws Exception {
-        fake.callFails = new ModemDriver.StillSending("The TNC may still be calling.");
+        fake.callFails = new ModemDriver.StillSending("The modem may still be calling.");
         onEdt(() -> {
             app.requestConnect("N0BBB");
             return null;
         });
-        press("PactorRATT_Alpha", "OK");
+        press("Call (ARQ)", "OK");
         JDialog calling = dialog("Calling");
         assertTrue(calling != null && button(calling, "Abort").isEnabled());
         SwingUtilities.invokeAndWait(() -> button(main, "Cancel").doClick(0));
@@ -326,7 +350,7 @@ class OnTheAirTest {
             app.requestConnect("N0BBB");
             return null;
         });
-        press("PactorRATT_Alpha", "OK");
+        press("Call (ARQ)", "OK");
         assertNull(app.sendingWithoutLink());
         assertNull(dialog("Calling"));
     }
@@ -341,8 +365,8 @@ class OnTheAirTest {
         });
         await(() -> fake.calls.contains("call N0BBB long path"));
         exit();
-        assertTrue(all(dialog("Exit PactorRATT_Alpha")).anyMatch(c -> c instanceof JLabel label
-                && "A call to N0BBB is going out. Stop it and exit?".equals(label.getText())));
+        assertTrue(all(dialog("Exit PactorRATT_Alpha")).anyMatch(c -> c instanceof JTextComponent said
+                && "A call to N0BBB is going out. Stop it and exit?".equals(said.getText())));
         press("Exit PactorRATT_Alpha", "Cancel");
         assertEquals(0, count("cancel call"));
         assertTrue(app.isTncConnected());
@@ -367,7 +391,7 @@ class OnTheAirTest {
 
     // ----
 
-    private void exit() throws InterruptedException {
+    private void exit() throws Exception {
         SwingUtilities.invokeLater(() -> main.dispatchEvent(new WindowEvent(main, WindowEvent.WINDOW_CLOSING)));
         await(() -> dialog("Exit PactorRATT_Alpha") != null);
     }
@@ -391,11 +415,17 @@ class OnTheAirTest {
                 && c.kind() == ConnectionWindow.Kind.LISTEN).map(ConnectionWindow.class::cast).findFirst().orElseThrow();
     }
 
-    /** Types it, if there is any, and presses Send and Send FEC. */
+    /** Types it, and presses Send FEC. */
     private static void send(ConnectionWindow fec, String what) throws Exception {
         onEdt(() -> {
             text(fec, "compose").setText(what);
-            button(fec, "Send").doClick(0);
+            return null;
+        });
+        pressSendFec(fec);
+    }
+
+    private static void pressSendFec(ConnectionWindow fec) throws Exception {
+        onEdt(() -> {
             button(fec, "Send FEC").doClick(0);
             return null;
         });
@@ -458,10 +488,11 @@ class OnTheAirTest {
         return task.get();
     }
 
-    private static void await(BooleanSupplier done) throws InterruptedException {
-        for (int i = 0; i < 240 && !done.getAsBoolean(); i++) {
+    /** Looks on the event thread, so that whatever else changes in the same event has changed too. */
+    private static void await(BooleanSupplier done) throws Exception {
+        for (int i = 0; i < 240 && !onEdt(done::getAsBoolean); i++) {
             Thread.sleep(25);
         }
-        assertTrue(done.getAsBoolean(), "Didn't happen within 6 s");
+        assertTrue(onEdt(done::getAsBoolean), "Didn't happen within 6 s");
     }
 }

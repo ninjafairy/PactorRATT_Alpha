@@ -5,7 +5,6 @@ import com.pactorratt.alpha.onair.StatusText;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -38,8 +37,7 @@ final class OnAirStatusRow extends JPanel {
     OnAirStatusRow(AppController app) {
         this.app = app;
         setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
-        setBackground(UiColors.PANEL_BG);
-        setBorder(BorderFactory.createEmptyBorder(0, 5, 4, 5));
+        setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
         setAlignmentX(Component.LEFT_ALIGNMENT);
         // Test builds find it by this.
         box.setName("onAirStatus");
@@ -48,12 +46,11 @@ final class OnAirStatusRow extends JPanel {
         box.getAccessibleContext().setAccessibleName("On-air status");
         box.setMaximumSize(new Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
 
-        JLabel label = new JLabel("On-air status");
+        JLabel label = Look.fix(new JLabel("On-air status"), MainWindow.LABELS);
         label.setLabelFor(box);
+        hint.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
         add(label);
-        add(Box.createHorizontalStrut(6));
         add(box);
-        add(Box.createHorizontalStrut(6));
         add(hint);
 
         ((AbstractDocument) box.getDocument()).setDocumentFilter(new OnlyAllowed());

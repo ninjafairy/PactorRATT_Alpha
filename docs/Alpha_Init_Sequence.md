@@ -1,6 +1,6 @@
 # Alpha TNC Init Sequence
 
-Ordered steps used by `TncInitializer` after **TNC → Connect**. COM framing is whatever the user set under Settings → Modem (default 9600 8N1).
+Ordered steps used by `TncInitializer` after **Modem → Connect**. COM framing is whatever the user set under Settings → Modem (default 9600 8N1).
 
 ## 1. Open serial
 
@@ -70,7 +70,7 @@ Case-sensitive Host mnemonics.
 3. If the last session ended without a disconnect, the settings it left changed go back first. Then `ML<call>` and `Mf<call>` set the user's two callsigns, if the TNC doesn't have them yet. They stay after disconnect ([why](PK232_Pactor_Settings.md#the-two-callsigns)).
 4. **Write down** in `settings-backup-restore` what is about to change, then set only what isn't right already, and read each one back. That is what the program needs (table below), then `[INIT]` from `config/modems/PK-232/init.ini`.
 5. `Pt`, Pactor standby.
-6. `XOY`, only if **XMIT enable on launch** is checked in Settings → Modem (default off).
+6. `XOY`, only if **Switch XMIT Inhibit off** is checked in Settings → Modem (default off).
 7. The user's own Host commands under `[COMMANDS]` in `init.ini`.
 
 | The program needs | Because |
@@ -80,7 +80,7 @@ Case-sensitive Host mnemonics.
 | `WON` | WORDOUT off |
 | `TRN`, `WIN`, `ArN` | TRACE, WIDESHFT and ARXTOR off |
 | `UB10 Y`, `UB11 Y` | It reports each change of status, and a new link |
-| `AA<n>` | Wrap columns from Settings → Modem (decimal) |
+| `AA<n>` | **Wrap lines after** from Settings → Modem (decimal) |
 | `RE$04` `PV$1A` `CW$06` `HR$02` `TM$14` `CL$18` | The characters the program sends as commands, at their factory values |
 
 A new `init.ini` has `PT200 = ON` and `PTHUFF = 1`: 200 baud and compression are both on, as the owner decided on 2026-12-24. Every build before that turned compression off.
@@ -93,14 +93,14 @@ A new `init.ini` has `PT200 = ON` and `PTHUFF = 1`: 200 baud and compression are
 
 ## 7. Success
 
-Set `tncConnected = true`. Main-window **Connect** remains ARQ-only; use **TNC → Disconnect** to close the session.
+Set `tncConnected = true`. Main-window **Connect** remains ARQ-only; use **Modem → Disconnect** to close the session.
 
 ## UI entry points
 
 | Action | Meaning |
 |---|---|
-| **TNC → Connect** | This init sequence |
-| **TNC → Disconnect** | Close Host session / abort in-flight connect |
-| **TNC → XMIT Inhibit** | Checkbox, enabled only when connected. Checked sends `XON` (XMITOK OFF, PTT disabled); unchecked sends `XOY`. Not saved: after setup and `[COMMANDS]`, Connect queries `XO` and sets the box from the TNC. Connect sends `XOY` only if **XMIT enable on launch** is checked. Never sent on disconnect or exit. Status shows `TNC: XMIT inhib` while checked, and Begin ARQ, Send FEC, and CQ are disabled. |
-| **TNC → Debug Monitor…** | Live raw serial hex + ASCII; manual **Command** + **Payload** Send (Host CTL `0x4F`, mnemonic + args with no space). If connect fails while this window is open, the serial session stays open for debugging until the monitor is closed (or **TNC → Disconnect**). |
+| **Modem → Connect** | This init sequence |
+| **Modem → Disconnect** | Close Host session / abort in-flight connect |
+| **Modem → XMIT Inhibit** | Checkbox, enabled only when connected. Checked sends `XON` (XMITOK OFF, PTT disabled); unchecked sends `XOY`. Not saved: after setup and `[COMMANDS]`, Connect queries `XO` and sets the box from the TNC. Connect sends `XOY` only if **Switch XMIT Inhibit off** is checked. Never sent on disconnect or exit. Status shows `TNC: XMIT inhib` while checked, and Call (ARQ), Send FEC, and CQ are disabled. |
+| **Modem → Debug Monitor…** | Live raw serial hex + ASCII; manual **Command** + **Payload** Send (Host CTL `0x4F`, mnemonic + args with no space). If connect fails while this window is open, the serial session stays open for debugging until the monitor is closed (or **Modem → Disconnect**). |
 | Main **Connect** button | Start ARQ (`PTConn`) — requires `tncConnected` |

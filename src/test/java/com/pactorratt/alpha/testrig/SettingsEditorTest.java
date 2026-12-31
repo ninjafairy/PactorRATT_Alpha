@@ -9,7 +9,7 @@ import com.pactorratt.alpha.modem.OptionValues;
 import com.pactorratt.alpha.modem.pk232.Pk232Modem;
 import com.pactorratt.alpha.modem.pk900.Pk900Modem;
 import com.pactorratt.alpha.modem.ptc2.Ptc2Modem;
-import com.pactorratt.alpha.ui.ModemSettingsDialog;
+import com.pactorratt.alpha.ui.SettingsDialog;
 import com.pactorratt.alpha.ui.UiColors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +22,7 @@ import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
@@ -34,6 +35,7 @@ import java.awt.Window;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.FutureTask;
@@ -149,7 +151,7 @@ class SettingsEditorTest {
     @Test
     void changingSettingsWhileConnected() throws Exception {
         String own = modem.get("TXDELAY");
-        JDialog options = opened("Settings — Modem", () -> new ModemSettingsDialog(null, app).setVisible(true));
+        JDialog options = opened("Settings", () -> SettingsDialog.open(null, app, SettingsDialog.Page.MODEM));
         onScreen(() -> {
             find(options, JTextField.class, "fskLevel").setText("77");
             return null;
@@ -166,14 +168,14 @@ class SettingsEditorTest {
         assertFalse(onScreen(() -> button(delay, "Use the modem's own").isEnabled()));
         onScreen(() -> {
             find(delay, JTextField.class, "value").setText("40");
-            button(delay, "Enter").doClick(0);
+            button(delay, "Save").doClick(0);
             return null;
         });
         assertTrue(delay.isShowing());
         assertEquals("TXDELAY must be 1 to 31.", find(delay, JLabel.class, "problem").getText());
         onScreen(() -> {
             find(delay, JTextField.class, "value").setText(" 9 ");
-            button(delay, "Enter").doClick(0);
+            button(delay, "Save").doClick(0);
             return null;
         });
         await(() -> !delay.isShowing() && "9".equals(modem.get("TXDELAY")));
@@ -192,7 +194,7 @@ class SettingsEditorTest {
         JDialog again = setting(editor, "CYCLE");
         onScreen(() -> {
             find(again, JComboBox.class, "value").setSelectedIndex(1);
-            button(again, "Enter").doClick(0);
+            button(again, "Save").doClick(0);
             return null;
         });
         await(() -> !again.isShowing());
@@ -212,7 +214,7 @@ class SettingsEditorTest {
         JDialog level = setting(editor, "PSKAMPL");
         onScreen(() -> {
             find(level, JTextField.class, "value").setText("140");
-            button(level, "Enter").doClick(0);
+            button(level, "Save").doClick(0);
             return null;
         });
         await(() -> "140".equals(modem.get("PSKAMPL")));
@@ -233,8 +235,8 @@ class SettingsEditorTest {
     private void tick(JDialog editor, String answer) throws Exception {
         JCheckBox unlock = find(editor, JCheckBox.class, "unlock");
         JDialog question = opened("These settings can cause trouble", () -> unlock.doClick(0));
-        assertTrue(all(question).anyMatch(c -> c instanceof JLabel label && label.getText() != null
-                && label.getText().contains("What you change stays in use at every connect until you change it back.")));
+        assertTrue(all(question).anyMatch(c -> c instanceof JTextArea said
+                && said.getText().contains("What you change stays in use at every connect until you change it back.")));
         assertEquals("Cancel", onScreen(() -> question.getRootPane().getDefaultButton().getText()));
         onScreen(() -> {
             button(question, answer).doClick(0);
@@ -269,9 +271,9 @@ class SettingsEditorTest {
             ModemDrivers drivers = new ModemDrivers(List.of(type), () -> modem);
             AppController other = new AppController(home, new ConfigStore(home, drivers), config, drivers);
             try {
-                JDialog options = opened("Settings — Modem", () -> new ModemSettingsDialog(null, other).setVisible(true));
+                JDialog options = opened("Settings", () -> SettingsDialog.open(null, other, SettingsDialog.Page.MODEM));
                 JDialog editor = opened(type.name() + " — Settings", () -> button(options, "Edit modem settings…").doClick(0));
-                assertEquals(some, find(editor, JCheckBox.class, "unlock").isVisible(), type.name());
+                assertEquals(some, all(editor).anyMatch(c -> "unlock".equals(c.getName())), type.name());
                 assertEquals(some, find(editor, JLabel.class, "help").getText().contains("Unlock risky settings"), type.name());
                 assertEquals(some ? "the modem's own" : "OFF (set by PactorRATT)", shown(editor, "UBIT 17", 3));
                 onScreen(() -> {
@@ -289,7 +291,7 @@ class SettingsEditorTest {
     /** Locked at first, open after the warning, and locked again in the next window. */
     @Test
     void unlockingRiskySettings() throws Exception {
-        JDialog options = opened("Settings — Modem", () -> new ModemSettingsDialog(null, app).setVisible(true));
+        JDialog options = opened("Settings", () -> SettingsDialog.open(null, app, SettingsDialog.Page.MODEM));
         JDialog editor = opened("SCS PTC-II — Settings", () -> button(options, "Edit modem settings…").doClick(0));
         JCheckBox unlock = find(editor, JCheckBox.class, "unlock");
         assertFalse(unlock.isSelected());
@@ -304,7 +306,7 @@ class SettingsEditorTest {
         assertTrue(why.startsWith("What can go wrong: "), why);
         assertTrue(why.endsWith("To change it, tick Unlock risky settings below the list first."), why);
         assertFalse(find(locked, JTextArea.class, "manual").getText().isEmpty());
-        assertFalse(has(locked, "Enter"));
+        assertFalse(has(locked, "Save"));
         assertFalse(onScreen(() -> button(locked, "Use PactorRATT's").isEnabled()));
         onScreen(() -> {
             button(locked, "Close").doClick(0);
@@ -326,7 +328,7 @@ class SettingsEditorTest {
             JComboBox<?> list = find(tones, JComboBox.class, "value");
             assertTrue(list.getSelectedItem().toString().startsWith("4"), list.getSelectedItem().toString());
             list.setSelectedIndex(2);
-            button(tones, "Enter").doClick(0);
+            button(tones, "Save").doClick(0);
             return null;
         });
         await(() -> !tones.isShowing() && "2".equals(modem.get("TONES")));
@@ -335,7 +337,7 @@ class SettingsEditorTest {
         // Never open, whatever the box says.
         JDialog never = setting(editor, "LOCK");
         assertTrue(find(never, JTextArea.class, "why").getText().startsWith("Locked: "));
-        assertFalse(has(never, "Enter") || has(never, "Use PactorRATT's"));
+        assertFalse(has(never, "Save") || has(never, "Use PactorRATT's"));
         onScreen(() -> {
             button(never, "Close").doClick(0);
             return null;
@@ -361,13 +363,84 @@ class SettingsEditorTest {
         assertEquals("2", modem.get("TONES"));
         assertTrue(Files.readString(app.debugLog().logFile()).contains("Risky modem settings the user has changed: TONES 2"));
         JDialog back = setting(again, "TONES");
-        assertFalse(has(back, "Enter"));
+        assertFalse(has(back, "Save"));
         onScreen(() -> {
             button(back, "Use PactorRATT's").doClick(0);
             return null;
         });
         await(() -> "4".equals(modem.get("TONES")));
         assertEquals("4 – Pactor-III, 1400/1600 Hz (PactorRATT's default)", shown(again, "TONES", 3));
+    }
+
+    @Test
+    void findingASetting() throws Exception {
+        JDialog options = opened("Settings", () -> SettingsDialog.open(null, app, SettingsDialog.Page.MODEM));
+        JDialog editor = opened("SCS PTC-II — Settings", () -> button(options, "Edit modem settings…").doClick(0));
+        JTable table = find(editor, JTable.class, "parameters");
+        JTextField find = find(editor, JTextField.class, "find");
+        int all = table.getRowCount();
+        onScreen(() -> {
+            find.setText(" Delay");
+            return null;
+        });
+        assertTrue(table.getRowCount() < all);
+        assertTrue(row(table, "TXDELAY") > 0 && row(table, "CSDELAY") > 0);
+        for (int i = 0; i < table.getRowCount(); i++) {
+            String key = table.getValueAt(i, 1).toString();
+            assertTrue(key.isEmpty() || (table.getValueAt(i, 0) + " " + key).toLowerCase(Locale.ROOT).contains("delay"), key);
+        }
+        // Enter goes to the first of them, below the name of its group.
+        onScreen(() -> {
+            find.postActionEvent();
+            return null;
+        });
+        assertEquals(1, table.getSelectedRow());
+        onScreen(() -> {
+            find.setText("no such setting");
+            find.postActionEvent();
+            return null;
+        });
+        assertEquals(0, table.getRowCount());
+        onScreen(() -> {
+            find.setText("");
+            return null;
+        });
+        assertEquals(all, table.getRowCount());
+    }
+
+    /** One this PC doesn't have. */
+    @SuppressWarnings("unchecked")
+    private static void pickPort(JComboBox<?> ports) {
+        ((JComboBox<String>) ports).addItem("COM99");
+        ports.setSelectedItem("COM99");
+    }
+
+    /** As on a new installation, once there is a callsign. */
+    @Test
+    void theFirstConnectAsksForThePort() throws Exception {
+        app.disconnectTnc();
+        await(() -> !modem.isOpen() && !app.isTncBusy());
+        app.config().modemOptions(Ptc2Modem.ID).set(Ptc2Modem.PORT.port, "");
+        JDialog left = opened("Settings", app::connectTnc);
+        assertEquals("Modem", onScreen(() -> {
+            JTabbedPane pages = all(left).filter(JTabbedPane.class::isInstance).map(JTabbedPane.class::cast).findFirst().orElseThrow();
+            return pages.getTitleAt(pages.getSelectedIndex());
+        }));
+        onScreen(() -> {
+            button(left, "Cancel").doClick(0);
+            return null;
+        });
+        await(() -> !left.isShowing());
+        onScreen(() -> null);
+        assertFalse(app.isTncConnected() || app.isTncBusy());
+
+        JDialog settings = opened("Settings", app::connectTnc);
+        onScreen(() -> {
+            pickPort(find(settings, JComboBox.class, "comPort"));
+            button(settings, "Save").doClick(0);
+            return null;
+        });
+        await(() -> app.isTncConnected() && !app.isTncBusy());
     }
 
     /** It can have 249 characters, and the window goes by its widest line. */
@@ -379,7 +452,7 @@ class SettingsEditorTest {
         modem.set("CTEXT", text);
         app.connectTnc();
         await(() -> app.isTncConnected() && !app.isTncBusy());
-        JDialog options = opened("Settings — Modem", () -> new ModemSettingsDialog(null, app).setVisible(true));
+        JDialog options = opened("Settings", () -> SettingsDialog.open(null, app, SettingsDialog.Page.MODEM));
         JDialog editor = opened("SCS PTC-II — Settings", () -> button(options, "Edit modem settings…").doClick(0));
         JDialog open = setting(editor, "CTEXT");
         assertTrue(all(open).anyMatch(c -> c instanceof JTextArea area && text.equals(area.getText())));
@@ -409,7 +482,7 @@ class SettingsEditorTest {
         String own = modem.get("TXDELAY");
         modem.set("TXDELAY", "30");
         modem.set("CSDELAY", "30");
-        JDialog options = opened("Settings — Modem", () -> new ModemSettingsDialog(null, app).setVisible(true));
+        JDialog options = opened("Settings", () -> SettingsDialog.open(null, app, SettingsDialog.Page.MODEM));
         JDialog editor = opened("SCS PTC-II — Settings", () -> button(options, "Edit modem settings…").doClick(0));
         JDialog restore = opened("SCS PTC-II — Restore", () -> button(editor, "Restore a backup…").doClick(0));
         JTable differences = find(restore, JTable.class, "differences");

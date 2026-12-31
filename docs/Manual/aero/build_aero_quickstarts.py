@@ -154,17 +154,17 @@ def connect(kind: str) -> str:
 
 
 def minute(kind: str) -> str:
-    return steps_row([("gelW", "Connect", "TNC → Connect"), ("gel", "Listen", "is it clear?"), ("gelO", "Call", "CQ or Begin ARQ"), ("gelG", "Chat", "Enter, then CHO"), ("gelW", "Goodbye", "Disc. when finished")], INK)
+    return steps_row([("gelW", "Connect", "start PactorRATT"), ("gel", "Listen", "is it clear?"), ("gelO", "Call", "CQ or Call (ARQ)"), ("gelG", "Chat", "Enter, change over"), ("gelW", "Goodbye", "say 73, disconnect")], INK)
 
 
 # Where the numbered pins go on the pictures, in percent of their width and height.
 PINS = {
-    "fec": {"pk": [(62, 12), (62, 50), (62, 33), (6.2, 77.6), (14.2, 77.6), (45, 71.5)],
-            "scs": [(62, 12), (62, 50), (62, 33), (6.2, 77.6), (14.2, 77.6), (53, 71.5)]},
-    "arq": {"pk": [(2.4, 101.2), (9.2, 101.2), (22.8, 68), (58.1, 68), (71.9, 68)],
-            "scs": [(2.4, 101.2), (9.2, 101.2), (22.8, 68), (58.1, 68), (71.9, 68)]},
-    "modem": {"pk900": [(70, 5), (70, 16.5), (91, 89.5)]},
-    "testfec": {"pk900": [(62, 58), (6.2, 84.5)]},
+    "fec": {"pk": [(62, 12), (62, 57), (6.7, 80), (14.7, 80), (50.5, 75.5)],
+            "scs": [(62, 12), (62, 57), (6.7, 80), (14.7, 80), (60.6, 75.5)]},
+    "arq": {"pk": [(4.8, 101.2), (15.7, 101.2), (20.8, 68.4), (77, 68.4), (97.2, 68.4)],
+            "scs": [(4.8, 101.2), (15.7, 101.2), (20.8, 68.4), (77, 68.4), (97.2, 68.4)]},
+    "modem": {"pk900": [(84, 12.5), (84, 24.6), (57.7, 94.3)]},
+    "testfec": {"pk900": [(62, 57), (6.5, 80.5)]},
     "debug": {"pk900": [(12.3, 101), (27, 101), (53, 101)]},
 }
 

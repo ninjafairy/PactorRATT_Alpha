@@ -67,12 +67,12 @@ final class Parameters implements ModemParameters {
         add(manual, group, "RXREV", "Turn the received signal around");
         add(manual, group, "TXREV", "Turn the sent signal around");
         add(manual, group, "UBIT 17", "Wait for a clear channel");
-        risky("The TNC only starts sending when the channel is clear. With the threshold set wrong it never starts, and "
+        risky("The modem only starts sending when the channel is clear. With the threshold set wrong it never starts, and "
                 + "PactorRATT can't tell you why.");
         add(manual, group, "SQUELCH", "Squelch line, positive is open");
-        risky("It only counts with UBIT 17. The wrong way round, the TNC waits while the channel is clear.");
+        risky("It only counts with UBIT 17. The wrong way round, the modem waits while the channel is clear.");
         add(manual, group, "UBIT 0", "Ignore signals too weak for DCD");
-        risky("With ON the TNC leaves out signals that are too weak for the DCD. With the threshold set wrong, that can be all "
+        risky("With ON the modem leaves out signals that are too weak for the DCD. With the threshold set wrong, that can be all "
                 + "of them.");
         group = FIRST + "text";
         add(manual, group, "ACRRTTY", "New line after (characters sent)");
@@ -84,9 +84,9 @@ final class Parameters implements ModemParameters {
         add(manual, group, "PTROUND", "Listen after FEC");
         group = OURS;
         add(manual, group, Setting.PACTOR_CALLSIGN, "Callsign for Pactor");
-        elsewhere("It is Pactor Callsign under Settings → Program. At most " + Calls.MOST + " characters. It stays in the TNC.");
+        elsewhere("It is Pactor Callsign under Settings → Program. At most " + Calls.MOST + " characters. It stays in the modem.");
         add(manual, group, Setting.CALLSIGN, "Callsign for packet");
-        elsewhere("It is Callsign under Settings → Program. It stays in the TNC.");
+        elsewhere("It is Callsign under Settings → Program. It stays in the modem.");
         add(manual, group, Setting.WRAP, "Wrap received text at");
         elsewhere("Set the wrap columns under Settings → Modem.");
         add(manual, group, Setting.RADIO, "Radio ports that are on");
@@ -94,11 +94,11 @@ final class Parameters implements ModemParameters {
         add(manual, group, "WIDESHFT", "Wide shift");
         locked("Pactor needs a shift of 200 Hz.");
         add(manual, group, "ARXTOR", "Change to AMTOR by itself");
-        locked("With ON, a signal in AMTOR takes the TNC out of Pactor.");
+        locked("With ON, a signal in AMTOR takes the modem out of Pactor.");
         add(manual, group, "HPOLL", "Wait to be asked for news");
-        locked("With ON the TNC only speaks when it is asked, and PactorRATT wouldn't hear from it.");
+        locked("With ON the modem only speaks when it is asked, and PactorRATT wouldn't hear from it.");
         add(manual, group, "UBIT 10", "Report each change of status");
-        locked("With OFF, PactorRATT doesn't learn what the TNC is doing.");
+        locked("With OFF, PactorRATT doesn't learn what the modem is doing.");
         add(manual, group, "UBIT 11", "Report a new link");
         locked("With OFF, PactorRATT doesn't learn that a link is up.");
         add(manual, group, "RECEIVE", "Character that ends sending");
@@ -115,7 +115,7 @@ final class Parameters implements ModemParameters {
         locked(character);
         add(manual, group, "CANLINE", "Character that deletes a line");
         locked(character);
-        String unknown = "PactorRATT has no use for it, and nobody has tried yet what the TNC sends then in Pactor. It could show up as "
+        String unknown = "PactorRATT has no use for it, and nobody has tried yet what the modem sends then in Pactor. It could show up as "
                 + "the other station's text.";
         add(manual, group, "EAS", "Echo as sent");
         locked(unknown);

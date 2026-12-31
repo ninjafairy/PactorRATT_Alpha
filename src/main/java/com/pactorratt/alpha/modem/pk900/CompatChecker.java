@@ -32,7 +32,7 @@ final class CompatChecker {
 
         int product = fp[3] & 0xFF;
         if (product == PK232 || product == DSP2232) {
-            return new CompatResult(CompatResult.Disposition.HARD_REFUSE, "Another TNC", fp, product == PK232
+            return new CompatResult(CompatResult.Disposition.HARD_REFUSE, "Another modem", fp, product == PK232
                     ? "This is a PK-232 (fingerprint " + hex + "). Pick PK-232 under Settings → Modem, then connect."
                     : "This is a DSP-2232 (fingerprint " + hex + "), which PactorRATT can't use yet.");
         }
@@ -46,7 +46,7 @@ final class CompatChecker {
 
     private static CompatResult warnContinue(byte[] fp, String label, String hex) {
         String detail = label.equals("unknown")
-                ? "Unknown TNC fingerprint " + hex + "."
+                ? "Unknown modem fingerprint " + hex + "."
                 : label + " (fingerprint " + hex + ").";
         String message = detail
                 + " You may continue at your own risk. Please email the fingerprint to "

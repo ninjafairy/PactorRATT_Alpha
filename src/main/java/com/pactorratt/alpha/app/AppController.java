@@ -42,7 +42,8 @@ import com.pactorratt.alpha.ui.DebugMonitorWindow;
 import com.pactorratt.alpha.ui.DebugSettingsDialog;
 import com.pactorratt.alpha.ui.MainWindow;
 import com.pactorratt.alpha.ui.ModemPromptDialogs;
-import com.pactorratt.alpha.ui.ProgramSettingsDialog;
+import com.pactorratt.alpha.ui.Popups;
+import com.pactorratt.alpha.ui.SettingsDialog;
 import com.pactorratt.alpha.ui.WindowPlacement;
 import com.pactorratt.alpha.util.DebugLog;
 
@@ -51,7 +52,6 @@ import java.nio.file.Files;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.swing.JFrame;
-import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.Color;
@@ -87,7 +87,10 @@ import java.util.stream.Stream;
  */
 public final class AppController {
 
-    private static final String LONGPATH_TITLE_SUFFIX = " via LONGPATH";
+    /** After the callsign in the title of an ARQ window. */
+    public static final String LONG_PATH_SUFFIX = " via long path";
+    /** Of messages about calling a station. */
+    private static final String CALL_TITLE = "Call (ARQ)";
     /** What {@link #sendFec} is told that a CQ is. */
     public static final String CQ_ACTION = "CQ";
 
@@ -111,8 +114,6 @@ public final class AppController {
 
     private MainWindow mainWindow;
     private ConnectionWindow listenWindow;
-    /** Open Program settings dialog, so a CQ-editor Save can refresh its fields. */
-    private ProgramSettingsDialog programSettings;
     private volatile ConnectionWindow activeArqWindow;
     private DebugMonitorWindow debugMonitorWindow;
     /** The last window each of the modem's tools made, open or not. EDT. */
@@ -131,7 +132,7 @@ public final class AppController {
         return t;
     });
     private final AtomicBoolean tncBusy = new AtomicBoolean(false);
-    /** Guards overlapping Listen FEC / End TX. */
+    /** True while FEC is being sent, so that a second Send FEC or CQ waits. */
     private final AtomicBoolean fecBusy = new AtomicBoolean(false);
     /** Listen changes run here in order, so the last one asked for wins. */
     private final ExecutorService listenExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -169,10 +170,10 @@ public final class AppController {
     private volatile Path modemLogFile;
     /** Listen-on-start for this launch. Consumed by the first successful TNC connect. */
     private volatile boolean listenOnStartPending;
-    /** The station callsign as the modem has it, shown after TNC status. Cleared when not connected. */
+    /** The station callsign as the modem has it, shown after the modem's status. Cleared when not connected. */
     private volatile String tncMycall = "";
     /**
-     * TNC → XMIT Inhibit: true while the modem is kept from transmitting. Session-only, never saved. Read from the
+     * Modem → XMIT Inhibit: true while the modem is kept from transmitting. Session-only, never saved. Read from the
      * modem on connect; cleared when not connected.
      */
     private volatile boolean xmitInhibited;
@@ -328,13 +329,32 @@ public final class AppController {
     }
 
     /**
-     * Saves what the Modem settings changed. EDT.
+     * Saves what the user changed in the settings, and puts it to use. EDT.
      *
-     * @param before     the modem that was selected
-     * @param reconnects true when what changed is how the modem is reached, which ends a connection
+     * @param modemBefore    the modem that was selected
+     * @param reconnects     true when what changed is how the modem is reached, which ends a connection
+     * @param sentBefore     the color of what was sent
+     * @param receivedBefore the color of what was received
      */
-    public void modemSettingsChanged(String before, boolean reconnects) {
+    public void settingsChanged(String modemBefore, boolean reconnects, Color sentBefore, Color receivedBefore) {
+        if (!config.isListenOnStart()) {
+            listenOnStartPending = false;
+        }
+        prepareStationId();
         saveConfig();
+        modemSettingsChanged(modemBefore, reconnects);
+        onAirSettingsSaved();
+        applyChatColors(sentBefore, receivedBefore);
+        applyChatFont();
+        refreshFrequencyUnit();
+        refreshBuddies();
+        refreshLogQsoButtons();
+        if (mainWindow != null) {
+            mainWindow.refreshConnectionState();
+        }
+    }
+
+    private void modemSettingsChanged(String before, boolean reconnects) {
         if (reconnects && (tncConnected || isTncBusy())) {
             disconnectTnc();
         }
@@ -599,7 +619,12 @@ public final class AppController {
 
     /** The modems the user's callsigns have to suit: the selected one, or all until one was set up. */
     public List<ModemType> callsignModems() {
-        return modemDrivers.usersOrAll(config.getModem(), config.modemOptions(config.getModem()));
+        return callsignModems(modemType(), config.modemOptions(config.getModem()));
+    }
+
+    /** The same if {@code picked} were the selected modem, with these options. */
+    public List<ModemType> callsignModems(ModemType picked, OptionValues options) {
+        return modemDrivers.usersOrAll(picked.id(), options);
     }
 
     /** Tells the user when the saved callsigns don't suit the modem. EDT. @return true when they do */
@@ -608,8 +633,7 @@ public final class AppController {
         if (problem == null) {
             return true;
         }
-        JOptionPane.showMessageDialog(over, problem + "\n\nChange it under Settings → Program before you connect.",
-                "Callsign", JOptionPane.WARNING_MESSAGE);
+        Popups.warn(over, "Callsign", problem + "\n\nChange it under Settings → Program before you connect.");
         return false;
     }
 
@@ -794,7 +818,7 @@ public final class AppController {
     private LinkState readLinkState() throws IOException, InterruptedException {
         ModemDriver asked = modem;
         if (asked == null) {
-            throw new IOException("TNC not connected.");
+            throw new IOException("The modem is not connected.");
         }
         return asked.linkState();
     }
@@ -840,7 +864,7 @@ public final class AppController {
     public void sendTyped(List<String> typed, Consumer<String> onDone) {
         ModemDriver asked = connectedOrRetained();
         if (asked == null || !asked.isOpen()) {
-            onDone.accept("No open TNC connection.");
+            onDone.accept("The modem is not connected.");
             return;
         }
         Thread worker = new Thread(() -> {
@@ -852,8 +876,8 @@ public final class AppController {
     }
 
     /**
-     * TNC → XMIT Inhibit. Connected only. On failure the state is unchanged and an error dialog is
-     * shown; either way the main and FEC windows are refreshed so the menu checkbox, Begin ARQ, Send
+     * Modem → XMIT Inhibit. Connected only. On failure the state is unchanged and an error dialog is
+     * shown; either way the main and FEC windows are refreshed so the menu checkbox, Call (ARQ), Send
      * FEC, and CQ match {@link #isXmitInhibited()}.
      */
     public void setXmitInhibit(boolean inhibit) {
@@ -879,10 +903,7 @@ public final class AppController {
                 }
                 refreshFecControlLocks();
                 if (failure != null) {
-                    JOptionPane.showMessageDialog(mainWindow,
-                            "Could not set XMIT Inhibit:\n" + failure,
-                            "XMIT Inhibit",
-                            JOptionPane.ERROR_MESSAGE);
+                    Popups.fail(mainWindow, "XMIT Inhibit", "Could not set XMIT Inhibit:\n" + failure);
                 }
             });
         }, "xmit-inhibit-set");
@@ -921,7 +942,7 @@ public final class AppController {
     }
 
     private static String reason(IOException e) {
-        return e.getMessage() == null ? "the connection to the TNC failed." : e.getMessage();
+        return e.getMessage() == null ? "The connection to the modem failed." : e.getMessage();
     }
 
     /**
@@ -953,7 +974,7 @@ public final class AppController {
         Objects.requireNonNull(onDone, "onDone");
         ModemDriver asked = modem;
         if (asked == null) {
-            runOnEdt(() -> onDone.accept("TNC not connected."));
+            runOnEdt(() -> onDone.accept("The modem is not connected."));
             return;
         }
         Thread worker = new Thread(() -> {
@@ -964,17 +985,17 @@ public final class AppController {
         worker.start();
     }
 
-    /** Disc. when finished — Compose, then App TX, then disconnect once the modem has sent it all. */
+    /** Disconnect when sent: Compose, then the text that waits, then disconnect once the modem has sent it all. */
     public void arqDiscAfterTxClear(ConnectionWindow window) {
         if (window == null || window.kind() != ConnectionWindow.Kind.ARQ || !window.isSessionActive()) {
             return;
         }
-        String name = "Disc. when finished";
+        String name = "Disconnect when sent";
         runArqAction(window, name, true, null, null, asked -> {
             String compose = sendComposeFirst(asked, window);
             String pending = drainAppTxOnEdt(window);
             String detail = asked.sendThenDisconnect(pending);
-            return sent(name, compose, pending.isBlank() ? "" : "App TX", detail) + ".";
+            return sent(name, compose, pending.isBlank() ? "" : "waiting text", detail) + ".";
         });
     }
 
@@ -1006,26 +1027,26 @@ public final class AppController {
                 asked -> sent("Disconnect now", asked.disconnectNow("")) + ".");
     }
 
-    /** Emergency Disconnect. Always clickable, whichever end is sending. */
+    /** Disconnect anyway. Can always be pressed, whichever end is sending. */
     public void arqEmergencyDisconnect(ConnectionWindow window) {
         if (window == null || window.kind() != ConnectionWindow.Kind.ARQ) {
             return;
         }
-        runArqAction(window, "Disconnect", false, null, null,
-                asked -> sent("Disconnect", asked.disconnectNow("")) + ".");
+        String name = "Disconnect anyway";
+        runArqAction(window, name, false, null, null, asked -> sent(name, asked.disconnectNow("")) + ".");
     }
 
     /**
-     * Dump traffic &amp; CHO NOW! — drops unsent text and hands the link over.
-     * Locks Controls (except Abort, Seize, and Save transcript) until ISS again.
+     * Change over now! Drops unsent text and hands the link over. Locks the controls that need this station's turn until
+     * it is sending again.
      */
     public void arqHandoverNow(ConnectionWindow window) {
-        String name = "Dump traffic & CHO NOW!";
+        String name = "Change over now!";
         if (!readyForChangeover(window, name)) {
             return;
         }
         runArqAction(window, name, false, null, window::unlockHandoverControls,
-                asked -> sent(name, asked.changeoverNow()) + "; controls locked until ISS again.");
+                asked -> sent(name, asked.changeoverNow()) + LOCKED);
     }
 
     /** Locks the controls for a changeover. Says why and returns false when there can't be one now. */
@@ -1034,35 +1055,34 @@ public final class AppController {
             return false;
         }
         if (!window.isIss()) {
-            noticeWindow(window, name + " — not ISS (use Seize to take the link).");
+            noticeWindow(window, name + " — the other station is sending. Seize link takes the link.");
             return false;
         }
         if (!window.lockHandoverControls()) {
-            noticeWindow(window, name + " — handover already pending.");
+            noticeWindow(window, name + " — a changeover is already on its way.");
             return false;
         }
         return true;
     }
 
     /**
-     * CHO after traffic — hands the link over once the modem has sent what it has. Doesn't flush App TX.
-     * Locks Controls until ISS again. Refuses unless ISS.
+     * Change over when sent: hands the link over once the modem has sent what it has. Text that waits stays. Locks the
+     * controls until this station is sending again. Refuses unless it is now.
      */
     public void arqHoAfterTxClear(ConnectionWindow window) {
-        String name = "CHO after traffic";
+        String name = "Change over when sent";
         if (!readyForChangeover(window, name)) {
             return;
         }
         runArqAction(window, name, true, null, window::unlockHandoverControls, asked -> {
             String compose = sendComposeFirst(asked, window);
-            return sent(name, compose, asked.sendThenChangeover(""))
-                    + "; controls locked, typed text queued until ISS again.";
+            return sent(name, compose, asked.sendThenChangeover("")) + LOCKED;
         });
     }
 
-    /** Seize — takes the link while the other station is sending. */
+    /** Seize link: takes it while the other station is sending. */
     public void arqSeize(ConnectionWindow window) {
-        runArqAction(window, "Seize", false, null, null, asked -> sent("Seize", asked.seize()) + ".");
+        runArqAction(window, "Seize link", false, null, null, asked -> sent("Seize link", asked.seize()) + ".");
     }
 
     /**
@@ -1093,7 +1113,7 @@ public final class AppController {
         }
         if (!tncConnected) {
             runOnEdt(() -> {
-                noticeArq(window, "Abort — TNC not connected; closing ARQ window.");
+                noticeArq(window, "Abort — the modem is not connected, so this window closes.");
                 markArqDead(window);
                 finished.run();
             });
@@ -1127,21 +1147,21 @@ public final class AppController {
         }
         if (fec && hasActiveArq()) {
             runOnEdt(() -> {
-                noticeWindow(window, "Abort — unavailable while ARQ is up.");
+                noticeWindow(window, "Abort — not while an ARQ link is up.");
                 finished.run();
             });
             return;
         }
         if (arq && !window.isSessionActive()) {
             runOnEdt(() -> {
-                noticeWindow(window, "Abort — TNC not connected.");
+                noticeWindow(window, "Abort — the modem is not connected.");
                 finished.run();
             });
             return;
         }
         if (!tncConnected) {
             runOnEdt(() -> {
-                noticeWindow(window, "Abort — TNC not connected.");
+                noticeWindow(window, "Abort — the modem is not connected.");
                 finished.run();
             });
             return;
@@ -1220,9 +1240,9 @@ public final class AppController {
         worker.start();
     }
 
-    /** Canned CHO — canned handover text, then the changeover. Locks controls until ISS again. */
+    /** Canned changeover: its text, then the changeover. Locks the controls until this station is sending again. */
     public void arqHoWithText(ConnectionWindow window) {
-        String name = "Canned CHO";
+        String name = "Canned changeover";
         if (!readyForChangeover(window, name)) {
             return;
         }
@@ -1235,13 +1255,13 @@ public final class AppController {
                         onEdt(() -> paintCannedIfPresent(window, canned));
                     }
                     return sent(name, compose, canned.isEmpty() ? "" : "canned text",
-                            asked.sendThenChangeover(canned)) + "; controls locked until ISS again.";
+                            asked.sendThenChangeover(canned)) + LOCKED;
                 });
     }
 
-    /** Canned text disc. — canned disconnect text, then disconnect. */
+    /** Canned disconnect: its text, then disconnect. */
     public void arqDiscWithText(ConnectionWindow window) {
-        String name = "Canned text disc.";
+        String name = "Canned disconnect";
         String canned = config.getCannedDisconnectText();
         boolean composeFirst = config.isSendAllOnCho() && window != null && window.hasComposeText();
         runArqAction(window, name, true, composeFirst ? null : () -> paintCannedIfPresent(window, canned),
@@ -1262,7 +1282,7 @@ public final class AppController {
         }
         ModemDriver asked = modem;
         if (!tncConnected || asked == null) {
-            noticeWindow(window, "ISS outbound — TNC not connected (transcript only).");
+            noticeWindow(window, "Not sent — the modem is not connected. The text is only in the transcript.");
             return;
         }
         arqTxExecutor.execute(() -> {
@@ -1271,8 +1291,8 @@ public final class AppController {
             if (failure != null) {
                 debugLog.info("ISS outbound failed: " + failure);
             }
-            runOnEdt(() -> noticeWindow(window, "ISS outbound — "
-                    + (failure == null ? "sent " + detail[0] + " to TNC." : failure)));
+            runOnEdt(() -> noticeWindow(window,
+                    failure == null ? "Sent " + detail[0] + " to the modem." : "Not sent — " + failure));
         });
     }
 
@@ -1414,11 +1434,11 @@ public final class AppController {
             return;
         }
         if (tncBusy.get()) {
-            window.showNotice(name + " — TNC connect in progress.");
+            window.showNotice(name + " — the modem is still connecting.");
             return;
         }
         if (fecBusy.get()) {
-            window.showNotice(name + " — FEC send in progress.");
+            window.showNotice(name + " — FEC is still being sent.");
             return;
         }
         if (!macroBusy.compareAndSet(false, true)) {
@@ -1507,11 +1527,11 @@ public final class AppController {
 
     private void sendMacroOutbound(String text) throws IOException, InterruptedException {
         if (!tncConnected) {
-            throw new IOException("TNC not connected.");
+            throw new IOException("The modem is not connected.");
         }
         ModemDriver asked = modem;
         if (asked == null) {
-            throw new IOException("TNC not connected.");
+            throw new IOException("The modem is not connected.");
         }
         Future<String> queued = arqTxExecutor.submit(() -> asked.sendText(text));
         try {
@@ -1535,7 +1555,7 @@ public final class AppController {
     private void sendMacroCommand(String command) throws IOException, InterruptedException {
         ModemDriver asked = modem;
         if (!tncConnected || asked == null) {
-            throw new IOException("TNC not connected.");
+            throw new IOException("The modem is not connected.");
         }
         asked.macroCommand(command);
     }
@@ -1545,7 +1565,7 @@ public final class AppController {
     }
 
     /**
-     * Listen FEC / End TX and CQ. The FEC buttons stay locked until the modem says the send is over. The text goes on
+     * Send FEC and CQ. The FEC buttons stay locked until the modem says the send is over. The text goes on
      * the transcript once the modem has taken it.
      *
      * @param failed run on the EDT if the modem doesn't take it
@@ -1561,7 +1581,7 @@ public final class AppController {
         }
         ModemDriver asked = modem;
         if (!tncConnected || asked == null) {
-            noticeWindow(window, action + " — TNC not connected.");
+            noticeWindow(window, action + " — the modem is not connected.");
             return false;
         }
         if (!fecBusy.compareAndSet(false, true)) {
@@ -1581,7 +1601,7 @@ public final class AppController {
             if (failure == null) {
                 runOnEdt(() -> {
                     window.paintCannedLocalOutbound(text);
-                    noticeWindow(window, action + " — sent " + detail[0] + " (grey until TX-empty).");
+                    noticeWindow(window, action + " — sent " + detail[0] + ". It is grey until it has gone out.");
                     if (action.equals(CQ_ACTION)) {
                         onAir.cqSent();
                     }
@@ -1633,6 +1653,9 @@ public final class AppController {
         return on[0];
     }
 
+    /** Follows a changeover in the notice. */
+    private static final String LOCKED = ". The grey buttons work again when it is your turn.";
+
     /** What an ARQ button does on the modem. Returns the notice to show. */
     @FunctionalInterface
     private interface ArqAction {
@@ -1649,7 +1672,7 @@ public final class AppController {
                               Runnable onFailure, ArqAction action) {
         ModemDriver asked = modem;
         if (!tncConnected || asked == null) {
-            noticeWindow(window, name + " — TNC not connected.");
+            noticeWindow(window, name + " — the modem is not connected.");
             if (onFailure != null) {
                 onFailure.run();
             }
@@ -1687,7 +1710,7 @@ public final class AppController {
     }
 
     /**
-     * Send All on CHO: paint and clear Compose the same way Send does while ISS.
+     * Send Compose first: paint and clear Compose the same way Send does while ISS.
      * Empty when the setting is off or Compose is empty. Does not send.
      */
     private String takeSendAllCompose(ConnectionWindow window) throws IOException, InterruptedException {
@@ -1700,7 +1723,7 @@ public final class AppController {
         return text == null ? "" : text;
     }
 
-    /** Send All on CHO: Compose goes ahead of a changeover or disconnect. Returns its part of the notice. */
+    /** Send Compose first: it goes ahead of a changeover or disconnect. Returns its part of the notice. */
     private String sendComposeFirst(ModemDriver asked, ConnectionWindow window)
             throws IOException, InterruptedException {
         String compose = takeSendAllCompose(window);
@@ -1711,7 +1734,7 @@ public final class AppController {
         return "Compose";
     }
 
-    /** EDT drain of App TX. Empty when the buffer was blank. */
+    /** Takes the text that waits, on the EDT. Empty when there is none. */
     private String drainAppTxOnEdt(ConnectionWindow window) throws IOException, InterruptedException {
         AtomicReference<String> pending = new AtomicReference<>("");
         onEdt(() -> pending.set(window.drainAppTxBufferToTranscript()));
@@ -1719,7 +1742,7 @@ public final class AppController {
         return text == null ? "" : text;
     }
 
-    /** Grey transcript paint for canned HO / Disc text. No-op when there is no text. */
+    /** Grey transcript paint for a canned text. No-op when there is no text. */
     private static void paintCannedIfPresent(ConnectionWindow window, String canned) {
         if (window != null) {
             window.paintCannedLocalOutbound(canned);
@@ -1783,7 +1806,7 @@ public final class AppController {
 
         @Override
         public void linkUp(String peer, boolean longPath) {
-            onEdt(() -> onLinkUp(peer + (longPath ? LONGPATH_TITLE_SUFFIX : "")));
+            onEdt(() -> onLinkUp(peer + (longPath ? LONG_PATH_SUFFIX : "")));
         }
 
         @Override
@@ -1834,14 +1857,11 @@ public final class AppController {
         ModemDriver lost = releaseModem();
         String detail = message == null || message.isBlank() ? "no answer from it" : message;
         debugLog.info("TNC connection lost: " + detail);
-        endLinkWindow("the connection to the TNC was lost.");
+        endLinkWindow("the connection to the modem was lost.");
         stopCallingUi();
         setTncConnected(false);
         letGo("tnc-lost", false, lost);
-        JOptionPane.showMessageDialog(mainWindow,
-                "The connection to the TNC was lost: " + detail,
-                "TNC connection lost",
-                JOptionPane.ERROR_MESSAGE);
+        Popups.fail(mainWindow, "Modem connection lost", "The connection to the modem was lost: " + detail);
     }
 
     /** For a link that nobody hears of any more. Without this, the next station's text would come into its window. EDT. */
@@ -1922,10 +1942,6 @@ public final class AppController {
         });
     }
 
-    /**
-     * TNC menu Connect: reach the selected modem, check it, and set it up. Runs off the EDT.
-     * Begin ARQ calls a station ({@link #requestConnect}).
-     */
     // ---- a modem nobody has tried yet
 
     /** Asked once in a run. @return false when the user would rather not */
@@ -1998,8 +2014,7 @@ public final class AppController {
             Files.createDirectories(folder);
             Desktop.getDesktop().open(folder.toFile());
         } catch (IOException | RuntimeException e) {
-            JOptionPane.showMessageDialog(mainWindow, "The folder is " + folder, "PactorRATT_Alpha",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Popups.tell(mainWindow, "Modem log folder", "The folder is " + folder);
         }
     }
 
@@ -2143,20 +2158,30 @@ public final class AppController {
         }
     }
 
+    /** True on a new installation, until the user has picked a port for a modem that needs one. */
+    private boolean isWithoutPort() {
+        OptionValues options = config.modemOptions(config.getModem());
+        return modemType().options().stream().anyMatch(option -> option.kind() == ModemOption.Kind.COM_PORT
+                && String.valueOf(options.get(option)).isBlank());
+    }
+
+    /**
+     * Modem menu Connect: reach the selected modem, check it, and set it up, which runs off the EDT. While no port is
+     * set, the user sees the modem's settings first. For calling a station, see {@link #requestConnect}. EDT.
+     */
     public void connectTnc() {
         if (tncConnected) {
-            JOptionPane.showMessageDialog(mainWindow,
-                    "TNC is already connected.",
-                    "PactorRATT_Alpha",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Popups.tell(mainWindow, "Modem", "The modem is already connected.");
+            return;
+        }
+        if (isWithoutPort() && !SettingsDialog.open(mainWindow, this, SettingsDialog.Page.MODEM)) {
             return;
         }
         ModemType type = modemType();
         OptionValues options = config.modemOptions(type.id()).copy();
         String notReady = type.notReady(options);
         if (notReady != null) {
-            JOptionPane.showMessageDialog(mainWindow, notReady, "PactorRATT_Alpha",
-                    JOptionPane.WARNING_MESSAGE);
+            Popups.warn(mainWindow, "Modem", notReady);
             return;
         }
         if (!checkCallsigns(mainWindow)) {
@@ -2213,10 +2238,7 @@ public final class AppController {
                 if (!isCancelled()) {
                     runOnEdt(() -> {
                         setTncConnected(false);
-                        JOptionPane.showMessageDialog(mainWindow,
-                                "TNC connection cancelled.",
-                                "PactorRATT_Alpha",
-                                JOptionPane.INFORMATION_MESSAGE);
+                        Popups.tell(mainWindow, "Modem", "Connecting to the modem was cancelled.");
                     });
                 }
             } catch (RuntimeException e) {
@@ -2298,17 +2320,14 @@ public final class AppController {
                 }
                 case REFUSED -> {
                     setTncConnected(false);
-                    JOptionPane.showMessageDialog(mainWindow, result.message(), "Unsupported TNC",
-                            JOptionPane.ERROR_MESSAGE);
+                    Popups.fail(mainWindow, "Unsupported modem", result.message());
                 }
                 case FAILED -> {
                     setTncConnected(false);
-                    JOptionPane.showMessageDialog(mainWindow,
-                            (result.message().isBlank() ? "TNC connection failed." : result.message())
+                    Popups.fail(mainWindow, "Modem connection failed",
+                            (result.message().isBlank() ? "The connection to the modem failed." : result.message())
                                     + (modemLogFile == null ? "" : "\n\nWhat was sent and received is in\n" + modemLogFile
-                                    + "\nPlease send that file to " + AppConfig.SUPPORT_EMAIL + "."),
-                            "TNC connection failed",
-                            JOptionPane.ERROR_MESSAGE);
+                                    + "\nPlease send that file to " + AppConfig.SUPPORT_EMAIL + "."));
                 }
                 case CANCELLED -> {
                     setTncConnected(false);
@@ -2328,14 +2347,12 @@ public final class AppController {
         if (!hasActiveArq()) {
             return true;
         }
-        Object[] options = {"End the link", "Cancel"};
-        return JOptionPane.showOptionDialog(over,
+        return Popups.ask(over, "End the link?",
                 "An ARQ link is active. " + what + " ends it at once, and drops text that hasn't been sent.",
-                "PactorRATT_Alpha", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
-                options, options[1]) == 0;
+                "End the link", "Cancel") == 0;
     }
 
-    /** TNC menu Disconnect: let the modem go and clear the connected flag. Ends a link's window too. */
+    /** Modem → Disconnect: let the modem go and clear the connected flag. Ends a link's window too. */
     public void disconnectTnc() {
         disconnectTnc(false);
     }
@@ -2360,7 +2377,7 @@ public final class AppController {
             cancelled.interrupt();
         }
         if (!programExit) {
-            runOnEdt(() -> endLinkWindow("the TNC was disconnected."));
+            runOnEdt(() -> endLinkWindow("the modem was disconnected."));
         }
         // Before a new connect is allowed, so that it waits for this.
         letGo("tnc-disconnect", programExit, connected, takeRetained());
@@ -2518,18 +2535,8 @@ public final class AppController {
         });
     }
 
-    public void attachProgramSettings(ProgramSettingsDialog dialog) {
-        programSettings = dialog;
-    }
-
-    public void detachProgramSettings(ProgramSettingsDialog dialog) {
-        if (programSettings == dialog) {
-            programSettings = null;
-        }
-    }
-
     /**
-     * Write CQ text, footer, repeat, and how it goes out, and refresh Program settings if it is open.
+     * Saves the CQ text, footer and repeat, and how it goes out.
      *
      * @param fecPicked a name out of {@link #fec}
      * @param own       the custom FEC for CQ
@@ -2545,14 +2552,10 @@ public final class AppController {
         }
         saveConfig();
         refreshFecControlLocks();
-        if (programSettings != null && programSettings.isDisplayable()) {
-            programSettings.showSavedCq(
-                    config.getCannedCqText(), config.getCannedCqFooter(), config.getCqRepeat());
-        }
     }
 
     /**
-     * FEC/Monitor click while the window exists. Stays checked. Minimizes or restores.
+     * A click on Monitor (FEC) while the window exists. Stays checked. Minimizes or restores.
      * The modem isn't told.
      */
     private void toggleListenWindow() {
@@ -2575,14 +2578,11 @@ public final class AppController {
             debugLog.setEnabled(config.isDebugLogEnabled());
             debugLog.info("Config saved");
         } catch (IOException e) {
-            JOptionPane.showMessageDialog(mainWindow,
-                    "Could not save settings:\n" + e.getMessage(),
-                    "PactorRATT_Alpha",
-                    JOptionPane.ERROR_MESSAGE);
+            Popups.fail(mainWindow, "Settings not saved", "Could not save settings:\n" + e.getMessage());
         }
     }
 
-    /** Dial frequency, or null when none was ever entered. Never depends on the TNC. */
+    /** Dial frequency, or null when none was ever entered. Never depends on the modem. */
     public Frequency frequency() {
         return config.getFrequency();
     }
@@ -2700,14 +2700,14 @@ public final class AppController {
         }
     }
 
-    /** Redraws the buddies after the name width changes in Program settings. */
+    /** Redraws the buddies after the name width changes in the settings. */
     public void refreshBuddies() {
         if (mainWindow != null) {
             mainWindow.refreshBuddies();
         }
     }
 
-    /** Redraws the frequency after its unit changes in Program settings. */
+    /** Redraws the frequency after its unit changes in the settings. */
     public void refreshFrequencyUnit() {
         if (mainWindow != null) {
             mainWindow.refreshFrequency();
@@ -2786,7 +2786,7 @@ public final class AppController {
     }
 
     /**
-     * Keeps the modem's Listen the same as the FEC/Monitor button. The driver sees to when that is
+     * Keeps the modem's Listen the same as the Monitor (FEC) button. The driver sees to when that is
      * possible, so this is told of every change, during a link too.
      *
      * @param asked true when the user turned it on, and should hear why it couldn't be
@@ -2840,8 +2840,7 @@ public final class AppController {
             mainWindow.refreshModeLabel();
         }
         onAir.changed();
-        JOptionPane.showMessageDialog(mainWindow, message, "PactorRATT_Alpha",
-                JOptionPane.WARNING_MESSAGE);
+        Popups.warn(mainWindow, "Monitor (FEC)", message);
     }
 
     /**
@@ -2921,37 +2920,28 @@ public final class AppController {
             }
         }
         if (!tncConnected) {
-            listenWindow.showNotice("Offline preview — TNC not connected. Layout only.");
+            listenWindow.showNotice("Offline preview — the modem is not connected. Layout only.");
         }
     }
 
     /**
-     * Begin ARQ, or a double-click in the station tree: call a station. The ARQ window opens once there
+     * Call (ARQ), or a double-click in the station tree: call a station. The ARQ window opens once there
      * is a link, the same as for an incoming call. The long path box, or a {@code !} before the
      * callsign, asks for the long path.
      * Does not rewrite the callsign field.
      */
     public void requestConnect(String remoteCallsign) {
         if (!tncConnected) {
-            JOptionPane.showMessageDialog(mainWindow,
-                    "TNC is not connected. Use TNC → Connect.",
-                    "PactorRATT_Alpha",
-                    JOptionPane.WARNING_MESSAGE);
+            Popups.warn(mainWindow, CALL_TITLE, "The modem is not connected. Use Modem → Connect.");
             return;
         }
         if (xmitInhibited) {
-            // Begin ARQ is disabled; a double-click in the station tree still gets here.
-            JOptionPane.showMessageDialog(mainWindow,
-                    "XMIT Inhibit is on. Turn it off under TNC → XMIT Inhibit before calling.",
-                    "PactorRATT_Alpha",
-                    JOptionPane.WARNING_MESSAGE);
+            // The button is disabled; a double-click in the station tree still gets here.
+            Popups.warn(mainWindow, CALL_TITLE, "XMIT Inhibit is on. Turn it off under Modem → XMIT Inhibit before calling.");
             return;
         }
         if (hasActiveArq()) {
-            JOptionPane.showMessageDialog(mainWindow,
-                    "An ARQ link is already active.",
-                    "PactorRATT_Alpha",
-                    JOptionPane.WARNING_MESSAGE);
+            Popups.warn(mainWindow, CALL_TITLE, "An ARQ link is already active.");
             return;
         }
         String typed = remoteCallsign == null ? "" : remoteCallsign.trim().toUpperCase(Locale.ROOT);
@@ -2959,17 +2949,11 @@ public final class AppController {
         boolean longPath = typed.startsWith("!") || mainWindow != null && mainWindow.isLongpathSelected();
         String call = typed.startsWith("!") ? typed.substring(1).trim() : typed;
         if (call.isEmpty()) {
-            JOptionPane.showMessageDialog(mainWindow,
-                    "Enter a remote callsign.",
-                    "PactorRATT_Alpha",
-                    JOptionPane.WARNING_MESSAGE);
+            Popups.warn(mainWindow, CALL_TITLE, "Enter the callsign of the station to call.");
             return;
         }
         if (longPath && !hasFeature(Feature.LONG_PATH)) {
-            JOptionPane.showMessageDialog(mainWindow,
-                    "This modem can't call over the long path. Leave out the !.",
-                    "PactorRATT_Alpha",
-                    JOptionPane.WARNING_MESSAGE);
+            Popups.warn(mainWindow, CALL_TITLE, "This modem can't call over the long path. Leave out the !.");
             return;
         }
         ModemDriver asked = modem;
@@ -3107,7 +3091,7 @@ public final class AppController {
         if (config.isOnlyOneArqWindow()) {
             closeLeftoverArqWindows();
         }
-        linkedCall = peerTitle.replace(LONGPATH_TITLE_SUFFIX, "").strip();
+        linkedCall = peerTitle.replace(LONG_PATH_SUFFIX, "").strip();
         openArqWindowForLink(peerTitle);
         onAir.linkStarted();
         refreshModemState();
@@ -3331,10 +3315,7 @@ public final class AppController {
     }
 
     private void showConnectError(String message) {
-        JOptionPane.showMessageDialog(mainWindow,
-                message,
-                "PactorRATT_Alpha",
-                JOptionPane.ERROR_MESSAGE);
+        Popups.fail(mainWindow, CALL_TITLE, message);
     }
 
     /** Offline UI helper: open a dead/preview ARQ window for layout testing. */
@@ -3351,7 +3332,7 @@ public final class AppController {
     public void openPreviewFecWindow() {
         ConnectionWindow preview = new ConnectionWindow(this, ConnectionWindow.Kind.LISTEN, "PREVIEW");
         preview.setSessionActive(false);
-        preview.showNotice("Offline preview — TNC not connected. Layout only.");
+        preview.showNotice("Offline preview — the modem is not connected. Layout only.");
         preview.setVisible(true);
         deadArqWindows.add(preview);
     }
@@ -3404,7 +3385,7 @@ public final class AppController {
         refreshFecControlLocks();
     }
 
-    /** FEC window is on screen again and the FEC/Monitor button stays checked. */
+    /** FEC window is on screen again and the Monitor (FEC) button stays checked. */
     private void resumeListenUi() {
         if (mainWindow != null) {
             mainWindow.setListenToggleSilently(true);

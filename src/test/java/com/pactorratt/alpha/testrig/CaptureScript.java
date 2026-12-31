@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,6 +24,7 @@ import java.util.regex.Pattern;
  * <li>So are a PK-232's.
  * <li>Callsigns become {@code {A}} and {@code {B}}, so runs with other callsigns compare. The one a PTC-II had
  *     before is {@code {own}}.
+ * <li>Buttons and menus have the names they have now, also in a recording from before they were renamed.
  * </ul>
  */
 final class CaptureScript {
@@ -40,9 +42,32 @@ final class CaptureScript {
     private static final String PK232_READING = "cmd settings read";
     /** Off for the PD bug check, and on again. Old recordings are from when it was always off. */
     private static final Pattern PK232_COMPRESSION = Pattern.compile("cmd PH\\d");
+    /** The buttons and popups that were renamed after 0.0.123. */
+    private static final Map<String, String> RENAMED = Map.ofEntries(
+            Map.entry("main: press Begin ARQ", "main: press Call (ARQ)"),
+            Map.entry("main: press FEC/Monitor", "main: press Monitor (FEC)"),
+            Map.entry("arq: press CHO after traffic", "arq: press Change over when sent"),
+            Map.entry("arq: press Dump traffic & CHO NOW!", "arq: press Change over now!"),
+            Map.entry("arq: press Canned CHO", "arq: press Canned changeover"),
+            Map.entry("arq: press Disc. when finished", "arq: press Disconnect when sent"),
+            Map.entry("arq: press Canned text disc.", "arq: press Canned disconnect"),
+            Map.entry("arq: press Disconnect", "arq: press Disconnect anyway"),
+            Map.entry("arq: press Seize", "arq: press Seize link"),
+            Map.entry("arq: press disable mailbox", "arq: press Disable mailbox"),
+            Map.entry("dialog:Custom FEC: press OK", "dialog:Custom FEC: press Save"),
+            Map.entry("dialog:New TNC firmware: press OK", "dialog:New modem firmware: press OK"),
+            Map.entry("dialog:TNC connection failed: press OK", "dialog:Modem connection failed: press OK"));
+    private static final String OLD_MENU = "menu: TNC > ";
+    /** Is gone, because Send FEC takes the text out of Compose itself. */
+    private static final String OLD_FEC_SEND = "fec: press Send";
     private static final Pattern PTC2_VERSION = Pattern.compile("#0:(\\w+)#1:(\\S+)[^\\r]*#5:(\\w)");
 
     private CaptureScript() {
+    }
+
+    private static String withItsNewName(String action) {
+        return action.startsWith(OLD_MENU) ? "menu: Modem > " + action.substring(OLD_MENU.length())
+                : RENAMED.getOrDefault(action, action);
     }
 
     /**
@@ -83,7 +108,9 @@ final class CaptureScript {
             }
             if (part[1].equals(CaptureLog.DO)) {
                 endRaw(raw, out);
-                out.add("== " + part[2]);
+                if (!part[2].equals(OLD_FEC_SEND)) {
+                    out.add("== " + withItsNewName(part[2]));
+                }
             } else if (part[1].equals(CaptureLog.TX) && part[2].startsWith(PTC2_HEADER)) {
                 endRaw(raw, out);
                 byte[] packet = HexFormat.ofDelimiter(" ").parseHex(part[2]);

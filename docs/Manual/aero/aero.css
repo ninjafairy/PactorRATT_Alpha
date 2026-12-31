@@ -51,7 +51,7 @@ td { padding: .05in .1in; vertical-align: top; border-bottom: 1px solid #cfe6f5;
 .win::before { content: attr(data-title); position: absolute; left: 11px; top: 4px; font-size: 8.4pt; color: #06264d; }
 .win::after { content: "\2013\2003\25A1\2003\2715"; position: absolute; right: 8px; top: 3px; font-size: 7.6pt; line-height: 15px; color: #fff; background: linear-gradient(180deg, #e99a86, #c94b2e 50%, #b5361a); border: 1px solid #7a2414; border-radius: 0 0 4px 4px; padding: 0 7px; }
 .win.mid { width: 5.75in; align-self: center; } .shot { position: relative; }
-.pick { grid-template-columns: 1.95fr 1fr; } .win.editor { margin: .08in 0 .1in; }
+.pick { grid-template-columns: 1.5fr 1fr; } .win.editor { margin: .08in 0 .1in; }
 .win img { display: block; width: 100%; border: 1px solid #5d86aa; }
 .pin { position: absolute; width: .235in; height: .235in; margin: -.117in 0 0 -.117in; border-radius: 50%; color: #fff; font-weight: 700; font-size: 9.4pt; line-height: .22in; text-align: center; border: 1px solid #fff; outline: 1px solid #8e1118; background: radial-gradient(circle at 35% 25%, #ffd9d3 0%, #f4695f 32%, #d8202b 68%, #9c0f18 100%); z-index: 3; }
 ol.pins { list-style: none; margin: .03in 0; padding: 0; counter-reset: p; } ol.pins li { position: relative; padding: .012in 0 .04in .34in; counter-increment: p; }

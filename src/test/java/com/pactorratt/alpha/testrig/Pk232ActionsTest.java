@@ -205,43 +205,43 @@ class Pk232ActionsTest {
     void sendingEndActions() throws Exception {
         linked('S');
         sameAs("text-both-ways-A", "arq: press Send", () -> driver.sendText("hello from A"));
-        sameAs("cho-now-A", "arq: press Dump traffic & CHO NOW!", driver::changeoverNow);
-        sameAs("cho-canned-A", "arq: press Canned CHO", () -> driver.sendThenChangeover("KKK"));
-        sameAs("cho-with-compose-A", "arq: press CHO after traffic", () -> {
+        sameAs("cho-now-A", "arq: press Change over now!", driver::changeoverNow);
+        sameAs("cho-canned-A", "arq: press Canned changeover", () -> driver.sendThenChangeover("KKK"));
+        sameAs("cho-with-compose-A", "arq: press Change over when sent", () -> {
             driver.sendText("left in compose");
             driver.sendThenChangeover("");
         });
-        sameAs("disc-when-finished-A", "arq: press Disc. when finished", () -> {
+        sameAs("disc-when-finished-A", "arq: press Disconnect when sent", () -> {
             driver.sendText("last words");
             driver.sendThenDisconnect("");
         });
-        sameAs("disc-canned-A", "arq: press Canned text disc.", () -> driver.sendThenDisconnect("SK"));
+        sameAs("disc-canned-A", "arq: press Canned disconnect", () -> driver.sendThenDisconnect("SK"));
         sameAs("call-answered-A", "arq: press Disconnect now", () -> driver.disconnectNow(""));
-        sameAs("emergency-iss-A", "arq: press Disconnect", () -> driver.disconnectNow(""));
+        sameAs("emergency-iss-A", "arq: press Disconnect anyway", () -> driver.disconnectNow(""));
         sameAs("close-iss-A", "dialog:Close connection: press Disconnect",
                 () -> driver.disconnectNow("de N0AAA SK"));
-        sameAs("mailbox-A", "arq: press disable mailbox", driver::turnMailboxOff);
+        sameAs("mailbox-A", "arq: press Disable mailbox", driver::turnMailboxOff);
     }
 
     @Test
     void receivingEndActions() throws Exception {
         linked('R');
-        sameAs("seize-B", "arq: press Seize", driver::seize);
-        sameAs("emergency-irs-A", "arq: press Disconnect", () -> driver.disconnectNow(""));
+        sameAs("seize-B", "arq: press Seize link", driver::seize);
+        sameAs("emergency-irs-A", "arq: press Disconnect anyway", () -> driver.disconnectNow(""));
         sameAs("close-irs-A", "dialog:Close connection: press Disconnect",
                 () -> driver.disconnectNow("de N0AAA SK"));
     }
 
     @Test
     void callsAndTransmitInhibit() throws Exception {
-        sameAs("call-longpath-A", "main: press Begin ARQ", () -> driver.call("N0BBB", true));
+        sameAs("call-longpath-A", "main: press Call (ARQ)", () -> driver.call("N0BBB", true));
         sameAs("call-cancel-A", "dialog:Calling: press Abort", driver::cancelCall);
-        sameAs("call-answered-A", "main: press Begin ARQ", () -> driver.call("N0BBB", false));
+        sameAs("call-answered-A", "main: press Call (ARQ)", () -> driver.call("N0BBB", false));
         driver.cancelCall();
-        sameAs("xmit-inhibit-A", "menu: TNC > XMIT Inhibit", () -> driver.setTransmitInhibit(true));
+        sameAs("xmit-inhibit-A", "menu: Modem > XMIT Inhibit", () -> driver.setTransmitInhibit(true));
         tnc.forget();
         driver.setTransmitInhibit(false);
-        assertEquals(recorded("xmit-inhibit-A", "menu: TNC > XMIT Inhibit", 2), sent());
+        assertEquals(recorded("xmit-inhibit-A", "menu: Modem > XMIT Inhibit", 2), sent());
     }
 
     @Test
@@ -381,7 +381,7 @@ class Pk232ActionsTest {
         startBugCheck(second);
         await(() -> texts(second).contains("Waiting for Traffic"));
         driver.close(false);
-        await(() -> texts(second).contains("TNC not connected."));
+        await(() -> texts(second).contains("The modem is not connected."));
         onEdt(() -> {
             second.dispose();
             return null;

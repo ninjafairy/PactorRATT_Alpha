@@ -337,7 +337,7 @@ class Pk232SettingsTest {
         init("ADELAY = 6\nADELAY2 = 3\nPTHUFF = 7\nRECEIVE = $05\nnonsense\nAUDELAY = 5", "");
         assertTrue(open().connected());
         String said = String.join("\n", prompts.warnings);
-        assertTrue(said.contains("ADELAY = 6: the TNC didn't take it, and has 4."), said);
+        assertTrue(said.contains("ADELAY = 6: the modem didn't take it, and has 4."), said);
         assertTrue(said.contains("ADELAY2 = 3: PactorRATT has no setting with that name."), said);
         assertTrue(said.contains("PTHUFF = 7: must be 0 to 1."), said);
         assertTrue(said.contains("RECEIVE = $05: "), said);
@@ -408,7 +408,7 @@ class Pk232SettingsTest {
         Map<String, String> own = ownWithTheCallsign();
         assertTrue(open().connected());
         assertEquals(1, prompts.warnings.size());
-        assertTrue(prompts.warnings.getFirst().contains("PTROUND = ON: this TNC's firmware doesn't have it."),
+        assertTrue(prompts.warnings.getFirst().contains("PTROUND = ON: this modem's firmware doesn't have it."),
                 prompts.warnings.getFirst());
         assertTrue(parameters().all().stream().noneMatch(p -> p.key().equals("PTROUND") || p.key().equals("ARXTOR")));
         driver.close(false);

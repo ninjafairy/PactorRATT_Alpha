@@ -1,8 +1,8 @@
 package com.pactorratt.alpha.app;
 
 import com.pactorratt.alpha.config.ConfigStore;
+import com.pactorratt.alpha.ui.Popups;
 
-import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -85,9 +85,8 @@ final class StartupFailure {
                 reason = failure.getClass().getSimpleName();
             }
             reason = reason.strip();
-            String text = "PactorRATT couldn't start: " + reason + (reason.endsWith(".") ? "" : ".")
-                    + (where == null ? "" : " Details are in " + where + ".");
-            JOptionPane.showMessageDialog(null, text, "PactorRATT", JOptionPane.ERROR_MESSAGE);
+            Popups.fail(null, "PactorRATT couldn't start", reason + (reason.endsWith(".") ? "" : ".")
+                    + (where == null ? "" : "\n\nDetails are in " + where + "."));
         };
         try {
             if (SwingUtilities.isEventDispatchThread()) {

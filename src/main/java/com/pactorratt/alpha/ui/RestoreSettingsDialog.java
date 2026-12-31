@@ -12,7 +12,6 @@ import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JList;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -23,7 +22,6 @@ import javax.swing.table.AbstractTableModel;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Window;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -81,33 +79,32 @@ final class RestoreSettingsDialog extends JDialog {
         JTable table = new JTable(model);
         table.setName("differences");
         table.getTableHeader().setReorderingAllowed(false);
+        table.setGridColor(UiColors.GRID);
+        table.setFillsViewportHeight(true);
         table.getColumnModel().getColumn(0).setMaxWidth(70);
         JScrollPane scroll = new JScrollPane(table);
         scroll.setPreferredSize(new Dimension(700, 260));
 
         compare.addActionListener(e -> compare());
         restore.addActionListener(e -> restore());
-        JButton close = new JButton("Close");
-        close.addActionListener(e -> close());
         status.setName("status");
 
         JPanel top = new JPanel(new BorderLayout(0, 6));
         top.add(new JLabel("Pick a backup. This changes the modem's own settings for good. What it has now is backed up "
                 + "first."), BorderLayout.NORTH);
         top.add(new JScrollPane(backups), BorderLayout.CENTER);
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        buttons.add(compare);
-        buttons.add(restore);
-        buttons.add(close);
-        JPanel below = new JPanel(new BorderLayout(0, 6));
-        below.add(status, BorderLayout.NORTH);
-        below.add(buttons, BorderLayout.EAST);
+        JPanel middle = new JPanel(new BorderLayout(0, 6));
+        middle.add(scroll, BorderLayout.CENTER);
+        middle.add(status, BorderLayout.SOUTH);
         JPanel all = new JPanel(new BorderLayout(0, 8));
-        all.setBorder(new EmptyBorder(10, 12, 10, 12));
+        all.setBorder(new EmptyBorder(10, Look.EDGE, 0, Look.EDGE));
         all.add(top, BorderLayout.NORTH);
-        all.add(scroll, BorderLayout.CENTER);
-        all.add(below, BorderLayout.SOUTH);
-        setContentPane(all);
+        all.add(middle, BorderLayout.CENTER);
+        setLayout(new BorderLayout());
+        add(all, BorderLayout.CENTER);
+        add(Look.buttons(this, compare, restore, Look.button("Close", this::close)), BorderLayout.SOUTH);
+        // Restore changes the modem for good, so Enter doesn't press it.
+        getRootPane().setDefaultButton(null);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
@@ -119,8 +116,7 @@ final class RestoreSettingsDialog extends JDialog {
             status.setText("There is no backup yet. One is made at every connect.");
         }
         buttons();
-        pack();
-        setLocationRelativeTo(owner);
+        Look.finish(this, owner);
     }
 
     private void showNothing() {
@@ -142,7 +138,8 @@ final class RestoreSettingsDialog extends JDialog {
         Runnable run() throws IOException, InterruptedException;
     }
 
-    private void work(String doing, Work work) {
+    /** @param failed the title of the message when it didn't work */
+    private void work(String doing, String failed, Work work) {
         working = true;
         status.setText(doing);
         buttons();
@@ -154,7 +151,7 @@ final class RestoreSettingsDialog extends JDialog {
                 leave();
                 then = () -> {
                     status.setText(" ");
-                    JOptionPane.showMessageDialog(this, e.getMessage(), getTitle(), JOptionPane.WARNING_MESSAGE);
+                    Popups.warn(this, failed, e.getMessage());
                 };
             } catch (InterruptedException e) {
                 then = () -> status.setText("Stopped.");
@@ -177,7 +174,7 @@ final class RestoreSettingsDialog extends JDialog {
     private void compare() {
         SettingsBackup backup = backups.getSelectedValue();
         showNothing();
-        work("Reading the modem's settings…", () -> {
+        work("Reading the modem's settings…", "Settings not read", () -> {
             if (visit == null) {
                 visit = app.visitModemSettings(type);
             }
@@ -204,7 +201,7 @@ final class RestoreSettingsDialog extends JDialog {
                 chosen.add(differences.get(i));
             }
         }
-        work("Changing the modem's settings…", () -> {
+        work("Changing the modem's settings…", "Backup not restored", () -> {
             List<Difference> failed = visit.restore(chosen);
             return () -> {
                 showNothing();

@@ -13,8 +13,6 @@ import com.pactorratt.alpha.modem.LinkState;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
-import javax.swing.JDialog;
-import javax.swing.JSlider;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -24,11 +22,9 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.MenuSelectionManager;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
-import javax.swing.JViewport;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
@@ -38,14 +34,10 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.WindowConstants;
-import javax.swing.border.TitledBorder;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
-import javax.swing.event.PopupMenuEvent;
-import javax.swing.event.PopupMenuListener;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Element;
+import javax.swing.text.JTextComponent;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
@@ -56,10 +48,8 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
-import java.awt.Dialog;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.FontMetrics;
 import java.awt.KeyboardFocusManager;
@@ -92,7 +82,8 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
- * Listen or ARQ connection window: transcript, App TX buffer, Compose, controls, status.
+ * The ARQ or FEC window: transcript, Compose, controls, macros and status. The ARQ window also shows the text that waits
+ * for this station's turn to send.
  */
 public final class ConnectionWindow extends JFrame {
 
@@ -102,8 +93,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     private static final char BACKSPACE = 0x08;
-    private static final String CQ_TIP =
-            "Canned CQ block × CQ repeat, then CQ Footer. Right-click to edit.";
+    private static final String CQ_TIP = "Sends your CQ. Right-click to edit it.";
     private static final String FEC_SENDING_TIP = "FEC is being sent. Wait until it is over, or press Abort.";
     private static final Color MAILBOX_RED = Color.RED;
     private static final Color MAILBOX_RED_DIM = new Color(0x8B0000);
@@ -112,6 +102,8 @@ public final class ConnectionWindow extends JFrame {
     private static final Color ABORT_BRIGHT_RED = new Color(255, 110, 110);
     /** Former lighter armed color. The darker step of the armed pulse. */
     private static final Color ABORT_PULSE_RED = new Color(255, 0, 0);
+    /** The line Windows draws around its buttons. */
+    private static final Color BUTTON_LINE = new Color(0xAD, 0xAD, 0xAD);
     private static final int ABORT_ARM_MS = 5000;
     private static final int ABORT_PRESS_MS = 400;
     private static final int ABORT_AGAIN_MS = 600;
@@ -133,42 +125,39 @@ public final class ConnectionWindow extends JFrame {
     private static final Color MAILBOX_PURPLE = new Color(0xD8, 0xB4, 0xFE);
     private static final int MAILBOX_FLASH_MS = 500;
     private static final int MAILBOX_HIDE_MS = 3000;
-    private static final String APP_TX_TITLE = "App TX buffer (IRS hold)";
-    private static final String APP_TX_QUEUED_TITLE = "App TX buffer (queued until next ISS)";
+    private static final int EDGE = 8;
+    /** How wide the buttons beside Compose are. */
+    private static final int SIDE_WIDTH = 78;
+    private static final int MACRO_KEYS = 12;
 
     private final AppController app;
     private final Kind kind;
     private final String titleCall;
 
     private final JTextPane transcript = new JTextPane();
-    private final JTextArea appTxBuffer = new JTextArea();
-    private TitledBorder appTxBorder;
-    private JScrollPane appTxScroll;
-    private final JTextArea compose = new JTextArea(3, 40);
-    /**
-     * Enter never activates a focused button on this window. Line mode commits Compose.
-     * Message mode and Shift+Enter insert a newline.
-     */
-    private final KeyEventDispatcher enterKeyDispatcher = this::dispatchEnterKey;
-    private final JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-    private final JLabel statusPrefix = new JLabel();
-    private final JLabel statusSuffix = new JLabel();
-    /** ARQ only: text between the link chip and the callsign pair. */
-    private JLabel statusBeforeCall;
-    private JLabel mycallLabel;
-    private JLabel peerLabel;
-    private DirectionArrow directionArrow;
+    /** ARQ only: text that waits for this station's turn to send. */
+    private final JTextArea appTxBuffer = new JTextArea(2, 20);
+    private final JTextArea compose;
+    /** Enter never presses the button that has the focus in this window. F1 to F12 press the macro buttons. */
+    private final KeyEventDispatcher keyDispatcher = this::dispatchKey;
+    /** ARQ only. */
+    private final JLabel roleLabel = new JLabel();
     private final TxChip txChip = new TxChip();
+    private final JLabel speedLabel = new JLabel();
+    private final JLabel modemLabel = new JLabel();
+    /** ARQ only. */
+    private JLabel mycallLabel;
+    private DirectionArrow directionArrow;
     private final JLabel noticeLabel = new JLabel(" ");
     private final JButton sendButton = new JButton("Send");
-    /** ARQ only: warns under Send when the modem's mailbox is on. Null on Listen windows. */
+    /** ARQ only: warns under Send when the modem's mailbox is on. Null in the FEC window. */
     private JButton mailboxButton;
     private Timer mailboxFlashTimer;
     private Timer mailboxHideTimer;
     private boolean mailboxFlashLit;
     private boolean mailboxUiClosed;
     private final List<JButton> controlButtons = new ArrayList<>();
-    /** FEC window only; null on ARQ. Disabled while TNC → XMIT Inhibit is on. */
+    /** FEC window only; null on ARQ. Disabled while Modem → XMIT Inhibit is on. */
     private JButton sendFecButton;
     private JButton cqButton;
     private JButton abortButton;
@@ -176,7 +165,7 @@ public final class ConnectionWindow extends JFrame {
     private JCheckBox awayCheck;
     /** Set when this ARQ window minimized FEC. Closing it puts FEC back on these bounds. */
     private boolean restoreFecOnClose;
-    /** Set when Close FEC on ARQ link disposed FEC. Listen on start may open a new FEC window. */
+    /** Set when the start of this link closed the FEC window. A new one may open once it is over. */
     private boolean reopenListenOnClose;
     /** Last non-iconified bounds. Iconified {@link #getBounds()} is not the restored frame. */
     private Rectangle restoredBounds;
@@ -189,11 +178,15 @@ public final class ConnectionWindow extends JFrame {
     /** ARQ only: when the link started and ended. Null for a preview, and end is null while linked. */
     private Instant linkStartedAt;
     private Instant linkEndedAt;
-    /** Listen only. What is picked isn't saved, but the custom FEC is. Null on ARQ. */
+    /** FEC window only. What is picked isn't saved, but the custom FEC is. Null on ARQ. */
     private FecPicker fecPicker;
+    private JPanel fecModeRow;
     /** Set the tips that say how the modem does something. */
     private final List<Runnable> modemTips = new ArrayList<>();
     private JPanel macroPanel;
+    private final List<JButton> macroButtons = new ArrayList<>();
+    /** The macro key that is down, so that holding it presses the button once. Else 0. */
+    private int macroKeyDown;
     private JSplitPane contentSplit;
     private JPanel bottomPane;
     /** After the first fit, later layouts only grow the button area so a user-dragged divider is kept. */
@@ -205,14 +198,14 @@ public final class ConnectionWindow extends JFrame {
     /** The link's speed, or null until the modem says. */
     private LinkState.Speed speed;
     /**
-     * Set on HO press, before the modem has it. Locks every Controls button except Abort, Seize,
-     * and Save transcript, and holds chat in App TX, until the modem shows IRS (the changeover
+     * Set on HO press, before the modem has it. Locks every Controls button except Abort, Seize link,
+     * and Save transcript, and holds chat in Waiting to send, until the modem shows IRS (the changeover
      * was consumed) then ISS again. Presses happen while ISS, so the next IRS counts.
      */
     private volatile boolean handoverLocked;
     private boolean handoverSawIrs;
     private boolean handoverSeenIssSinceLock;
-    /** Current inbound line, after backspaces; Listen newline scan for Heard/Mentioned/Connect. */
+    /** Current inbound line, after backspaces. The FEC window looks for callsigns in it when it ends. */
     private final StringBuilder inboundLine = new StringBuilder();
     private Consumer<String> inboundLineListener;
     /** Demo ARQ window: cycles every link-status chip state. Ignores live updates. */
@@ -236,22 +229,23 @@ public final class ConnectionWindow extends JFrame {
     private int popupClickPos;
 
     public ConnectionWindow(AppController app, Kind kind, String titleCall) {
-        super(kind == Kind.LISTEN
-                ? "PtR FEC" + BuildInfo.titleTag()
-                : "PtR ARQ" + BuildInfo.titleTag() + " — " + titleCall);
+        // Who it is comes first, so that the taskbar shows it.
+        super((kind == Kind.LISTEN ? "FEC" : titleCall + " — ARQ") + " — PactorRATT" + BuildInfo.titleTag());
         this.app = app;
         this.kind = kind;
         this.titleCall = titleCall;
+        // In the FEC window it also has the room of the text that waits.
+        compose = new JTextArea(kind == Kind.LISTEN ? 6 : 3, 20);
         // Names let a test build find these. Nothing in the program reads them.
         transcript.setName("transcript");
         appTxBuffer.setName("appTx");
         compose.setName("compose");
         noticeLabel.setName("notice");
-        statusPrefix.setName("role");
+        roleLabel.setName("role");
         txChip.setName("linkStatus");
         buildUi();
         applyModem();
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(enterKeyDispatcher);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keyDispatcher);
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -266,8 +260,14 @@ public final class ConnectionWindow extends JFrame {
             }
 
             @Override
+            public void windowDeactivated(WindowEvent e) {
+                // Another window may get to see that the key goes up.
+                macroKeyDown = 0;
+            }
+
+            @Override
             public void windowClosed(WindowEvent e) {
-                KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(enterKeyDispatcher);
+                KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyDispatcher);
                 mailboxUiClosed = true;
                 stopMailboxUi();
                 stopArqTxPreview();
@@ -302,7 +302,7 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Takes the role and speed from the modem's news. Any part it doesn't mention is left as it was.
-     * IRS→ISS drains App TX to the modem ({@link #flushIss}).
+     * IRS→ISS drains Waiting to send to the modem ({@link #flushIss}).
      */
     public void applyLinkState(LinkState news) {
         if (news.speed() != null) {
@@ -349,7 +349,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Lock Controls (except Abort, Seize, and Save transcript) and hold chat in App TX.
+     * Lock Controls (except Abort, Seize link, and Save transcript) and hold chat in Waiting to send.
      * EDT. Returns false if already locked or the session is dead.
      */
     public boolean lockHandoverControls() {
@@ -365,7 +365,7 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Clear the handover hold. EDT. If this was a failed send and we are still ISS,
-     * queued App TX goes out now. The IRS→ISS path calls this while still IRS, then
+     * what waits goes out now. The IRS→ISS path calls this while still IRS, then
      * {@link #flushIss()} once, so that path does not send twice.
      */
     public void unlockHandoverControls() {
@@ -381,7 +381,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * ARQ: while IRS or a handover hold, only Abort and Seize stay enabled.
+     * ARQ: while IRS or a handover hold, only Abort and Seize link stay enabled.
      * A dead ARQ link disables Abort. FEC Abort is enabled only while this app is
      * sending FEC and no ARQ link is active. Send FEC and CQ are disabled then, and while
      * XMIT Inhibit is on. Save transcript is not in {@link #controlButtons}.
@@ -405,7 +405,7 @@ public final class ConnectionWindow extends JFrame {
                 b.setEnabled(sessionActive && !xmitInhibited && !fecSending);
                 b.setToolTipText(xmitInhibited ? MainWindow.XMIT_INHIBIT_TIP : fecSending ? FEC_SENDING_TIP
                         : b == cqButton ? cqTip()
-                        : app.tip("Send what is in App TX to anyone listening", ModemAction.SEND_FEC, ""));
+                        : app.tip("Sends what is in Compose to everyone who listens", ModemAction.SEND_FEC, ""));
             } else {
                 b.setEnabled(sessionActive && !holdControls);
             }
@@ -423,6 +423,8 @@ public final class ConnectionWindow extends JFrame {
             cqButton.setVisible(fec);
             abortButton.setVisible(fec);
             fecPicker.offer(app.fec(), app.customFec());
+            Look.seeThrough(fecPicker);
+            fecModeRow.setVisible(fecPicker.isVisible());
         }
         applyControlLocks();
         scheduleFitButtonAreas();
@@ -433,9 +435,9 @@ public final class ConnectionWindow extends JFrame {
         applyControlLocks();
     }
 
-    /** IRS, or a handover that has not yet been consumed. Chat stays in App TX. */
+    /** IRS, or a handover that has not yet been consumed. Chat stays in Waiting to send. ARQ only. */
     private boolean holdsOutboundChat() {
-        return kind != Kind.ARQ || !isIss() || handoverLocked;
+        return !isIss() || handoverLocked;
     }
 
     public boolean isSessionActive() {
@@ -465,7 +467,10 @@ public final class ConnectionWindow extends JFrame {
     }
 
     public void showNotice(String text) {
-        noticeLabel.setText(text == null || text.isBlank() ? " " : text);
+        boolean blank = text == null || text.isBlank();
+        noticeLabel.setText(blank ? " " : text);
+        // The end is cut off in a narrow window.
+        noticeLabel.setToolTipText(blank ? null : text);
     }
 
     /** Listen only: completed inbound lines (no trailing newline), after backspaces. */
@@ -572,169 +577,181 @@ public final class ConnectionWindow extends JFrame {
     }
 
     private void buildUi() {
-        getContentPane().setBackground(UiColors.WINDOW_BG);
-        setLayout(new BorderLayout(4, 4));
-
+        Look.icon(this);
         transcript.setEditable(false);
         transcript.setBackground(UiColors.TRANSCRIPT_BG);
-        transcript.setFont(chatFont());
-        JPopupMenu transcriptMenu = new JPopupMenu();
-        JMenuItem clearTranscript = new JMenuItem("Clear");
-        clearTranscript.addActionListener(e -> clearTranscript());
-        transcriptMenu.add(clearTranscript);
-        if (kind == Kind.LISTEN) {
-            JMenuItem populateCallsign = new JMenuItem("Populate callsign");
-            populateCallsign.addActionListener(e -> populateCallsignFromHighlight());
-            transcriptMenu.add(populateCallsign);
-            transcriptMenu.addPopupMenuListener(new PopupMenuListener() {
-                @Override
-                public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
-                    restorePopupSelection();
-                    String selected = transcript.getSelectedText();
-                    populateCallsign.setEnabled(selected != null && !selected.isBlank());
-                }
-
-                @Override
-                public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
-                }
-
-                @Override
-                public void popupMenuCanceled(PopupMenuEvent e) {
-                }
-            });
-            transcript.addMouseListener(new MouseAdapter() {
-                @Override
-                public void mousePressed(MouseEvent e) {
-                    popupSelStart = transcript.getSelectionStart();
-                    popupSelEnd = transcript.getSelectionEnd();
-                    popupClickPos = transcript.viewToModel2D(e.getPoint());
-                }
-
-                @Override
-                public void mouseClicked(MouseEvent e) {
-                    if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
-                        SwingUtilities.invokeLater(ConnectionWindow.this::populateDoubleClickedCallsign);
-                    }
-                }
-            });
-        }
-        transcript.setComponentPopupMenu(transcriptMenu);
-        JScrollPane transcriptScroll = new JScrollPane(transcript);
-        transcriptScroll.setBorder(BorderFactory.createTitledBorder("Transcript"));
-
+        transcript.setComponentPopupMenu(transcriptMenu());
         appTxBuffer.setEditable(false);
-        appTxBuffer.setFont(chatFont());
-        appTxBuffer.setRows(4);
-        appTxBorder = BorderFactory.createTitledBorder(APP_TX_TITLE);
-        appTxScroll = new JScrollPane(appTxBuffer);
-        appTxScroll.setBorder(appTxBorder);
-        JPopupMenu bufferMenu = new JPopupMenu();
-        JMenuItem editItem = new JMenuItem("Edit");
-        editItem.addActionListener(e -> editAppTxBuffer());
-        JMenuItem clearBuffer = new JMenuItem("Clear");
-        clearBuffer.addActionListener(e -> appTxBuffer.setText(""));
-        bufferMenu.add(editItem);
-        bufferMenu.add(clearBuffer);
-        appTxBuffer.setComponentPopupMenu(bufferMenu);
-
-        compose.setFont(chatFont());
-        compose.setLineWrap(true);
-        compose.setWrapStyleWord(true);
-        JPopupMenu composeMenu = new JPopupMenu();
-        JMenuItem clearCompose = new JMenuItem("Clear");
-        clearCompose.addActionListener(e -> compose.setText(""));
-        composeMenu.add(clearCompose);
-        compose.setComponentPopupMenu(composeMenu);
-        JScrollPane composeScroll = new JScrollPane(compose);
-        composeScroll.setBorder(BorderFactory.createTitledBorder("Compose"));
-
-        sendButton.addActionListener(e -> commitComposeLines());
-
-        JPanel composeRow = new JPanel(new BorderLayout(4, 4));
-        composeRow.setBackground(UiColors.PANEL_BG);
-        composeRow.add(composeScroll, BorderLayout.CENTER);
-        JPanel sendCol = new JPanel();
-        sendCol.setLayout(new BoxLayout(sendCol, BoxLayout.Y_AXIS));
-        sendCol.setOpaque(false);
-        sendButton.setAlignmentX(Component.CENTER_ALIGNMENT);
-        sendCol.add(sendButton);
-        if (kind == Kind.ARQ) {
-            mailboxButton = new MailboxAlertButton();
-            mailboxButton.setAlignmentX(Component.CENTER_ALIGNMENT);
-            mailboxButton.setFont(sendButton.getFont().deriveFont(Font.BOLD));
-            mailboxButton.setVisible(false);
-            mailboxButton.addActionListener(e -> turnMailboxOff());
-            sendCol.add(Box.createVerticalStrut(4));
-            sendCol.add(mailboxButton);
+        appTxBuffer.setBackground(UiColors.TRANSCRIPT_BG);
+        appTxBuffer.setComponentPopupMenu(new TextMenu(appTxBuffer, () -> appTxBuffer.setText(""),
+                Look.item("Edit", this::editAppTxBuffer)));
+        compose.setComponentPopupMenu(new TextMenu(compose, () -> compose.setText("")));
+        for (JTextComponent text : List.of(transcript, appTxBuffer, compose)) {
+            text.setFont(chatFont());
+            text.setMargin(new Insets(1, 3, 1, 3));
         }
-        JPanel sendPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        sendPanel.setBackground(UiColors.PANEL_BG);
-        sendPanel.add(sendCol);
-        composeRow.add(sendPanel, BorderLayout.EAST);
-
-        JPanel southCenter = new JPanel(new BorderLayout(4, 4));
-        southCenter.setBackground(UiColors.PANEL_BG);
-        southCenter.add(appTxScroll, BorderLayout.NORTH);
-        southCenter.add(composeRow, BorderLayout.CENTER);
-
-        JPanel chatPane = new JPanel(new BorderLayout(4, 4));
-        chatPane.setBackground(UiColors.PANEL_BG);
-        chatPane.add(transcriptScroll, BorderLayout.CENTER);
-        chatPane.add(southCenter, BorderLayout.SOUTH);
-
-        JPanel bottom = new JPanel(new BorderLayout());
-        bottom.setBackground(UiColors.STATUS_BG);
-        noticeLabel.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
-        statusRow.setOpaque(true);
-        statusRow.setBackground(UiColors.STATUS_BG);
-        statusRow.setBorder(BorderFactory.createEmptyBorder(2, 6, 4, 6));
-        statusPrefix.setOpaque(false);
-        statusSuffix.setOpaque(false);
-        statusRow.add(statusPrefix);
-        statusRow.add(txChip);
-        if (kind == Kind.ARQ) {
-            statusBeforeCall = new JLabel();
-            statusBeforeCall.setOpaque(false);
-            mycallLabel = new JLabel();
-            mycallLabel.setOpaque(false);
-            mycallLabel.setFont(mycallLabel.getFont().deriveFont(Font.BOLD));
-            directionArrow = new DirectionArrow();
-            peerLabel = new JLabel();
-            peerLabel.setOpaque(false);
-            peerLabel.setFont(peerLabel.getFont().deriveFont(Font.BOLD));
-            statusRow.add(statusBeforeCall);
-            statusRow.add(mycallLabel);
-            statusRow.add(directionArrow);
-            statusRow.add(peerLabel);
+        for (JTextArea typed : List.of(appTxBuffer, compose)) {
+            typed.setLineWrap(true);
+            typed.setWrapStyleWord(true);
         }
-        statusRow.add(statusSuffix);
-        JScrollPane controlsScroll = buildControlsScroll();
-        JScrollPane macrosScroll = buildMacrosScroll();
-        JPanel pinnedBars = new JPanel(new BorderLayout(0, 2));
-        pinnedBars.setOpaque(false);
-        pinnedBars.add(controlsScroll, BorderLayout.NORTH);
-        pinnedBars.add(macrosScroll, BorderLayout.SOUTH);
 
-        JPanel statusBlock = new JPanel(new BorderLayout());
-        statusBlock.setOpaque(false);
-        statusBlock.add(pinnedBars, BorderLayout.NORTH);
-        statusBlock.add(statusRow, BorderLayout.SOUTH);
+        // The transcript gets whatever room there is. The other two stay as high as they are.
+        JPanel texts = new JPanel(new BorderLayout(0, 4));
+        texts.setBorder(BorderFactory.createEmptyBorder(4, EDGE, 0, EDGE));
+        texts.add(block("Transcript", transcript), BorderLayout.CENTER);
+        if (kind == Kind.ARQ) {
+            JPanel composeRow = new JPanel(new BorderLayout(6, 0));
+            composeRow.add(block("Compose", compose), BorderLayout.CENTER);
+            composeRow.add(besideCompose(), BorderLayout.EAST);
+            JPanel below = new JPanel(new BorderLayout(0, 4));
+            below.add(block("Waiting to send", appTxBuffer), BorderLayout.NORTH);
+            below.add(composeRow, BorderLayout.CENTER);
+            texts.add(below, BorderLayout.SOUTH);
+        } else {
+            texts.add(block("Compose", compose), BorderLayout.SOUTH);
+        }
 
-        JPanel filler = new JPanel();
-        filler.setOpaque(false);
-        bottom.add(noticeLabel, BorderLayout.NORTH);
-        bottom.add(filler, BorderLayout.CENTER);
-        bottom.add(statusBlock, BorderLayout.SOUTH);
-        bottom.setMinimumSize(new Dimension(120, 140));
+        JPanel bottom = new JPanel();
+        bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
+        // A titled border is drawn two pixels inside its box.
+        bottom.setBorder(BorderFactory.createEmptyBorder(0, EDGE - 2, 0, EDGE - 2));
+        noticeLabel.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
+        bottom.add(flat(noticeLabel));
+        bottom.add(flat(kind == Kind.ARQ ? arqControls() : fecControls()));
+        bottom.add(macros());
+        bottom.add(flat(statusRow()));
         bottomPane = bottom;
 
-        contentSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, chatPane, bottom);
+        contentSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, texts, bottom);
         contentSplit.setResizeWeight(1.0);
         contentSplit.setOneTouchExpandable(true);
         contentSplit.setContinuousLayout(true);
+        contentSplit.setDividerSize(8);
+        contentSplit.setBorder(null);
+        setLayout(new BorderLayout());
         add(contentSplit, BorderLayout.CENTER);
+        Look.beige(getContentPane());
         scheduleFitButtonAreas();
         refreshStatus();
+    }
+
+    /** A text under its name. */
+    private static JPanel block(String name, JTextComponent text) {
+        JLabel label = new JLabel(name);
+        label.setLabelFor(text);
+        JScrollPane scroll = new JScrollPane(text);
+        scroll.setBorder(BorderFactory.createLineBorder(UiColors.LINE));
+        JPanel block = new JPanel(new BorderLayout(0, 1));
+        block.add(label, BorderLayout.NORTH);
+        block.add(scroll, BorderLayout.CENTER);
+        return block;
+    }
+
+    /** Takes the whole width, and no more height than it needs. */
+    private static JComponent flat(JComponent part) {
+        JPanel row = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getMinimumSize() {
+                return new Dimension(0, getPreferredSize().height);
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        row.add(part);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return row;
+    }
+
+    private JPopupMenu transcriptMenu() {
+        transcript.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                popupSelStart = transcript.getSelectionStart();
+                popupSelEnd = transcript.getSelectionEnd();
+                popupClickPos = transcript.viewToModel2D(e.getPoint());
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (kind == Kind.LISTEN && e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
+                    SwingUtilities.invokeLater(ConnectionWindow.this::populateDoubleClickedCallsign);
+                }
+            }
+        });
+        JMenuItem populate = Look.item("Populate callsign", this::populateCallsignFromHighlight);
+        JMenuItem[] own = kind == Kind.LISTEN ? new JMenuItem[] {populate} : new JMenuItem[0];
+        return new TextMenu(transcript, this::clearTranscript, own) {
+            @Override
+            public void show(Component invoker, int x, int y) {
+                restorePopupSelection();
+                populate.setEnabled(hasSelection());
+                super.show(invoker, x, y);
+            }
+        };
+    }
+
+    /** Send, and the room for the mailbox button, so that nothing moves when that shows up. ARQ only. */
+    private JPanel besideCompose() {
+        sendButton.setToolTipText("Sends what is in Compose, or holds it until it is your turn");
+        // The next text can be typed right away.
+        sendButton.setRequestFocusEnabled(false);
+        sendButton.addActionListener(e -> commitComposeLines());
+        mailboxButton = new MailboxAlertButton();
+        mailboxButton.setFont(sendButton.getFont().deriveFont(Font.BOLD));
+        mailboxButton.setVisible(false);
+        mailboxButton.addActionListener(e -> turnMailboxOff());
+        JPanel mailbox = new JPanel(new BorderLayout());
+        mailbox.setPreferredSize(new Dimension(SIDE_WIDTH, 38));
+        mailbox.add(mailboxButton);
+
+        JPanel column = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 3));
+        // The buttons start where the box for the text does.
+        column.setBorder(BorderFactory.createEmptyBorder(new JLabel("X").getPreferredSize().height - 2, 0, 0, 0));
+        column.add(Look.fix(sendButton, SIDE_WIDTH));
+        column.add(Look.fix(mailbox));
+        int height = column.getInsets().top + sendButton.getPreferredSize().height + 38 + 2 * 3;
+        column.setPreferredSize(new Dimension(SIDE_WIDTH, height));
+        return column;
+    }
+
+    /** ARQ shows whose turn it is and who is linked. The FEC window has no turns, and everyone can listen. */
+    private JPanel statusRow() {
+        JPanel row = new JPanel();
+        row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
+        row.setBorder(BorderFactory.createEmptyBorder(6, 2, 6, 2));
+        List<List<JComponent>> parts = new ArrayList<>(List.of(List.of(txChip), List.of(speedLabel), List.of(modemLabel)));
+        if (kind == Kind.ARQ) {
+            mycallLabel = new JLabel();
+            mycallLabel.setFont(Look.bold());
+            directionArrow = new DirectionArrow();
+            JLabel peerLabel = new JLabel(bareCall());
+            peerLabel.setFont(Look.bold());
+            parts.addFirst(List.of(roleLabel));
+            parts.add(3, List.of(mycallLabel, directionArrow, peerLabel));
+        }
+        for (List<JComponent> part : parts) {
+            if (row.getComponentCount() > 0) {
+                row.add(Look.line());
+            }
+            for (JComponent piece : part) {
+                if (piece != part.getFirst()) {
+                    row.add(Box.createHorizontalStrut(5));
+                }
+                piece.setAlignmentY(CENTER_ALIGNMENT);
+                row.add(piece);
+            }
+        }
+        row.add(Box.createHorizontalGlue());
+        return row;
+    }
+
+    /** Without how the link got here. */
+    private String bareCall() {
+        String call = titleCall == null ? "" : titleCall.replace(AppController.LONG_PATH_SUFFIX, "").trim();
+        return call.isEmpty() ? "–" : call;
     }
 
     /**
@@ -766,6 +783,7 @@ public final class ConnectionWindow extends JFrame {
 
     /** Outer width of an ARQ or FEC window. Same floor for both. */
     private static final int CONNECTION_MIN_WIDTH = 580;
+    private static final int CONNECTION_MIN_HEIGHT = 440;
 
     @Override
     public void setBounds(int x, int y, int width, int height) {
@@ -776,122 +794,147 @@ public final class ConnectionWindow extends JFrame {
 
     /** ARQ and FEC cannot be narrowed past the control boxes. */
     private void applyConnectionMinimumWidth() {
-        WindowPlacement.installMinimumWidth(this, CONNECTION_MIN_WIDTH, 360, WindowPlacement.CONNECTION_HEIGHT);
+        WindowPlacement.installMinimumWidth(this, CONNECTION_MIN_WIDTH, CONNECTION_MIN_HEIGHT,
+                WindowPlacement.CONNECTION_HEIGHT);
     }
 
     @Override
     public Dimension getMinimumSize() {
         Dimension min = super.getMinimumSize();
-        int height = min == null ? 360 : min.height;
+        int height = min == null ? CONNECTION_MIN_HEIGHT : min.height;
         int width = min == null ? CONNECTION_MIN_WIDTH : Math.max(CONNECTION_MIN_WIDTH, min.width);
         return new Dimension(width, height);
     }
 
-    private JScrollPane buildControlsScroll() {
-        JPanel p;
-        if (kind == Kind.ARQ) {
-            JPanel changeover = sideBox("Changeover");
-            JPanel disconnect = new JPanel(new GridBagLayout());
-            disconnect.setOpaque(false);
-            disconnect.setBorder(BorderFactory.createTitledBorder("Disconnect"));
-            JPanel emergency = sideBox("Emergency");
-            addSideButton(changeover, "Dump traffic & CHO NOW!",
-                    "Hand the link over now and drop unsent text", ModemAction.CHANGEOVER_NOW,
-                    () -> app.arqHandoverNow(this));
-            addSideButton(changeover, "CHO after traffic",
-                    "Hand the link over once everything has been sent", ModemAction.SEND_THEN_CHANGEOVER,
-                    () -> app.arqHoAfterTxClear(this));
-            addSideButton(changeover, "Canned CHO",
-                    "Send the canned handover text, then hand the link over", ModemAction.SEND_THEN_CHANGEOVER,
-                    () -> app.arqHoWithText(this));
-            closeSideBox(changeover);
-            JButton discFinished = addControl(new JPanel(), "Disc. when finished",
-                    "Disconnect once everything has been sent, App TX too", ModemAction.SEND_THEN_DISCONNECT,
-                    () -> app.arqDiscAfterTxClear(this));
-            JButton discNow = addControl(new JPanel(), "Disconnect now",
-                    "Disconnect now and drop unsent text", ModemAction.DISCONNECT_NOW,
-                    () -> app.arqDisconnectNow(this));
-            JButton discCanned = addControl(new JPanel(), "Canned text disc.",
-                    "Send the canned disconnect text, then disconnect", ModemAction.SEND_THEN_DISCONNECT,
-                    () -> app.arqDiscWithText(this));
-            JButton saveTranscript = saveTranscriptButton();
-            JButton logQso = logQsoButton();
-            equalizeButtonSize(discFinished, discNow, discCanned, saveTranscript, logQso);
-            JPanel discGrid = new JPanel(new GridLayout(3, 2, 4, 2));
-            discGrid.setOpaque(false);
-            discGrid.add(discFinished);
-            discGrid.add(discNow);
-            discGrid.add(discCanned);
-            discGrid.add(saveTranscript);
-            // Empty cell, so Log QSO sits under Save transcript.
-            discGrid.add(new JLabel());
-            discGrid.add(logQso);
-            disconnect.add(discGrid);
-            addSideAbort(emergency, "Force the link down", "Press twice.",
-                    this::onAbortPressed);
-            addEmergencyDisconnect(emergency);
-            seizeButton = addSideButton(emergency, "Seize",
-                    "Take the link while the other station is sending", ModemAction.SEIZE,
-                    () -> app.arqSeize(this));
-            closeSideBox(emergency);
-            p = new ArqControlsRow(changeover, disconnect, emergency);
-        } else {
-            EdgeJustifiedPanel split = new EdgeJustifiedPanel();
-            sendFecButton = addControl(split.left(), "Send FEC", this::fecEndTx);
-            cqButton = addControl(split.left(), "CQ", this::sendCq);
-            cqButton.addMouseListener(new MouseAdapter() {
-                private void showEditor(MouseEvent e) {
-                    if (e.isPopupTrigger()) {
-                        showCqEditor();
-                    }
-                }
+    private JPanel arqControls() {
+        JPanel changeover = box("Changeover", new GridLayout(3, 1, 0, 3));
+        changeover.add(control("Change over now!", "Hands the link over now and drops unsent text",
+                ModemAction.CHANGEOVER_NOW, () -> app.arqHandoverNow(this)));
+        changeover.add(control("Change over when sent", "Hands the link over once everything has been sent",
+                ModemAction.SEND_THEN_CHANGEOVER, () -> app.arqHoAfterTxClear(this)));
+        changeover.add(control("Canned changeover", "Sends the canned changeover text, then hands the link over",
+                ModemAction.SEND_THEN_CHANGEOVER, () -> app.arqHoWithText(this)));
 
-                @Override
-                public void mousePressed(MouseEvent e) {
-                    showEditor(e);
-                }
+        JPanel left = new JPanel(new GridLayout(3, 1, 0, 3));
+        left.add(control("Disconnect when sent", "Disconnects once everything has been sent, the text that waits too",
+                ModemAction.SEND_THEN_DISCONNECT, () -> app.arqDiscAfterTxClear(this)));
+        left.add(control("Canned disconnect", "Sends the canned disconnect text, then disconnects",
+                ModemAction.SEND_THEN_DISCONNECT, () -> app.arqDiscWithText(this)));
+        JPanel right = new JPanel(new GridLayout(3, 1, 0, 3));
+        right.add(control("Disconnect now", "Disconnects now and drops unsent text",
+                ModemAction.DISCONNECT_NOW, () -> app.arqDisconnectNow(this)));
+        right.add(saveTranscriptButton());
+        right.add(logQsoButton());
+        JPanel disconnect = box("Disconnect and log", new GridLayout(1, 2, 4, 0));
+        disconnect.add(left);
+        disconnect.add(right);
 
-                @Override
-                public void mouseReleased(MouseEvent e) {
-                    showEditor(e);
-                }
-            });
-            fecPicker = new FecPicker(app::saveCustomFec);
-            fecPicker.setBorder(BorderFactory.createTitledBorder("FEC mode"));
-            split.left().add(fecPicker);
-            awayCheck = new JCheckBox("Away");
-            awayCheck.setOpaque(false);
-            awayCheck.setToolTipText(
-                    "When checked, the next new ARQ window loads Away Msg into its TX buffer.");
-            split.right().add(awayCheck);
-            addAbortControl(split.right(), "Stop the FEC send",
-                    "Enabled only while FEC is sending. Press twice.",
-                    this::onAbortPressed);
-            split.right().add(saveTranscriptButton());
-            split.right().add(logQsoButton());
-            p = split;
+        JPanel emergency = box("Emergency", new GridLayout(3, 1, 0, 3));
+        emergency.add(abortControl("Forces the link down", "Press twice."));
+        // Not one of controlButtons, so nothing ever disables it: not IRS, a handover, a dead link or a closed connection.
+        JButton anyway = Look.button("Disconnect anyway", () -> app.arqEmergencyDisconnect(this));
+        tip(anyway, "Disconnects now, whichever station is sending, and drops unsent text", ModemAction.DISCONNECT_NOW,
+                "Always available.");
+        emergency.add(anyway);
+        seizeButton = control("Seize link", "Takes the link while the other station is sending", ModemAction.SEIZE,
+                () -> app.arqSeize(this));
+        emergency.add(seizeButton);
+
+        // The outer two get what their names need, and the middle one the rest, so both edges line up with the texts.
+        JPanel row = new JPanel(new BorderLayout(2, 0));
+        row.add(growing(changeover), BorderLayout.WEST);
+        row.add(disconnect, BorderLayout.CENTER);
+        row.add(growing(emergency), BorderLayout.EAST);
+        slim(row);
+        return row;
+    }
+
+    /** One of the outer boxes. In a window wider than usual, all four columns of buttons grow by the same. */
+    private static JPanel growing(JPanel box) {
+        JPanel outer = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension size = super.getPreferredSize();
+                size.width += Math.max(0, getParent().getWidth() - WindowPlacement.CONNECTION_WIDTH) / 4;
+                return size;
+            }
+        };
+        outer.add(box);
+        return outer;
+    }
+
+    /** Less space beside the names, so that all of them fit in the narrowest window. */
+    private static void slim(Container in) {
+        for (Component c : in.getComponents()) {
+            if (c instanceof JButton button) {
+                button.setMargin(new Insets(2, 7, 2, 7));
+            } else if (c instanceof Container inner) {
+                slim(inner);
+            }
         }
-        p.setBackground(UiColors.PANEL_BG);
-        p.setBorder(BorderFactory.createTitledBorder("Controls"));
+    }
 
-        JScrollPane scroll = new JScrollPane(p,
-                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
-                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.getVerticalScrollBar().setUnitIncrement(16);
-        scroll.setMinimumSize(new Dimension(80, 48));
-        scroll.getViewport().addChangeListener(e -> {
-            p.invalidate();
-            p.revalidate();
-            scheduleFitButtonAreas();
+    private JPanel fecControls() {
+        sendFecButton = control("Send FEC", this::sendFec);
+        // The next text can be typed right away.
+        sendFecButton.setRequestFocusEnabled(false);
+        cqButton = control("CQ", this::sendCq);
+        cqButton.addMouseListener(new MouseAdapter() {
+            private void showEditor(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    CqDialog.open(ConnectionWindow.this, app);
+                }
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                showEditor(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                showEditor(e);
+            }
         });
-        return scroll;
+        fecPicker = new FecPicker(app::saveCustomFec);
+        fecModeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        fecModeRow.add(Box.createHorizontalStrut(10));
+        fecModeRow.add(new JLabel("FEC mode"));
+        fecModeRow.add(Box.createHorizontalStrut(10));
+        fecModeRow.add(fecPicker);
+        JPanel first = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        first.add(sendFecButton);
+        first.add(Box.createHorizontalStrut(4));
+        first.add(cqButton);
+        first.add(fecModeRow);
+
+        awayCheck = Form.check("Away", false);
+        awayCheck.setToolTipText("While ticked, the next new ARQ window has your away message ready to send");
+        JPanel second = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        second.add(awayCheck);
+        second.add(Box.createHorizontalStrut(10));
+        second.add(Look.fix(abortControl("Stops the FEC send", "Press twice. Only works while FEC is being sent."), SIDE_WIDTH));
+        second.add(Box.createHorizontalStrut(4));
+        second.add(saveTranscriptButton());
+        second.add(Box.createHorizontalStrut(4));
+        second.add(logQsoButton());
+
+        JPanel controls = box("Controls", new BorderLayout(0, 3));
+        controls.add(first, BorderLayout.NORTH);
+        controls.add(second, BorderLayout.SOUTH);
+        return controls;
+    }
+
+    private static JPanel box(String title, LayoutManager layout) {
+        JPanel box = new JPanel(layout);
+        box.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createTitledBorder(title),
+                BorderFactory.createEmptyBorder(0, 3, 3, 3)));
+        return box;
     }
 
     private JButton saveTranscriptButton() {
-        JButton save = new JButton("Save transcript");
-        save.setToolTipText("Save transcript to a file");
-        save.addActionListener(e -> saveChat());
+        JButton save = Look.button("Save transcript", this::saveChat);
+        save.setToolTipText("Saves the transcript to a file");
         return save;
     }
 
@@ -902,13 +945,13 @@ public final class ConnectionWindow extends JFrame {
         return logQsoButton;
     }
 
-    /** Disabled while Program settings has no logging program. EDT. */
+    /** Disabled while there is no logging program in the settings. EDT. */
     public void refreshLogQsoButton() {
         LoggingProgram program = app.config().getLoggingProgram();
         boolean chosen = program != LoggingProgram.NONE;
         logQsoButton.setEnabled(chosen);
         logQsoButton.setToolTipText(chosen
-                ? "Log this contact in " + program
+                ? "Logs this contact in " + program
                 : "Choose a logging program in Settings → Program… first");
     }
 
@@ -919,7 +962,7 @@ public final class ConnectionWindow extends JFrame {
             logQsoWindow.toFront();
             return;
         }
-        String call = linkStartedAt == null ? "" : titleCall.replaceFirst("(?i)\\s+via LONGPATH\\s*$", "").trim();
+        String call = linkStartedAt == null ? "" : bareCall();
         Instant end = linkEndedAt == null ? Instant.now() : linkEndedAt;
         switch (app.config().getLoggingProgram()) {
             case NONE -> {
@@ -929,33 +972,10 @@ public final class ConnectionWindow extends JFrame {
         }
     }
 
-    /**
-     * FEC controls: Send FEC, CQ, and the mode box stay left. Away, Abort, Save transcript, and
-     * Log QSO stay right. The right group drops to its own right-aligned line when the row is narrow.
-     */
-    private static final class EdgeJustifiedPanel extends JPanel implements Scrollable {
-        private final JPanel left = buttonGroup(FlowLayout.LEFT);
-        private final JPanel right = buttonGroup(FlowLayout.RIGHT);
-
-        EdgeJustifiedPanel() {
-            super(new EdgeJustifyLayout());
-            setBackground(UiColors.PANEL_BG);
-            add(left);
-            add(right);
-        }
-
-        JPanel left() {
-            return left;
-        }
-
-        JPanel right() {
-            return right;
-        }
-
-        private static JPanel buttonGroup(int align) {
-            JPanel group = new JPanel(new FlowLayout(align, 4, 2));
-            group.setOpaque(false);
-            return group;
+    /** The macro buttons go over as many rows as they need. Rows there is no room for can be scrolled to. */
+    private static final class MacroPanel extends JPanel implements Scrollable {
+        MacroPanel() {
+            super(new WrapLayout(FlowLayout.LEFT, 3, 2));
         }
 
         @Override
@@ -982,300 +1002,6 @@ public final class ConnectionWindow extends JFrame {
         public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
             return Math.max(visibleRect.height - 16, 16);
         }
-    }
-
-    /** Left cluster at the start of the row, right cluster at the end. */
-    private static final class EdgeJustifyLayout implements LayoutManager {
-        private static final int HGAP = 8;
-        private static final int VGAP = 2;
-
-        @Override
-        public void addLayoutComponent(String name, Component comp) {
-        }
-
-        @Override
-        public void removeLayoutComponent(Component comp) {
-        }
-
-        @Override
-        public Dimension preferredLayoutSize(Container parent) {
-            return layoutSize(parent, true);
-        }
-
-        @Override
-        public Dimension minimumLayoutSize(Container parent) {
-            return layoutSize(parent, false);
-        }
-
-        @Override
-        public void layoutContainer(Container parent) {
-            if (parent.getComponentCount() < 2) {
-                return;
-            }
-            Component left = parent.getComponent(0);
-            Component right = parent.getComponent(1);
-            Insets insets = parent.getInsets();
-            int innerW = Math.max(0, parent.getWidth() - insets.left - insets.right);
-            Dimension ld = left.getPreferredSize();
-            Dimension rd = right.getPreferredSize();
-            int y = insets.top;
-            if (fitsOneRow(innerW, ld.width, rd.width)) {
-                int rowH = Math.max(ld.height, rd.height);
-                left.setBounds(insets.left, y + (rowH - ld.height) / 2, ld.width, ld.height);
-                right.setBounds(insets.left + innerW - rd.width, y + (rowH - rd.height) / 2,
-                        rd.width, rd.height);
-            } else {
-                int leftW = Math.min(ld.width, innerW);
-                int rightW = Math.min(rd.width, innerW);
-                left.setBounds(insets.left, y, leftW, ld.height);
-                right.setBounds(insets.left + innerW - rightW, y + ld.height + VGAP, rightW, rd.height);
-            }
-        }
-
-        private Dimension layoutSize(Container parent, boolean preferred) {
-            Insets insets = parent.getInsets();
-            Dimension ld = childSize(parent, 0, preferred);
-            Dimension rd = childSize(parent, 1, preferred);
-            int innerW = Math.max(0, availableWidth(parent) - insets.left - insets.right);
-            int height = fitsOneRow(innerW, ld.width, rd.width)
-                    ? Math.max(ld.height, rd.height)
-                    : ld.height + VGAP + rd.height;
-            int width = Math.max(ld.width, rd.width);
-            return new Dimension(width + insets.left + insets.right, height + insets.top + insets.bottom);
-        }
-
-        private static Dimension childSize(Container parent, int index, boolean preferred) {
-            if (parent.getComponentCount() <= index) {
-                return new Dimension(0, 0);
-            }
-            Component child = parent.getComponent(index);
-            return preferred ? child.getPreferredSize() : child.getMinimumSize();
-        }
-
-        /** {@code innerW == 0} is the not-yet-shown case: keep a single row. */
-        private static boolean fitsOneRow(int innerW, int leftW, int rightW) {
-            return innerW <= 0 || leftW + HGAP + rightW <= innerW;
-        }
-
-        private static int availableWidth(Container target) {
-            Container parent = target.getParent();
-            if (parent instanceof JViewport viewport && viewport.getWidth() > 0) {
-                return viewport.getWidth();
-            }
-            if (target.getWidth() > 0) {
-                return target.getWidth();
-            }
-            return Integer.MAX_VALUE;
-        }
-    }
-
-    /**
-     * Three fixed-width boxes in a left-aligned row. Extra window width stays empty
-     * on the right. Boxes share one height; their buttons stay centered inside.
-     */
-    private static final class ArqControlsRow extends JPanel implements Scrollable {
-        private static final int HGAP = 4;
-
-        ArqControlsRow(JPanel changeover, JPanel disconnect, JPanel emergency) {
-            super();
-            setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
-            add(lockBoxWidth(changeover));
-            add(Box.createHorizontalStrut(HGAP));
-            add(lockBoxWidth(disconnect));
-            add(Box.createHorizontalStrut(HGAP));
-            add(lockBoxWidth(emergency));
-            add(Box.createHorizontalGlue());
-        }
-
-        /** Preferred width only. Height may grow so the three borders match. */
-        private static JPanel lockBoxWidth(JPanel box) {
-            box.setMaximumSize(null);
-            box.invalidate();
-            Dimension pref = box.getPreferredSize();
-            int width = Math.max(pref.width, boxWidth(box));
-            box.setAlignmentX(Component.LEFT_ALIGNMENT);
-            box.setAlignmentY(Component.TOP_ALIGNMENT);
-            box.setMaximumSize(new Dimension(width, Integer.MAX_VALUE));
-            return box;
-        }
-
-        private static int boxWidth(JPanel box) {
-            int inner = 0;
-            for (Component c : box.getComponents()) {
-                if (c instanceof JButton button) {
-                    inner = Math.max(inner, button.getPreferredSize().width);
-                } else if (c instanceof JPanel grid) {
-                    inner = Math.max(inner, grid.getPreferredSize().width);
-                }
-            }
-            Insets in = box.getInsets();
-            int border = in.left + in.right;
-            if (border < 16) {
-                border = 16;
-            }
-            return inner + border;
-        }
-
-        @Override
-        public boolean getScrollableTracksViewportWidth() {
-            return true;
-        }
-
-        @Override
-        public boolean getScrollableTracksViewportHeight() {
-            return false;
-        }
-
-        @Override
-        public Dimension getPreferredScrollableViewportSize() {
-            return getPreferredSize();
-        }
-
-        @Override
-        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
-            return 16;
-        }
-
-        @Override
-        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
-            return Math.max(visibleRect.height - 16, 16);
-        }
-    }
-
-    /**
-     * Control buttons wrap to the viewport width. Extra rows scroll vertically
-     * instead of being clipped when the window is narrowed.
-     */
-    private static final class ControlsPanel extends JPanel implements Scrollable {
-        ControlsPanel() {
-            super(new WrapLayout(FlowLayout.LEFT, 4, 2));
-        }
-
-        @Override
-        public boolean getScrollableTracksViewportWidth() {
-            return true;
-        }
-
-        @Override
-        public boolean getScrollableTracksViewportHeight() {
-            return false;
-        }
-
-        @Override
-        public Dimension getPreferredScrollableViewportSize() {
-            return getPreferredSize();
-        }
-
-        @Override
-        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
-            return 16;
-        }
-
-        @Override
-        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
-            return Math.max(visibleRect.height - 16, 16);
-        }
-    }
-
-    /** Titled column. A top glue is already in place; {@link #closeSideBox} adds the bottom glue. */
-    private static JPanel sideBox(String title) {
-        JPanel box = new JPanel();
-        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
-        box.setOpaque(false);
-        box.setBorder(BorderFactory.createTitledBorder(title));
-        box.add(Box.createVerticalGlue());
-        return box;
-    }
-
-    private static void closeSideBox(JPanel box) {
-        box.add(Box.createVerticalGlue());
-    }
-
-    private JButton addSideButton(JPanel box, String label, String plain, ModemAction how, Runnable action) {
-        gapBeforeSideButton(box);
-        JButton b = addControl(box, label, plain, how, action);
-        keepOwnWidth(b);
-        return b;
-    }
-
-    private void addSideAbort(JPanel box, String plain, String more, Runnable action) {
-        gapBeforeSideButton(box);
-        keepOwnWidth(addAbortControl(box, plain, more, action));
-    }
-
-    /**
-     * Not in {@link #controlButtons}, so IRS, handover, a dead link, and a closed
-     * connection never disable it.
-     */
-    private void addEmergencyDisconnect(JPanel box) {
-        gapBeforeSideButton(box);
-        JButton b = new JButton("Disconnect");
-        tip(b, "Disconnect now, whichever station is sending, and drop unsent text", ModemAction.DISCONNECT_NOW,
-                "Always available.");
-        b.addActionListener(e -> app.arqEmergencyDisconnect(this));
-        keepOwnWidth(b);
-        box.add(b);
-    }
-
-    private static void gapBeforeSideButton(JPanel box) {
-        for (Component c : box.getComponents()) {
-            if (c instanceof JButton) {
-                box.add(Box.createVerticalStrut(2));
-                return;
-            }
-        }
-    }
-
-    /** One shared size: the widest and tallest of the labels. */
-    private static void equalizeButtonSize(JButton... buttons) {
-        int width = 0;
-        int height = 0;
-        for (JButton b : buttons) {
-            Dimension pref = b.getPreferredSize();
-            width = Math.max(width, Math.max(pref.width, labelWidth(b)));
-            height = Math.max(height, pref.height);
-        }
-        Dimension size = new Dimension(width, height);
-        for (JButton b : buttons) {
-            b.setPreferredSize(size);
-            b.setMinimumSize(size);
-            b.setMaximumSize(size);
-            b.setHorizontalAlignment(SwingConstants.CENTER);
-        }
-    }
-
-    /**
-     * Fill the column width so a short label is not clipped, and keep the
-     * button only as tall as its text. Text stays centered in the button.
-     */
-    private static void keepOwnWidth(JButton b) {
-        b.setAlignmentX(Component.CENTER_ALIGNMENT);
-        b.setHorizontalAlignment(SwingConstants.CENTER);
-        Dimension pref = b.getPreferredSize();
-        int width = Math.max(pref.width, labelWidth(b));
-        b.setPreferredSize(new Dimension(width, pref.height));
-        b.setMinimumSize(new Dimension(width, pref.height));
-        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, pref.height));
-    }
-
-    /** Text width plus the button's own padding, measured after the font exists. */
-    private static int labelWidth(JButton b) {
-        String text = b.getText();
-        if (text == null || text.isEmpty()) {
-            return 0;
-        }
-        Font font = b.getFont();
-        FontMetrics fm = b.getFontMetrics(font);
-        Insets margin = b.getMargin();
-        Insets insets = b.getInsets();
-        int padX = 24;
-        if (margin != null) {
-            padX = Math.max(padX, margin.left + margin.right + 16);
-        }
-        if (insets != null) {
-            padX = Math.max(padX, insets.left + insets.right + 12);
-        }
-        return fm.stringWidth(text) + padX;
     }
 
     /** The tip is set now and again whenever the modem changes. */
@@ -1283,41 +1009,43 @@ public final class ConnectionWindow extends JFrame {
         modemTips.add(() -> b.setToolTipText(app.tip(plain, how, more)));
     }
 
-    private JButton addControl(JPanel p, String label, String plain, ModemAction how, Runnable action) {
-        JButton b = addControl(p, label, action);
+    private JButton control(String label, String plain, ModemAction how, Runnable action) {
+        JButton b = control(label, action);
         tip(b, plain, how, "");
         return b;
     }
 
-    private JButton addControl(JPanel p, String label, Runnable action) {
-        JButton b = new JButton(label);
-        b.addActionListener(e -> action.run());
+    private JButton control(String label, Runnable action) {
+        JButton b = Look.button(label, action);
         controlButtons.add(b);
-        p.add(b);
         return b;
     }
 
-    private JButton addAbortControl(JPanel p, String plain, String more, Runnable action) {
-        JButton b = new FaintAbortButton("Abort");
-        tip(b, plain, ModemAction.ABORT, more);
-        b.addActionListener(e -> action.run());
-        controlButtons.add(b);
-        abortButton = b;
-        p.add(b);
-        return b;
+    private JButton abortControl(String plain, String more) {
+        abortButton = new FaintAbortButton("Abort");
+        tip(abortButton, plain, ModemAction.ABORT, more);
+        abortButton.addActionListener(e -> onAbortPressed());
+        controlButtons.add(abortButton);
+        return abortButton;
     }
 
-    private JScrollPane buildMacrosScroll() {
-        macroPanel = new ControlsPanel();
-        macroPanel.setBackground(UiColors.PANEL_BG);
+    private JScrollPane macros() {
+        macroPanel = new MacroPanel();
         macroPanel.setBorder(BorderFactory.createTitledBorder("Macros"));
-        reloadMacros();
         JScrollPane scroll = new JScrollPane(macroPanel,
                 ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
-                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        reloadMacros();
         scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setOpaque(false);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         scroll.setMinimumSize(new Dimension(80, 48));
+        scroll.setAlignmentX(LEFT_ALIGNMENT);
         scroll.getViewport().addChangeListener(e -> {
             macroPanel.invalidate();
             macroPanel.revalidate();
@@ -1332,9 +1060,12 @@ public final class ConnectionWindow extends JFrame {
             return;
         }
         macroPanel.removeAll();
+        macroButtons.clear();
         for (MacroFile.Macro macro : app.loadMacros()) {
-            JButton b = new JButton(macro.name());
-            b.setRequestFocusEnabled(false);
+            JButton b = macroButton(macro.name());
+            macroButtons.add(b);
+            b.setToolTipText((macroButtons.size() > MACRO_KEYS ? "" : "F" + macroButtons.size() + " presses it too. ")
+                    + "Right-click to edit it.");
             b.addActionListener(e -> {
                 if (!sessionActive) {
                     showNotice(macro.name() + " — session is not active.");
@@ -1359,14 +1090,21 @@ public final class ConnectionWindow extends JFrame {
             });
             macroPanel.add(b);
         }
-        JButton add = new JButton("+new");
-        add.setRequestFocusEnabled(false);
-        add.setToolTipText("Create a macro");
+        JButton add = macroButton("New…");
+        add.setToolTipText("Makes a new macro");
         add.addActionListener(e -> MacroEditDialog.openNew(this, app));
         macroPanel.add(add);
+        Look.seeThrough(macroPanel);
         macroPanel.revalidate();
         macroPanel.repaint();
         scheduleFitButtonAreas();
+    }
+
+    /** Doesn't take the focus from the text. */
+    private static JButton macroButton(String name) {
+        JButton button = new JButton(name);
+        button.setRequestFocusEnabled(false);
+        return Look.fix(button, Math.max(60, button.getPreferredSize().width + Look.ROUNDING));
     }
 
     /**
@@ -1397,14 +1135,19 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Stage one {@code >} macro line the same way as Send, without sending it yet.
-     * Listen, IRS, and a pending handover queue the line in App TX. ARQ ISS paints the
-     * transcript and returns the text the caller must transmit. EDT.
+     * IRS and a pending handover queue the line in Waiting to send. ARQ ISS paints the
+     * transcript and returns the text the caller must transmit. In the FEC window only its Send FEC
+     * and CQ transmit, so there the line goes to Compose. EDT.
      */
     public MacroSendStage stageMacroSendLine(String line) {
         if (!sessionActive) {
             return MacroSendStage.stopped();
         }
         if (line == null || line.isEmpty()) {
+            return MacroSendStage.held();
+        }
+        if (kind == Kind.LISTEN) {
+            appendMacroComposeLine(line);
             return MacroSendStage.held();
         }
         if (holdsOutboundChat()) {
@@ -1434,34 +1177,44 @@ public final class ConnectionWindow extends JFrame {
         }
     }
 
-    private void stubAction(String name) {
-        showNotice(name + " — not implemented yet.");
-        app.debugLog().info(kind + " stub: " + name);
-    }
-
-    /**
-     * Enter on this window. Consumed so a focused button does not run.
-     * Line mode commits Compose. Message mode and Shift+Enter insert a newline.
-     */
-    private boolean dispatchEnterKey(KeyEvent e) {
-        if (e.getKeyCode() != KeyEvent.VK_ENTER && e.getKeyChar() != '\n') {
+    /** Keys for this window, before any part of it gets them. */
+    private boolean dispatchKey(KeyEvent e) {
+        if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() != this
+                || MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
             return false;
         }
-        if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() != this) {
-            return false;
-        }
-        if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
-            return false;
-        }
-        if (e.getID() != KeyEvent.KEY_PRESSED) {
+        if (e.getKeyCode() == KeyEvent.VK_ENTER || e.getKeyChar() == '\n') {
+            if (e.getID() == KeyEvent.KEY_PRESSED) {
+                enterPressed(e.isShiftDown());
+            }
+            // Never for the button that has the focus.
             return true;
         }
-        if (e.isShiftDown() || app.config().getCommitMode() != CommitMode.LINE) {
+        int macro = e.getKeyCode() - KeyEvent.VK_F1;
+        if (macro < 0 || macro >= Math.min(MACRO_KEYS, macroButtons.size())) {
+            return false;
+        }
+        if (e.getID() == KeyEvent.KEY_RELEASED) {
+            // Also while Shift or the like is held down.
+            macroKeyDown = 0;
+        }
+        if (e.getModifiersEx() != 0) {
+            return false;
+        }
+        if (e.getID() == KeyEvent.KEY_PRESSED && macroKeyDown != e.getKeyCode()) {
+            macroKeyDown = e.getKeyCode();
+            macroButtons.get(macro).doClick();
+        }
+        return true;
+    }
+
+    /** With Shift, in message mode and in the FEC window, Enter only starts a new line. */
+    private void enterPressed(boolean shift) {
+        if (kind == Kind.LISTEN || shift || app.config().getCommitMode() != CommitMode.LINE) {
             insertComposeNewline();
         } else {
             commitComposeLines();
         }
-        return true;
     }
 
     private void insertComposeNewline() {
@@ -1473,10 +1226,10 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Commit every Compose line, including blank lines. IRS and a pending handover queue
-     * the block in App TX. ISS paints it and sends it. An empty Compose does nothing.
+     * the block in Waiting to send. ISS paints it and sends it. An empty Compose does nothing. ARQ only.
      */
     private void commitComposeLines() {
-        if (!sessionActive) {
+        if (!sessionActive || kind != Kind.ARQ) {
             return;
         }
         String text = compose.getText();
@@ -1492,12 +1245,10 @@ public final class ConnectionWindow extends JFrame {
         ensureTranscriptNewline();
         String forTranscript = normalized.endsWith("\n") ? normalized : normalized + "\n";
         appendTranscript(forTranscript, outgoingColor());
-        if (kind == Kind.ARQ) {
-            app.sendOutboundChat(this, normalized);
-        }
+        app.sendOutboundChat(this, normalized);
     }
 
-    /** Append a compose block to App TX. Blank lines inside {@code text} are kept. */
+    /** Append a compose block to Waiting to send. Blank lines inside {@code text} are kept. */
     private void appendAppTx(String text) {
         String existing = appTxBuffer.getText();
         if (existing == null || existing.isEmpty()) {
@@ -1510,7 +1261,7 @@ public final class ConnectionWindow extends JFrame {
 
 
     /**
-     * Drain App TX to grey transcript and mark local ISS. Returns the drained text
+     * Drain Waiting to send to grey transcript and mark local ISS. Returns the drained text
      * (empty if the buffer was blank). Does not send it — the caller does.
      * EDT.
      */
@@ -1536,7 +1287,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * IRS→ISS: drain App TX to grey transcript and send it.
+     * IRS→ISS: drain Waiting to send to grey transcript and send it.
      * Empty buffer still marks ISS so later commits go outbound.
      */
     private void flushIss() {
@@ -1551,8 +1302,8 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * Paint canned HO / Disc text, or FEC the modem has taken, on the transcript once, as grey local outbound.
-     * Does not touch Compose, the App TX buffer, or what is sent. EDT.
+     * Paint a canned text, or FEC the modem has taken, on the transcript once, as grey local outbound.
+     * Does not touch Compose, Waiting to send, or what is sent. EDT.
      */
     public void paintCannedLocalOutbound(String text) {
         if (text == null || text.isEmpty()) {
@@ -1568,7 +1319,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * IRS→ISS (and any App TX drain): if the transcript has text that does not already end
+     * IRS→ISS (and any drain of the text that waits): if the transcript has text that does not already end
      * on its own line, insert a newline so local outbound does not continue the last RX line.
      * No-op on an empty transcript (no leading blank line after connect). Nothing is sent.
      */
@@ -1580,47 +1331,38 @@ public final class ConnectionWindow extends JFrame {
         appendTranscript("\n", outgoingColor());
     }
 
-    /**
-     * Listen: one-shot unproto — one FEC send, then grey transcript. If the modem doesn't take it, the text goes back.
-     * Does not flip IRS/ISS; further commits stay in App TX buffer until the next press.
-     */
-    private void fecEndTx() {
+    /** Sends all of Compose, once. If the modem doesn't take it, the text goes back. FEC window only. */
+    private void sendFec() {
         if (!sessionActive || kind != Kind.LISTEN) {
             return;
         }
-        String pending = appTxBuffer.getText();
-        if (pending == null || pending.isBlank()) {
-            showNotice("FEC / End TX — App TX buffer empty; commit text first.");
+        String text = compose.getText();
+        if (text.isBlank()) {
+            showNotice("Send FEC — there is nothing in Compose yet.");
             return;
         }
-        if (app.sendFec(this, pending, "FEC / End TX", fecPicker.fec(), () -> putBackAppTx(pending))) {
-            appTxBuffer.setText("");
-            refreshStatus();
+        if (app.sendFec(this, text, "Send FEC", fecPicker.fec(), () -> putBack(text))) {
+            compose.setText("");
         }
     }
 
-    /** Ahead of what was added in the meantime. */
-    private void putBackAppTx(String text) {
-        String added = appTxBuffer.getText();
-        appTxBuffer.setText(added.isEmpty() ? text : text + "\n" + added);
-        refreshStatus();
+    /** Ahead of what was typed in the meantime. */
+    private void putBack(String text) {
+        String typed = compose.getText();
+        compose.setText(typed.isEmpty() ? text : text + (text.endsWith("\n") ? "" : "\n") + typed);
     }
 
-    /**
-     * Listen CQ: canned text from Program settings, repeated CQ-repeat times (each on its
-     * own line), then sent the same way as FEC / End TX, with the FEC picked in the CQ editor.
-     * Does not use or clear App TX.
-     */
+    /** The CQ from the settings, with the FEC picked there. Leaves Compose alone. FEC window only. */
     private void sendCq() {
         if (!sessionActive || kind != Kind.LISTEN) {
             return;
         }
-        String pending = app.config().cqFecPayload();
-        if (pending.isBlank()) {
-            showNotice("CQ — set canned CQ text and CQ repeat in Program settings.");
+        String cq = app.config().cqFecPayload();
+        if (cq.isBlank()) {
+            showNotice("CQ — there is no CQ text yet. Right-click CQ to write one.");
             return;
         }
-        app.sendFec(this, pending, AppController.CQ_ACTION, app.cqFec(), () -> {
+        app.sendFec(this, cq, AppController.CQ_ACTION, app.cqFec(), () -> {
         });
     }
 
@@ -1630,7 +1372,7 @@ public final class ConnectionWindow extends JFrame {
 
     private void editAppTxBuffer() {
         if (!sessionActive || !holdsOutboundChat()) {
-            showNotice("Edit only applies to IRS-queued App TX buffer lines.");
+            showNotice("Edit — nothing is waiting to be sent.");
             return;
         }
         String composeText = compose.getText();
@@ -1828,7 +1570,7 @@ public final class ConnectionWindow extends JFrame {
     private void confirmAbortPress() {
         stopAbortTimers();
         if (kind == Kind.ARQ && (statusPreview || !sessionActive)) {
-            showNotice("Abort — TNC not connected.");
+            showNotice("Abort — the modem is not connected.");
             restoreAbortIdle();
             return;
         }
@@ -2028,7 +1770,7 @@ public final class ConnectionWindow extends JFrame {
 
     /**
      * Clear Compose and paint it as local outbound, the same way Send does while ISS.
-     * Returns the text to send, or empty. Does not send and does not queue App TX. EDT.
+     * Returns the text to send, or empty. Does not send and does not queue Waiting to send. EDT.
      */
     public String takeComposeForHostSend() {
         if (!sessionActive || kind != Kind.ARQ) {
@@ -2070,106 +1812,10 @@ public final class ConnectionWindow extends JFrame {
         return reopenListenOnClose;
     }
 
-    /** Right-click CQ. Save writes settings immediately. Cancel discards. */
-    private void showCqEditor() {
-        AppConfig config = app.config();
-        JDialog dialog = new JDialog(this, "CQ", Dialog.ModalityType.APPLICATION_MODAL);
-        JTextArea canned = cqEditorArea(config.getCannedCqText());
-        JTextArea footer = cqEditorArea(config.getCannedCqFooter());
-        JSlider repeats = new JSlider(1, 10, config.getCqRepeat());
-        repeats.setMajorTickSpacing(1);
-        repeats.setPaintTicks(true);
-        repeats.setPaintLabels(true);
-        repeats.setSnapToTicks(true);
-        repeats.setLabelTable(repeats.createStandardLabels(1));
-        JTextArea preview = cqEditorArea("");
-        preview.setEditable(false);
-        preview.setBackground(UiColors.TRANSCRIPT_BG);
-        Runnable refreshPreview = () -> preview.setText(AppConfig.cqPayload(
-                canned.getText(), footer.getText(), repeats.getValue()));
-        DocumentListener live = new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                refreshPreview.run();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                refreshPreview.run();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                refreshPreview.run();
-            }
-        };
-        canned.getDocument().addDocumentListener(live);
-        footer.getDocument().addDocumentListener(live);
-        repeats.addChangeListener(e -> refreshPreview.run());
-        refreshPreview.run();
-
-        JPanel form = new JPanel();
-        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        form.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        form.add(cqEditorBlock("Canned CQ text", canned));
-        form.add(cqEditorBlock("CQ Footer", footer));
-        JPanel sliderRow = new JPanel(new BorderLayout(6, 0));
-        sliderRow.setOpaque(false);
-        sliderRow.add(new JLabel("CQ Repeats"), BorderLayout.NORTH);
-        sliderRow.add(repeats, BorderLayout.CENTER);
-        form.add(sliderRow);
-        FecPicker how = new FecPicker(own -> {
-        });
-        how.offer(app.fec(), app.customCqFec());
-        how.pick(app.cqFecPicked());
-        JPanel howRow = new JPanel(new BorderLayout());
-        howRow.setOpaque(false);
-        howRow.setBorder(BorderFactory.createEmptyBorder(8, 0, 8, 0));
-        howRow.add(new JLabel("Send CQ as"), BorderLayout.NORTH);
-        howRow.add(how, BorderLayout.CENTER);
-        howRow.setVisible(how.isVisible());
-        form.add(howRow);
-        form.add(cqEditorBlock("Preview", preview));
-
-        JButton save = new JButton("Save");
-        JButton cancel = new JButton("Cancel");
-        save.addActionListener(e -> {
-            app.saveCqSettings(canned.getText(), footer.getText(), repeats.getValue(), how.picked(), how.own());
-            dialog.dispose();
-        });
-        cancel.addActionListener(e -> dialog.dispose());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttons.add(cancel);
-        buttons.add(save);
-
-        dialog.setLayout(new BorderLayout());
-        dialog.add(form, BorderLayout.CENTER);
-        dialog.add(buttons, BorderLayout.SOUTH);
-        dialog.getRootPane().setDefaultButton(save);
-        dialog.pack();
-        dialog.setLocationRelativeTo(this);
-        dialog.setVisible(true);
-    }
-
-    private static JTextArea cqEditorArea(String text) {
-        JTextArea area = new JTextArea(text == null ? "" : text, 3, 28);
-        area.setLineWrap(true);
-        area.setWrapStyleWord(true);
-        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-        return area;
-    }
-
-    private static JPanel cqEditorBlock(String label, JTextArea area) {
-        JPanel block = new JPanel(new BorderLayout(0, 4));
-        block.setOpaque(false);
-        block.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
-        block.add(new JLabel(label), BorderLayout.NORTH);
-        block.add(new JScrollPane(area), BorderLayout.CENTER);
-        return block;
-    }
-
     private void saveChat() {
-        JFileChooser chooser = new JFileChooser();
+        String last = app.config().getTranscriptFolder();
+        // With no folder, or one that is gone, it starts in Documents.
+        JFileChooser chooser = new JFileChooser(last.isEmpty() ? null : new File(last));
         File dir = chooser.getCurrentDirectory();
         chooser.setSelectedFile(new File(dir, nextTranscriptFileName(dir)));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
@@ -2178,9 +1824,10 @@ public final class ConnectionWindow extends JFrame {
         try {
             Files.writeString(chooser.getSelectedFile().toPath(), transcript.getText(), StandardCharsets.UTF_8);
             showNotice("Transcript saved.");
+            app.config().setTranscriptFolder(chooser.getSelectedFile().getParent());
+            app.saveConfig();
         } catch (IOException e) {
-            JOptionPane.showMessageDialog(this, "Save failed:\n" + e.getMessage(),
-                    "PactorRATT_Alpha", JOptionPane.ERROR_MESSAGE);
+            Popups.fail(this, "Transcript not saved", "The transcript couldn't be saved:\n" + e.getMessage());
         }
     }
 
@@ -2293,7 +1940,7 @@ public final class ConnectionWindow extends JFrame {
         if (directionArrow == null) {
             return;
         }
-        statusPrefix.setText(previewTowardLocal ? " IRS | " : " ISS | ");
+        roleLabel.setText(roleText(previewTowardLocal ? LinkState.Role.IRS : LinkState.Role.ISS));
         directionArrow.setTowardLocal(previewTowardLocal);
         directionArrow.setRunning(true);
     }
@@ -2338,47 +1985,25 @@ public final class ConnectionWindow extends JFrame {
         }
     }
 
-    /** Queued title only while a handover is pending and the modem still says ISS. */
-    private void refreshAppTxTitle() {
-        if (appTxBorder == null) {
+    private void refreshStatus() {
+        applyControlLocks();
+        speedLabel.setText("Speed " + (speed == null ? "–" : speed.label()));
+        modemLabel.setText(app.isTncConnected() ? "Modem connected" : "Modem offline");
+        if (kind != Kind.ARQ) {
             return;
         }
-        String title = kind == Kind.ARQ && handoverLocked && isIss()
-                ? APP_TX_QUEUED_TITLE
-                : APP_TX_TITLE;
-        if (title.equals(appTxBorder.getTitle())) {
-            return;
-        }
-        appTxBorder.setTitle(title);
-        if (appTxScroll != null) {
-            appTxScroll.repaint();
+        mycallLabel.setText(mycallText());
+        if (!statusPreview) {
+            roleLabel.setText(roleText(role));
+            directionArrow.setStepMillis(DirectionArrow.stepMillis(speed));
+            directionArrow.setTowardLocal(!isIss());
+            directionArrow.setRunning(sessionActive && !linkStatusFrozen && role != null);
         }
     }
 
-    private void refreshStatus() {
-        applyControlLocks();
-        refreshAppTxTitle();
-        String shownRole = kind == Kind.LISTEN ? "IRS" : role == null ? "checking" : role.name();
-        String shownSpeed = speed == null ? "--" : speed.label();
-        String tnc = app.isTncConnected() ? "connected" : "offline";
-        if (!statusPreview) {
-            statusPrefix.setText(String.format(" %s | ", shownRole));
-        }
-        if (kind == Kind.ARQ && directionArrow != null) {
-            statusBeforeCall.setText(String.format(" | speed %s | ", shownSpeed));
-            mycallLabel.setText(mycallText() + " ");
-            peerLabel.setText(" " + peerText());
-            statusSuffix.setText(String.format(" | TNC %s", tnc));
-            if (!statusPreview) {
-                directionArrow.setStepMillis(DirectionArrow.stepMillis(speed));
-                directionArrow.setTowardLocal(!isIss());
-                directionArrow.setRunning(sessionActive && !linkStatusFrozen && role != null);
-            }
-        } else {
-            statusSuffix.setText(String.format(
-                    " | speed %s | call %s | TNC %s",
-                    shownSpeed, titleCall, tnc));
-        }
+    /** With the short names too, which are in every book about Pactor. */
+    private static String roleText(LinkState.Role role) {
+        return role == null ? "Checking…" : role == LinkState.Role.ISS ? "Sending (ISS)" : "Receiving (IRS)";
     }
 
     private String mycallText() {
@@ -2387,17 +2012,7 @@ public final class ConnectionWindow extends JFrame {
             return tncCall.trim();
         }
         String configured = app.config().getPactorCallsign();
-        if (configured != null && !configured.isBlank()) {
-            return configured.trim();
-        }
-        return "----";
-    }
-
-    private String peerText() {
-        if (titleCall == null || titleCall.isBlank()) {
-            return "----";
-        }
-        return titleCall.trim();
+        return configured == null || configured.isBlank() ? "–" : configured.trim();
     }
 
     private Font chatFont() {
@@ -2416,7 +2031,7 @@ public final class ConnectionWindow extends JFrame {
         return a != null && b != null && a.getRGB() == b.getRGB();
     }
 
-    /** Apply the program text size to transcript, compose, and App TX. EDT. */
+    /** Apply the program text size to transcript, compose, and Waiting to send. EDT. */
     public void applyTextSize() {
         Font font = chatFont();
         transcript.setFont(font);
@@ -2488,7 +2103,7 @@ public final class ConnectionWindow extends JFrame {
 
     private void showMailboxDisableWarn() {
         stopMailboxTimers();
-        applyMailboxHtml("disable", "mailbox");
+        applyMailboxHtml("Disable", "mailbox", "The modem's own mailbox can answer the other station. Turns it off");
         mailboxButton.setEnabled(true);
         mailboxFlashLit = true;
         applyMailboxFlashPaint();
@@ -2498,26 +2113,23 @@ public final class ConnectionWindow extends JFrame {
             applyMailboxFlashPaint();
         });
         mailboxFlashTimer.start();
-        syncMailboxButtonWidth();
     }
 
     private void showMailboxUnknown() {
         stopMailboxTimers();
-        applyMailboxHtml("mailbox", "unknown");
+        applyMailboxHtml("Mailbox", "unknown", "The modem didn't say if its own mailbox is on. Tries to turn it off");
         mailboxButton.setBackground(MAILBOX_PURPLE);
         mailboxButton.setEnabled(true);
         mailboxButton.setVisible(true);
-        syncMailboxButtonWidth();
     }
 
     private void showMailboxDisabledSolid() {
         stopMailboxTimers();
-        applyMailboxHtml("mailbox", "disabled");
+        applyMailboxHtml("Mailbox", "disabled", null);
         mailboxButton.setBackground(sendButton.getBackground());
         mailboxButton.setEnabled(false);
         mailboxButton.setVisible(true);
         mailboxButton.repaint();
-        syncMailboxButtonWidth();
     }
 
     private void hideMailboxSoon() {
@@ -2527,7 +2139,6 @@ public final class ConnectionWindow extends JFrame {
         mailboxHideTimer = new Timer(MAILBOX_HIDE_MS, e -> {
             if (mailboxButton != null) {
                 mailboxButton.setVisible(false);
-                revalidate();
             }
         });
         mailboxHideTimer.setRepeats(false);
@@ -2551,29 +2162,15 @@ public final class ConnectionWindow extends JFrame {
         });
     }
 
-    private void applyMailboxHtml(String line1, String line2) {
+    private void applyMailboxHtml(String line1, String line2, String tip) {
         mailboxButton.setText("<html><center><b>" + line1 + "<br>" + line2 + "</b></center></html>");
+        mailboxButton.setToolTipText(tip);
         mailboxButton.setForeground(Color.BLACK);
-        mailboxButton.setFont(sendButton.getFont().deriveFont(Font.BOLD));
     }
 
     private void applyMailboxFlashPaint() {
         mailboxButton.setBackground(mailboxFlashLit ? MAILBOX_RED : MAILBOX_RED_DIM);
         mailboxButton.repaint();
-    }
-
-    private void syncMailboxButtonWidth() {
-        if (mailboxButton == null) {
-            return;
-        }
-        int w = Math.max(sendButton.getPreferredSize().width, mailboxButton.getPreferredSize().width);
-        int sendH = sendButton.getPreferredSize().height;
-        int mbH = Math.max(mailboxButton.getPreferredSize().height, sendH * 2);
-        sendButton.setPreferredSize(new Dimension(w, sendH));
-        sendButton.setMaximumSize(new Dimension(w, sendH));
-        mailboxButton.setPreferredSize(new Dimension(w, mbH));
-        mailboxButton.setMaximumSize(new Dimension(w, mbH));
-        revalidate();
     }
 
     private void stopMailboxUi() {
@@ -2593,22 +2190,13 @@ public final class ConnectionWindow extends JFrame {
 
     private void attemptClose() {
         if (kind == Kind.ARQ && sessionActive) {
-            Object[] options = {"Abort", "Disconnect", "Cancel"};
-            int choice = JOptionPane.showOptionDialog(this,
-                    "ARQ session is active. Abort, disconnect, or cancel?",
-                    "Close connection",
-                    JOptionPane.YES_NO_CANCEL_OPTION,
-                    JOptionPane.WARNING_MESSAGE,
-                    null,
-                    options,
-                    options[2]);
-            if (choice == 2 || choice == JOptionPane.CLOSED_OPTION) {
-                return;
-            }
-            if (choice == 0) {
-                abortThenClose();
-            } else {
-                app.arqCloseDisconnect(this);
+            switch (Popups.ask(this, "Close connection", "An ARQ link is active. Disconnect ends it the normal way. "
+                    + "Abort cuts it off now.", "Disconnect", "Abort", "Cancel")) {
+                case 0 -> app.arqCloseDisconnect(this);
+                case 1 -> abortThenClose();
+                default -> {
+                    // The window stays.
+                }
             }
             return;
         }
@@ -2674,10 +2262,8 @@ public final class ConnectionWindow extends JFrame {
             }
             Insets insets = getInsets();
             int chromeX = Math.max(insets.left + insets.right, 24) + 16;
-            int chromeY = Math.max(insets.top + insets.bottom, 8) + 6;
-            int width = text + chromeX;
-            int height = Math.max(plainFm.getHeight(), boldFm.getHeight()) + chromeY;
-            Dimension fixed = new Dimension(width, height);
+            // As high as its neighbors.
+            Dimension fixed = new Dimension(text + chromeX, new JButton("X").getPreferredSize().height);
             setPreferredSize(fixed);
             setMinimumSize(fixed);
             setMaximumSize(fixed);
@@ -2686,8 +2272,7 @@ public final class ConnectionWindow extends JFrame {
 
         @Override
         protected void paintComponent(Graphics g) {
-            g.setColor(getBackground());
-            g.fillRect(0, 0, getWidth(), getHeight());
+            fillButton(this, g);
             if (armedLook) {
                 paintArmedOutline(g);
             }
@@ -2738,7 +2323,7 @@ public final class ConnectionWindow extends JFrame {
         MailboxAlertButton() {
             setContentAreaFilled(false);
             setOpaque(false);
-            setBorder(BorderFactory.createLineBorder(Color.BLACK));
+            setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
             setFocusPainted(false);
             setForeground(Color.BLACK);
             setHorizontalAlignment(SwingConstants.CENTER);
@@ -2746,10 +2331,17 @@ public final class ConnectionWindow extends JFrame {
 
         @Override
         protected void paintComponent(Graphics g) {
-            g.setColor(getBackground());
-            g.fillRect(0, 0, getWidth(), getHeight());
+            fillButton(this, g);
             super.paintComponent(g);
         }
+    }
+
+    /** A color of its own for a button that is as large as the ones of Windows, which leave a pixel around them. */
+    private static void fillButton(JButton button, Graphics g) {
+        g.setColor(button.getBackground());
+        g.fillRect(1, 1, button.getWidth() - 2, button.getHeight() - 2);
+        g.setColor(BUTTON_LINE);
+        g.drawRect(1, 1, button.getWidth() - 3, button.getHeight() - 3);
     }
 
     /**
@@ -2983,7 +2575,7 @@ public final class ConnectionWindow extends JFrame {
         static final int STEP_100_MS = 250;
         static final int STEP_200_MS = 125;
         private static final Color LIT = new Color(0x20, 0x20, 0x20);
-        private static final Color DIM = new Color(0xC4, 0xBE, 0xB0);
+        private static final Color DIM = new Color(0xA8, 0xA2, 0x96);
 
         private boolean towardLocal = true;
         private boolean running;

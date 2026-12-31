@@ -5,12 +5,12 @@ import com.pactorratt.alpha.modem.ModemAction;
 import com.pactorratt.alpha.modem.ModemTool;
 import com.pactorratt.alpha.modem.ModemType;
 import com.pactorratt.alpha.app.AppController;
-import com.pactorratt.alpha.app.AppMode;
 import com.pactorratt.alpha.app.BuildInfo;
 import com.pactorratt.alpha.config.AppConfig;
 import com.pactorratt.alpha.config.Buddy;
 
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -22,10 +22,10 @@ import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.JToolTip;
@@ -51,10 +51,10 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.GridLayout;
+import java.awt.Insets;
 import java.awt.Point;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -64,7 +64,9 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
@@ -73,58 +75,73 @@ public final class MainWindow extends JFrame {
     private static final String NODE_BUDDIES = "Buddies";
     private static final String NODE_HEARD = "Heard";
     private static final String NODE_MENTIONED = "Mentioned";
-    private static final String NODE_CONNECT = "Connect";
+    private static final String NODE_CALLED = "Being called";
     /** What Swing adds around the text of a row in the station list. */
     private static final int LABEL_MARGIN = 8;
-    private static final String CONNECT_LABEL = "Begin ARQ";
-    private static final String LISTEN_LABEL = "FEC/Monitor";
-    private static final String LISTEN_TIP = "Opens window for sending and monitoring FEC";
-    private static final String CONNECT_TNC_FIRST_TIP = "Connect to TNC first";
-    /** Hover text for transmit buttons disabled by TNC → XMIT Inhibit (here and the FEC window). */
-    static final String XMIT_INHIBIT_TIP = "XMIT Inhibit is on (TNC menu)";
+    private static final String CONNECT_LABEL = "Call (ARQ)";
+    private static final String CONNECT_TIP = "Calls the station in Callsign";
+    private static final String LISTEN_LABEL = "Monitor (FEC)";
+    private static final String LISTEN_TIP = "Opens the FEC window, to listen and to call CQ";
+    private static final String CONNECT_MODEM_FIRST_TIP = "Connect to the modem first";
+    /** Hover text for transmit buttons disabled by Modem → XMIT Inhibit (here and the FEC window). */
+    static final String XMIT_INHIBIT_TIP = "XMIT Inhibit is on (Modem menu)";
+    /** The list of stations on the air. Below it are the manuals. */
+    private static final String LIVE = "https://stations.pactorratt.com/live";
     private static final int EXIT_DISC_TIMEOUT_SEC = 30;
     private static final String STOPPING = "Stopping…";
+    private static final String EXIT_TITLE = "Exit PactorRATT_Alpha";
+    private static final int EDGE = 8;
+    /** How wide the labels in front of the callsign and the status text are. */
+    static final int LABELS = 72;
 
     private final AppController app;
 
-    private final JLabel modeLabel = new JLabel();
-    private final JLabel tncLabel = new JLabel();
     private static final int MAIN_MIN_WIDTH = 240;
-    private JPanel actionRow;
-    private JPanel statusRow;
+    private final JPanel statusRow = new JPanel(new BorderLayout());
+    private final JPanel statusParts = new JPanel();
+    private final JLabel modemLabel = new JLabel();
+    /** What {@link #modemLabel} says, and what is left of it in a narrow window. */
+    private String modemStatus = "";
+    private String shortModemStatus = "";
+    private final JLabel modeLabel = new JLabel();
+    /** Only there while the modem is offline. */
+    private final JButton connectModemButton = new JButton("Connect");
+    private final JPanel callingRow = new JPanel(new BorderLayout(6, 0));
     private final JLabel callingLabel = new JLabel();
     private final JButton cancelCallingButton = new JButton("Cancel");
     private JDialog callingDialog;
     private JLabel callingDialogCall;
     private JButton callingDialogAbort;
     private JLabel callingDialogLongpath;
-    private final JTextField callsignField = new JTextField(12);
+    private final JTextField callsignField = new JTextField(14);
     private final JButton connectButton = new PassThroughWhenDisabledButton(CONNECT_LABEL);
     private final JToggleButton listenToggle = new PassThroughWhenDisabledToggle(LISTEN_LABEL);
     /** Hit-target while the button is disabled (disabled children do not get mouse events). */
     private final JPanel connectTipWrap = tooltipWrap(connectButton);
     private final JPanel listenTipWrap = tooltipWrap(listenToggle);
     private final List<HoverTip> hoverTips = new ArrayList<>();
-    private final Timer tncPulseTimer = new Timer(500, e -> pulseTncOffline());
-    private boolean tncPulseBright;
+    private final Timer offlinePulse = new Timer(500, e -> pulseOffline());
+    private boolean offlinePulseBright;
     /** Session-only: call over the long path. Does not persist. */
-    private final JCheckBox longpathToggle = new JCheckBox();
-    private final JLabel longpathLabel = new JLabel("Longpath?");
+    private final JCheckBox longpathToggle = Form.check("Long path", false);
     /** The modem's own tools go between its two separators. */
     private final JMenu devTools = new JMenu("Dev Tools");
     private final JLabel mycallLabel = new JLabel();
     private final FrequencyRow frequencyRow;
     private final OnAirStatusRow onAirStatusRow;
-    private JMenuItem tncConnectItem;
-    private JMenuItem tncDisconnectItem;
+    private JMenuItem quickStartItem;
+    private JMenuItem modemConnectItem;
+    private JMenuItem modemDisconnectItem;
     /** Session-only; mirrors {@link AppController#isXmitInhibited()}. */
-    private JCheckBoxMenuItem tncXmitInhibitItem;
+    private JCheckBoxMenuItem xmitInhibitItem;
 
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode("Stations");
     private final DefaultMutableTreeNode buddiesNode = new DefaultMutableTreeNode(NODE_BUDDIES);
     private final DefaultMutableTreeNode heardNode = new DefaultMutableTreeNode(NODE_HEARD);
     private final DefaultMutableTreeNode mentionedNode = new DefaultMutableTreeNode(NODE_MENTIONED);
-    private final DefaultMutableTreeNode connectNode = new DefaultMutableTreeNode(NODE_CONNECT);
+    private final DefaultMutableTreeNode calledNode = new DefaultMutableTreeNode(NODE_CALLED);
+    /** The lists that fill themselves. */
+    private final Map<DefaultMutableTreeNode, CallList> callLists;
     private final DefaultTreeModel treeModel = new DefaultTreeModel(root);
     private final JTree stationTree = new JTree(treeModel) {
         @Override
@@ -146,11 +163,19 @@ public final class MainWindow extends JFrame {
     private boolean suppressListenCallback;
     private boolean suppressExpandPersist;
     /** Session-only; not saved in settings.json. */
-    private boolean connectExpanded = true;
+    private boolean calledExpanded = true;
+
+    /** How to empty a list of callsigns, and how to take one out. */
+    private record CallList(Runnable clear, Consumer<String> remove) {
+    }
 
     public MainWindow(AppController app) {
         super("PactorRATT_Alpha" + BuildInfo.titleTag());
         this.app = app;
+        callLists = Map.of(heardNode, new CallList(app::clearHeardList, app::clearHeardCall),
+                mentionedNode, new CallList(app::clearMentionedList, app::clearMentionedCall),
+                calledNode, new CallList(app::clearConnectList, app::clearConnectCall));
+        Look.icon(this);
         // Names let a test build find these. Nothing in the program reads them.
         callsignField.setName("callsign");
         longpathToggle.setName("longpath");
@@ -160,7 +185,6 @@ public final class MainWindow extends JFrame {
         root.add(buddiesNode);
         root.add(heardNode);
         root.add(mentionedNode);
-        tncPulseTimer.setRepeats(true);
         ToolTipManager.sharedInstance().setEnabled(true);
         ToolTipManager.sharedInstance().setInitialDelay(400);
         buildMenu();
@@ -196,22 +220,24 @@ public final class MainWindow extends JFrame {
 
     /** Shows what the selected modem can do, and hides what it can't. EDT. */
     public void applyModem() {
-        tncXmitInhibitItem.setVisible(app.hasFeature(Feature.XMIT_INHIBIT));
-        tncXmitInhibitItem.setToolTipText(
+        xmitInhibitItem.setVisible(app.hasFeature(Feature.XMIT_INHIBIT));
+        xmitInhibitItem.setToolTipText(
                 app.tip("Keep the radio from transmitting", ModemAction.TRANSMIT_INHIBIT, "Not saved."));
         cancelCallingButton.setToolTipText(app.tip("Stop calling", ModemAction.CANCEL_CALL, ""));
         boolean longPath = app.hasFeature(Feature.LONG_PATH);
-        longpathLabel.setVisible(longPath);
         longpathToggle.setVisible(longPath);
         longpathToggle.setToolTipText(app.tip("Call over the long path", ModemAction.LONG_PATH_CALL,
                 "For this session only. The callsign field doesn't change."));
         listenTipWrap.setVisible(app.hasFeature(Feature.LISTEN) || app.hasFec());
         boolean connectFrames = app.hasFeature(Feature.CONNECT_FRAMES);
-        if (connectFrames && connectNode.getParent() == null) {
-            treeModel.insertNodeInto(connectNode, root, root.getChildCount());
-        } else if (!connectFrames && connectNode.getParent() != null) {
-            treeModel.removeNodeFromParent(connectNode);
+        if (connectFrames && calledNode.getParent() == null) {
+            treeModel.insertNodeInto(calledNode, root, root.getChildCount());
+        } else if (!connectFrames && calledNode.getParent() != null) {
+            treeModel.removeNodeFromParent(calledNode);
         }
+        ModemType type = app.modemType();
+        quickStartItem.setEnabled(type.quickStart() != null);
+        quickStartItem.setToolTipText(type.quickStart() == null ? "There is none for the " + type.name() + " yet." : null);
         applyExpandState();
         fillDevTools();
     }
@@ -237,7 +263,7 @@ public final class MainWindow extends JFrame {
         super.setBounds(clamped[0], y, clamped[1], height);
     }
 
-    /** Main window cannot be narrowed past the TNC status row. */
+    /** Main window cannot be narrowed past what the status row needs. */
     private void applyMainMinimumWidth() {
         WindowPlacement.installMinimumWidth(this, MAIN_MIN_WIDTH, 400, WindowPlacement.MAIN_HEIGHT);
     }
@@ -254,80 +280,85 @@ public final class MainWindow extends JFrame {
         boolean connected = app.isTncConnected();
         boolean busy = app.isTncBusy();
         boolean online = connected && !busy;
+        boolean inhibited = app.isXmitInhibited();
         if (busy) {
-            tncLabel.setText("TNC: connecting…");
-            startTncPulse();
+            showModemStatus("Modem connecting…", "Connecting…");
+            startOfflinePulse();
         } else if (connected) {
-            tncPulseTimer.stop();
-            if (app.isXmitInhibited()) {
-                tncLabel.setText("<html><font color='" + htmlColor(UiColors.TNC_CONNECTED) + "'>TNC:</font> "
-                        + "<font color='" + htmlColor(UiColors.TNC_XMIT_INHIBIT) + "'>XMIT inhib</font></html>");
-            } else {
-                tncLabel.setText("TNC: connected");
-            }
-            tncLabel.setForeground(UiColors.TNC_CONNECTED);
+            offlinePulse.stop();
+            showModemStatus(inhibited ? "XMIT Inhibit on" : "Modem connected", inhibited ? "XMIT Inhibit" : "Connected");
+            modemLabel.setForeground(inhibited ? UiColors.TNC_XMIT_INHIBIT : UiColors.TNC_CONNECTED);
         } else {
-            tncLabel.setText("TNC: offline");
-            startTncPulse();
+            showModemStatus("Modem offline", "Offline");
+            startOfflinePulse();
         }
+        modemLabel.setToolTipText(online && inhibited
+                ? "The modem is connected but can't transmit. Modem → XMIT Inhibit turns this off." : null);
         String mycall = app.tncMycall();
-        if (online && mycall != null && !mycall.isBlank()) {
-            mycallLabel.setText("Pactor call: " + mycall);
-        } else {
-            mycallLabel.setText("Pactor call: connect to tnc");
-        }
-        connectButton.setEnabled(online && !app.isXmitInhibited());
+        mycallLabel.setText(online && mycall != null && !mycall.isBlank() ? mycall : "–");
+        connectModemButton.setVisible(!connected && !busy);
+        fitStatus();
+        connectButton.setEnabled(online && !inhibited);
         listenToggle.setEnabled(online);
-        if (tncConnectItem != null) {
-            tncConnectItem.setEnabled(!connected && !busy);
-        }
-        if (tncDisconnectItem != null) {
-            tncDisconnectItem.setEnabled(connected || busy);
-        }
-        if (tncXmitInhibitItem != null) {
-            tncXmitInhibitItem.setEnabled(online);
-            tncXmitInhibitItem.setSelected(online && app.isXmitInhibited());
+        modemConnectItem.setEnabled(!connected && !busy);
+        modemDisconnectItem.setEnabled(connected || busy);
+        xmitInhibitItem.setEnabled(online);
+        xmitInhibitItem.setSelected(online && inhibited);
+    }
+
+    private void showModemStatus(String text, String shortText) {
+        modemStatus = text;
+        shortModemStatus = shortText;
+    }
+
+    /** The mode and the callsign have to stay readable, so in a narrow window the first part gives way. */
+    private void fitStatus() {
+        modemLabel.setText(modemStatus);
+        int button = connectModemButton.isVisible() ? connectModemButton.getPreferredSize().width : 0;
+        if (statusRow.getWidth() > 0 && statusParts.getPreferredSize().width > statusRow.getWidth() - button) {
+            modemLabel.setText(shortModemStatus);
         }
     }
 
-    private static String htmlColor(Color c) {
-        return String.format("#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue());
-    }
-
-    private void startTncPulse() {
-        if (!tncPulseTimer.isRunning()) {
-            tncPulseBright = true;
-            tncLabel.setForeground(UiColors.TNC_OFFLINE);
-            tncPulseTimer.restart();
+    private void startOfflinePulse() {
+        if (!offlinePulse.isRunning()) {
+            offlinePulseBright = true;
+            modemLabel.setForeground(UiColors.TNC_OFFLINE);
+            offlinePulse.restart();
         }
     }
 
-    private void pulseTncOffline() {
-        tncPulseBright = !tncPulseBright;
-        tncLabel.setForeground(tncPulseBright ? UiColors.TNC_OFFLINE : UiColors.TNC_OFFLINE_DIM);
+    private void pulseOffline() {
+        offlinePulseBright = !offlinePulseBright;
+        modemLabel.setForeground(offlinePulseBright ? UiColors.TNC_OFFLINE : UiColors.TNC_OFFLINE_DIM);
     }
 
     public void refreshModeLabel() {
-        AppMode mode = app.mode();
-        modeLabel.setText("Mode: " + mode.displayName());
+        modeLabel.setText(app.mode().displayName());
+        fitStatus();
     }
 
     /**
-     * Show or hide {@code Calling <call>…} plus Cancel in the top status strip.
-     * {@code callsign} null/blank hides the row.
+     * Show or hide {@code Calling <call>…} plus Cancel above the station list.
+     *
+     * @param callsign with a {@code !} in front for the long path. Null or blank hides the row.
      */
     public void setCallingDisplay(String callsign) {
         boolean show = callsign != null && !callsign.isBlank();
-        callingLabel.setText(show ? "Calling " + callsign.trim() + "…" : "");
-        callingLabel.setVisible(show);
+        callingLabel.setText(show ? "Calling " + called(callsign) + "…" : "");
+        callingRow.setVisible(show);
         cancelCallingButton.setVisible(show);
-        statusRowRevalidate();
         if (show) {
             showCallingDialog(callsign.trim());
         } else {
             hideCallingDialog();
         }
         setCallStopping(false);
+    }
+
+    private static String called(String callsign) {
+        String call = callsign.trim();
+        return call.startsWith("!") ? call.substring(1) + ", long path" : call;
     }
 
     /** From Cancel until the modem has stopped calling, or can't be made to. */
@@ -339,11 +370,10 @@ public final class MainWindow extends JFrame {
             callingDialogAbort.setEnabled(!stopping);
             callingDialog.pack();
         }
-        statusRowRevalidate();
     }
 
     /**
-     * {@code <call> no answer} once the modem has given up calling. Cancel is hidden. A link that
+     * {@code <call>: no answer} once the modem has given up calling. Cancel is hidden. A link that
      * still comes up opens ARQ.
      * Cleared by {@link #setCallingDisplay}.
      */
@@ -353,19 +383,16 @@ public final class MainWindow extends JFrame {
             setCallingDisplay(null);
             return;
         }
-        callingLabel.setText(call + " no answer");
-        callingLabel.setVisible(true);
+        callingLabel.setText(called(call) + ": no answer");
+        callingRow.setVisible(true);
         cancelCallingButton.setVisible(false);
         hideCallingDialog();
-        statusRowRevalidate();
     }
 
-    private void showCallingDialog(String pgCall) {
-        boolean longpath = pgCall.startsWith("!");
-        String display = longpath ? pgCall.substring(1) : pgCall;
+    private void showCallingDialog(String callsign) {
+        boolean longpath = callsign.startsWith("!");
         ensureCallingDialog();
-        callingDialogCall.setText("Calling: " + display);
-        callingDialogLongpath.setText(longpath ? "Longpath" : " ");
+        callingDialogCall.setText("Calling " + (longpath ? callsign.substring(1) : callsign));
         callingDialogLongpath.setVisible(longpath);
         callingDialog.pack();
         if (!callingDialog.isVisible()) {
@@ -399,96 +426,80 @@ public final class MainWindow extends JFrame {
             }
         });
 
-        callingDialogCall = new JLabel("Calling: ");
-        callingDialogCall.setFont(callingDialogCall.getFont().deriveFont(Font.BOLD, 16f));
-        callingDialogLongpath = new JLabel("Longpath");
-        callingDialogLongpath.setVisible(false);
+        callingDialogCall = new JLabel();
+        callingDialogCall.setFont(Look.bold().deriveFont(16f));
+        callingDialogLongpath = new JLabel("Over the long path");
+        callingDialogLongpath.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+        callingDialogAbort = Look.button("Abort", app::cancelOutboundCall);
+        callingDialogAbort.setToolTipText(app.tip("Stop calling", ModemAction.CANCEL_CALL, ""));
 
-        JButton abort = new JButton("Abort");
-        abort.setToolTipText(app.tip("Stop calling", ModemAction.CANCEL_CALL, ""));
-        abort.addActionListener(e -> app.cancelOutboundCall());
-        callingDialogAbort = abort;
-
-        JPanel text = new JPanel(new GridLayout(0, 1, 0, 6));
-        text.setOpaque(false);
-        text.setBorder(BorderFactory.createEmptyBorder(16, 24, 8, 24));
+        JPanel text = new JPanel();
+        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
+        text.setBorder(BorderFactory.createEmptyBorder(16, 24, 4, 24));
         text.add(callingDialogCall);
         text.add(callingDialogLongpath);
-
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        buttons.setOpaque(false);
-        buttons.setBorder(BorderFactory.createEmptyBorder(4, 16, 12, 16));
-        buttons.add(abort);
-
-        callingDialog.getContentPane().setBackground(UiColors.PANEL_BG);
         callingDialog.setLayout(new BorderLayout());
         callingDialog.add(text, BorderLayout.CENTER);
-        callingDialog.add(buttons, BorderLayout.SOUTH);
+        callingDialog.add(Look.buttons(callingDialog, null, callingDialogAbort), BorderLayout.SOUTH);
         callingDialog.setResizable(false);
-    }
-
-    private void statusRowRevalidate() {
-        if (callingLabel.getParent() != null) {
-            callingLabel.getParent().revalidate();
-            callingLabel.getParent().repaint();
-        }
+        Look.icon(callingDialog);
+        Look.closeOnEsc(callingDialog);
     }
 
     private void buildMenu() {
-        JMenuBar bar = new JMenuBar();
+        JMenu file = menu("File", 'F');
+        file.add(item("Exit", 'X', this::attemptExit));
 
-        JMenu file = new JMenu("File");
-        JMenuItem exit = new JMenuItem("Exit");
-        exit.addActionListener(e -> attemptExit());
-        file.add(exit);
+        JMenu settings = menu("Settings", 'S');
+        settings.add(item("Modem…", 'M', () -> SettingsDialog.open(this, app, SettingsDialog.Page.MODEM)));
+        settings.add(item("Program…", 'P', () -> SettingsDialog.open(this, app, SettingsDialog.Page.STATION)));
+        settings.add(item("Reset window locations", 'R', app::resetWindowLocations));
 
-        JMenu settings = new JMenu("Settings");
-        JMenuItem modem = new JMenuItem("Modem…");
-        modem.addActionListener(e -> {
-            new ModemSettingsDialog(this, app).setVisible(true);
-            refreshConnectionState();
-        });
-        JMenuItem program = new JMenuItem("Program…");
-        program.addActionListener(e -> {
-            ProgramSettingsDialog dialog = new ProgramSettingsDialog(this, app);
-            dialog.setVisible(true);
-        });
-        JMenuItem resetWindows = new JMenuItem("Reset window locations");
-        resetWindows.addActionListener(e -> app.resetWindowLocations());
-        settings.add(modem);
-        settings.add(program);
-        settings.add(resetWindows);
-
-        JMenu tncMenu = new JMenu("TNC");
-        tncConnectItem = new JMenuItem("Connect");
-        tncConnectItem.addActionListener(e -> app.connectTnc());
-        tncDisconnectItem = new JMenuItem("Disconnect");
-        tncDisconnectItem.addActionListener(e -> {
-            if (app.mayEndLink(this, "Disconnecting the TNC")) {
+        JMenu modem = menu("Modem", 'M');
+        modemConnectItem = item("Connect", 'C', app::connectTnc);
+        modemDisconnectItem = item("Disconnect", 'D', () -> {
+            if (app.mayEndLink(this, "Disconnecting the modem")) {
                 app.disconnectTnc();
             }
         });
-        tncXmitInhibitItem = new JCheckBoxMenuItem("XMIT Inhibit");
-        tncXmitInhibitItem.addActionListener(e -> app.setXmitInhibit(tncXmitInhibitItem.isSelected()));
-        tncMenu.add(tncConnectItem);
-        tncMenu.add(tncDisconnectItem);
-        tncMenu.add(tncXmitInhibitItem);
-        tncMenu.addSeparator();
+        xmitInhibitItem = new JCheckBoxMenuItem("XMIT Inhibit");
+        xmitInhibitItem.setMnemonic('X');
+        xmitInhibitItem.addActionListener(e -> app.setXmitInhibit(xmitInhibitItem.isSelected()));
+        modem.add(modemConnectItem);
+        modem.add(modemDisconnectItem);
+        modem.add(xmitInhibitItem);
+        modem.addSeparator();
+        devTools.setMnemonic('T');
+        modem.add(devTools);
 
-        tncMenu.add(devTools);
-        openSubmenuOnHover(bar, tncMenu, devTools);
+        JMenu help = menu("Help", 'H');
+        quickStartItem = item("Quick start", 'Q', () -> Look.browse(this, LIVE + "/" + app.modemType().quickStart()));
+        help.add(quickStartItem);
+        help.add(item("Operator manual", 'O', () -> Look.browse(this, LIVE + "/operator-manual.pdf")));
+        help.add(item("Stations on the air", 'S', () -> Look.browse(this, LIVE)));
+        help.addSeparator();
+        help.add(item("About", 'A', () -> AboutDialog.show(this, app.modemTypes())));
 
-        JMenu help = new JMenu("Help");
-        JMenuItem about = new JMenuItem("About");
-        about.addActionListener(e -> AboutDialog.show(this,
-                app.modemTypes().stream().map(ModemType::listedName).toList()));
-        help.add(about);
-
+        JMenuBar bar = new JMenuBar();
         bar.add(file);
         bar.add(settings);
-        bar.add(tncMenu);
+        bar.add(modem);
         bar.add(help);
+        openSubmenuOnHover(bar, modem, devTools);
         setJMenuBar(bar);
+    }
+
+    /** @param letter opens it with Alt */
+    private static JMenu menu(String name, char letter) {
+        JMenu menu = new JMenu(name);
+        menu.setMnemonic(letter);
+        return menu;
+    }
+
+    private static JMenuItem item(String name, char letter, Runnable action) {
+        JMenuItem item = Look.item(name, action);
+        item.setMnemonic(letter);
+        return item;
     }
 
     private void fillDevTools() {
@@ -508,9 +519,7 @@ public final class MainWindow extends JFrame {
     }
 
     private void addDevTool(String name, Runnable open) {
-        JMenuItem item = new JMenuItem(name);
-        item.addActionListener(e -> open.run());
-        devTools.add(item);
+        devTools.add(Look.item(name, open));
     }
 
     /** Nested menus already hover-open after a delay; this opens Dev Tools immediately. */
@@ -530,32 +539,46 @@ public final class MainWindow extends JFrame {
     }
 
     private void buildUi() {
-        getContentPane().setBackground(UiColors.WINDOW_BG);
-        setLayout(new BorderLayout(6, 6));
-
-        JPanel top = new JPanel(new BorderLayout());
-        top.setBackground(UiColors.PANEL_BG);
-        modeLabel.setFont(modeLabel.getFont().deriveFont(Font.BOLD));
-        mycallLabel.setFont(modeLabel.getFont());
-        mycallLabel.setText("Pactor call: connect to tnc");
-        callingLabel.setVisible(false);
-        cancelCallingButton.setVisible(false);
+        callingRow.setBorder(BorderFactory.createEmptyBorder(EDGE, EDGE, 0, EDGE));
+        callingRow.setVisible(false);
         cancelCallingButton.addActionListener(e -> app.cancelOutboundCall());
-        statusRow = new JPanel(new BorderLayout());
-        statusRow.setBackground(UiColors.PANEL_BG);
-        JPanel statusLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        statusLeft.setOpaque(false);
-        statusLeft.add(modeLabel);
-        statusLeft.add(callingLabel);
-        statusLeft.add(cancelCallingButton);
-        JPanel statusRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        statusRight.setOpaque(false);
-        statusRight.add(mycallLabel);
-        statusRow.add(statusLeft, BorderLayout.WEST);
-        statusRow.add(statusRight, BorderLayout.EAST);
-        top.add(statusRow, BorderLayout.CENTER);
-        top.setBorder(BorderFactory.createEmptyBorder(6, 8, 4, 8));
+        callingRow.add(callingLabel, BorderLayout.CENTER);
+        callingRow.add(cancelCallingButton, BorderLayout.EAST);
 
+        buildStationTree();
+        JScrollPane treeScroll = new JScrollPane(stationTree);
+        treeScroll.setBorder(BorderFactory.createLineBorder(UiColors.LINE));
+        treeScroll.getViewport().addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                fitBuddies();
+            }
+        });
+        JPanel stations = new JPanel(new BorderLayout(0, 2));
+        stations.setBorder(BorderFactory.createEmptyBorder(6, EDGE, 6, EDGE));
+        stations.add(new JLabel("Stations"), BorderLayout.NORTH);
+        stations.add(treeScroll, BorderLayout.CENTER);
+
+        JPanel bottom = new JPanel();
+        bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
+        bottom.setBorder(BorderFactory.createEmptyBorder(0, EDGE, 0, EDGE));
+        bottom.add(callRow());
+        bottom.add(Box.createVerticalStrut(6));
+        bottom.add(actionRow());
+        bottom.add(frequencyRow);
+        bottom.add(onAirStatusRow);
+        bottom.add(Box.createVerticalStrut(6));
+        buildStatusRow();
+        bottom.add(statusRow);
+
+        setLayout(new BorderLayout());
+        add(callingRow, BorderLayout.NORTH);
+        add(stations, BorderLayout.CENTER);
+        add(bottom, BorderLayout.SOUTH);
+        Look.beige(getContentPane());
+    }
+
+    private void buildStationTree() {
         stationTree.setRootVisible(false);
         stationTree.setShowsRootHandles(true);
         stationTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
@@ -578,41 +601,24 @@ public final class MainWindow extends JFrame {
         renderer.setClosedIcon(null);
         renderer.setLeafIcon(null);
         stationTree.setCellRenderer(renderer);
+        // For the keyboard. A click also has to work on the station that is already picked.
+        stationTree.addTreeSelectionListener(e -> fillInCallsign(e.isAddedPath() ? e.getPath() : null));
         stationTree.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (e.getClickCount() != 2 || e.isPopupTrigger()) {
                     return;
                 }
-                TreePath path = stationTree.getPathForLocation(e.getX(), e.getY());
-                if (path == null) {
-                    return;
+                String call = stationAt(stationTree.getPathForLocation(e.getX(), e.getY()));
+                if (call != null) {
+                    callsignField.setText(call);
+                    app.requestConnect(call);
                 }
-                Object last = path.getLastPathComponent();
-                if (!(last instanceof DefaultMutableTreeNode node) || !node.isLeaf()) {
-                    return;
-                }
-                Object parent = node.getParent();
-                if (!(parent instanceof DefaultMutableTreeNode parentNode)) {
-                    return;
-                }
-                String category = String.valueOf(parentNode.getUserObject());
-                if (!NODE_BUDDIES.equals(category)
-                        && !NODE_HEARD.equals(category)
-                        && !NODE_MENTIONED.equals(category)
-                        && !NODE_CONNECT.equals(category)) {
-                    return;
-                }
-                String call = callOf(node);
-                if (call.startsWith("(")) {
-                    return; // placeholder text
-                }
-                callsignField.setText(call);
-                app.requestConnect(call);
             }
 
             @Override
             public void mousePressed(MouseEvent e) {
+                fillInCallsign(stationTree.getPathForLocation(e.getX(), e.getY()));
                 maybeShowStationPopup(e);
             }
 
@@ -632,71 +638,75 @@ public final class MainWindow extends JFrame {
                 persistExpandState();
             }
         });
+    }
 
-        JScrollPane treeScroll = new JScrollPane(stationTree);
-        treeScroll.getViewport().addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentResized(ComponentEvent e) {
-                fitBuddies();
-            }
-        });
-        treeScroll.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(4, 8, 4, 8),
-                BorderFactory.createTitledBorder("Stations")));
+    /** The callsign of the station in this row. Null for a group, for a note such as "(no buddies yet)", and for no row. */
+    private static String stationAt(TreePath path) {
+        if (path == null || path.getPathCount() < 3
+                || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode node)) {
+            return null;
+        }
+        String call = callOf(node);
+        return call.startsWith("(") ? null : call;
+    }
 
-        JPanel bottom = new JPanel(new BorderLayout(4, 4));
-        bottom.setBackground(UiColors.PANEL_BG);
-        bottom.setBorder(BorderFactory.createEmptyBorder(4, 8, 8, 8));
+    private void fillInCallsign(TreePath path) {
+        String call = stationAt(path);
+        if (call != null) {
+            callsignField.setText(call);
+        }
+    }
 
-        JPanel callRow = leftAlignedRow();
-        callRow.add(new JLabel("Callsign:"));
+    private JPanel callRow() {
         callsignField.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
+        Dimension size = callsignField.getPreferredSize();
+        // Six characters. With more, the narrowest window has no room for the names beside it at 100 %.
+        callsignField.setMinimumSize(new Dimension(56, size.height));
+        callsignField.setMaximumSize(size);
         callsignField.addMouseListener(new MouseAdapter() {
-            private void showAddBuddyMenu(MouseEvent e) {
+            private void showMenu(MouseEvent e) {
                 if (!e.isPopupTrigger()) {
                     return;
                 }
+                String typed = callsignField.getText().trim();
+                String call = typed.startsWith("!") ? typed.substring(1).trim() : typed;
                 JPopupMenu menu = new JPopupMenu();
-                JMenuItem add = new JMenuItem("Add Buddy");
-                String raw = callsignField.getText() == null ? "" : callsignField.getText().trim();
-                if (raw.startsWith("!")) {
-                    raw = raw.substring(1).trim();
-                }
-                add.setEnabled(!raw.isEmpty());
-                add.addActionListener(ev -> addBuddyFromCallsignBox());
-                menu.add(add);
+                JMenuItem buddy = buddyItem(call);
+                buddy.setEnabled(!call.isEmpty());
+                menu.add(buddy);
                 menu.show(callsignField, e.getX(), e.getY());
             }
 
             @Override
             public void mousePressed(MouseEvent e) {
-                showAddBuddyMenu(e);
+                showMenu(e);
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
-                showAddBuddyMenu(e);
+                showMenu(e);
             }
         });
-        callRow.add(callsignField);
-        longpathToggle.setOpaque(false);
-        callRow.add(longpathLabel);
-        callRow.add(longpathToggle);
+        JLabel label = Look.fix(new JLabel("Callsign"), LABELS);
+        label.setLabelFor(callsignField);
+        JPanel row = leftAlignedRow();
+        row.add(label);
+        row.add(callsignField);
+        row.add(Box.createHorizontalStrut(6));
+        row.add(Look.fix(longpathToggle));
+        row.add(Box.createHorizontalGlue());
+        return row;
+    }
 
-        actionRow = leftAlignedRow();
-        actionRow.add(connectTipWrap);
-        actionRow.add(listenTipWrap);
-        tncLabel.setFont(tncLabel.getFont().deriveFont(Font.BOLD));
-        actionRow.add(tncLabel);
-
-        JPanel rows = new JPanel();
-        rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
-        rows.setBackground(UiColors.PANEL_BG);
-        rows.add(callRow);
-        rows.add(actionRow);
-        rows.add(frequencyRow);
-        rows.add(onAirStatusRow);
-
+    /** Both buttons are as wide as each other. In a narrow window they share the room there is. */
+    private JPanel actionRow() {
+        JPanel two = new JPanel(new GridLayout(1, 2, 6, 0));
+        two.add(connectTipWrap);
+        two.add(listenTipWrap);
+        int height = two.getPreferredSize().height;
+        two.setMinimumSize(new Dimension(160, height));
+        two.setPreferredSize(new Dimension(228, height));
+        two.setMaximumSize(new Dimension(228, height));
         connectButton.addActionListener(e -> app.requestConnect(callsignField.getText()));
         listenToggle.addActionListener(e -> {
             if (suppressListenCallback) {
@@ -705,32 +715,56 @@ public final class MainWindow extends JFrame {
             app.setListenEnabled(listenToggle.isSelected());
             refreshModeLabel();
         });
-        installHoverTip(connectButton, this::beginArqTip);
-        installHoverTip(connectTipWrap, this::beginArqTip);
-        installHoverTip(listenToggle, this::fecMonitorTip);
-        installHoverTip(listenTipWrap, this::fecMonitorTip);
-
-        bottom.add(rows, BorderLayout.CENTER);
-
-        add(top, BorderLayout.NORTH);
-        add(treeScroll, BorderLayout.CENTER);
-        add(bottom, BorderLayout.SOUTH);
+        installHoverTip(connectButton, this::callTip);
+        installHoverTip(connectTipWrap, this::callTip);
+        installHoverTip(listenToggle, this::monitorTip);
+        installHoverTip(listenTipWrap, this::monitorTip);
+        JPanel row = leftAlignedRow();
+        row.add(two);
+        row.add(Box.createHorizontalGlue());
+        return row;
     }
 
-    /**
-     * Left-aligned row whose controls share a vertical center.
-     * Maximum height stays at the preferred height so the row does not stretch.
-     */
+    /** Along the bottom, as in the ARQ and FEC windows. It is always as high as with the button. */
+    private void buildStatusRow() {
+        for (JLabel part : List.of(modemLabel, modeLabel, mycallLabel)) {
+            part.setFont(Look.bold());
+        }
+        modeLabel.setToolTipText("What the modem is doing: Idle, Listen, FEC or ARQ");
+        mycallLabel.setToolTipText("Your callsign in Pactor, as the modem has it");
+        connectModemButton.setMargin(new Insets(1, 6, 1, 6));
+        connectModemButton.setToolTipText("The same as Modem → Connect");
+        connectModemButton.addActionListener(e -> app.connectTnc());
+        statusParts.setLayout(new BoxLayout(statusParts, BoxLayout.X_AXIS));
+        statusParts.add(Box.createRigidArea(new Dimension(0, connectModemButton.getPreferredSize().height)));
+        statusParts.add(modemLabel);
+        statusParts.add(Look.line());
+        statusParts.add(modeLabel);
+        statusParts.add(Look.line());
+        statusParts.add(mycallLabel);
+        statusParts.add(Box.createHorizontalGlue());
+        statusRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        statusRow.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiColors.LINE),
+                BorderFactory.createEmptyBorder(3, 0, 4, 0)));
+        statusRow.add(statusParts, BorderLayout.CENTER);
+        statusRow.add(connectModemButton, BorderLayout.EAST);
+        statusRow.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                fitStatus();
+            }
+        });
+    }
+
+    /** A row that doesn't get higher when there is more room. */
     private static JPanel leftAlignedRow() {
-        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 4)) {
+        JPanel row = new JPanel() {
             @Override
             public Dimension getMaximumSize() {
-                Dimension pref = getPreferredSize();
-                pref.width = Integer.MAX_VALUE;
-                return pref;
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
             }
         };
-        row.setBackground(UiColors.PANEL_BG);
+        row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
         return row;
     }
@@ -741,11 +775,11 @@ public final class MainWindow extends JFrame {
         callsignField.setText(value == null ? "" : value);
     }
 
-    /** Heard / Mentioned / Connect leaves; most recent first. Double-click still Connects. */
+    /** Heard / Mentioned / Being called leaves; most recent first. */
     public void refreshMonitorLists() {
         fillCallBranch(heardNode, app.heardCalls());
         fillCallBranch(mentionedNode, app.mentionedCalls());
-        fillCallBranch(connectNode, app.connectCalls());
+        fillCallBranch(calledNode, app.connectCalls());
         SwingUtilities.invokeLater(this::applyExpandState);
     }
 
@@ -766,11 +800,11 @@ public final class MainWindow extends JFrame {
     /** Callsign, name, and as much of the note as fits between the row's indent and the edge of the list. */
     private String buddyLabel(Buddy buddy, int level) {
         int nameWidth = app.config().getBuddyNameWidth();
-        int least = Buddy.LABEL_CALL_COLUMNS + nameWidth;
+        int least = Buddy.LABEL_CALL_COLUMNS;
         int width = stationTree.getParent() == null ? 0 : stationTree.getParent().getWidth();
         if (width <= 0 || !(stationTree.getUI() instanceof BasicTreeUI ui)) {
             // Not laid out yet. A long note must not make the window wide.
-            return buddy.listLabel(nameWidth, least);
+            return buddy.listLabel(nameWidth, least + nameWidth);
         }
         int room = width - level * (ui.getLeftChildIndent() + ui.getRightChildIndent()) - LABEL_MARGIN;
         FontMetrics metrics = stationTree.getFontMetrics(stationTree.getFont());
@@ -798,104 +832,39 @@ public final class MainWindow extends JFrame {
             return;
         }
         stationTree.setSelectionPath(path);
-        Object last = path.getLastPathComponent();
-        if (!(last instanceof DefaultMutableTreeNode node)) {
-            return;
-        }
-        JPopupMenu menu = stationPopupFor(node);
-        if (menu != null) {
-            menu.show(stationTree, e.getX(), e.getY());
-        }
+        stationMenu(path).show(stationTree, e.getX(), e.getY());
     }
 
-    private JPopupMenu stationPopupFor(DefaultMutableTreeNode node) {
-        String label = String.valueOf(node.getUserObject());
-        if (NODE_HEARD.equals(label)) {
-            JPopupMenu menu = new JPopupMenu();
-            JMenuItem clear = new JMenuItem("Clear");
-            clear.addActionListener(ev -> app.clearHeardList());
-            menu.add(clear);
+    private JPopupMenu stationMenu(TreePath path) {
+        JPopupMenu menu = new JPopupMenu();
+        DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
+        if (callLists.get(node) instanceof CallList all) {
+            menu.add(Look.item("Clear this list", all.clear()));
             return menu;
         }
-        if (NODE_MENTIONED.equals(label)) {
-            JPopupMenu menu = new JPopupMenu();
-            JMenuItem clear = new JMenuItem("Clear");
-            clear.addActionListener(ev -> app.clearMentionedList());
-            menu.add(clear);
+        String call = stationAt(path);
+        if (call == null) {
+            menu.add(Look.item("Add buddy…", this::showAddBuddyDialog));
             return menu;
         }
-        if (NODE_CONNECT.equals(label)) {
-            JPopupMenu menu = new JPopupMenu();
-            JMenuItem clear = new JMenuItem("Clear");
-            clear.addActionListener(ev -> app.clearConnectList());
-            menu.add(clear);
-            return menu;
+        JMenuItem callIt = Look.item("Call " + call, () -> app.requestConnect(call));
+        callIt.setFont(callIt.getFont().deriveFont(Font.BOLD));
+        callIt.setEnabled(connectButton.isEnabled());
+        callIt.setToolTipText(callIt.isEnabled() ? null : callTip());
+        menu.add(callIt);
+        menu.addSeparator();
+        menu.add(buddyItem(call));
+        if (callLists.get(node.getParent()) instanceof CallList list) {
+            menu.add(Look.item("Remove from this list", () -> list.remove().accept(call)));
+        } else {
+            menu.add(Look.item("Move to top", () -> app.moveBuddyToTop(call)));
+            menu.add(Look.item("Remove from buddies", () -> app.removeBuddy(call)));
         }
-        if (NODE_BUDDIES.equals(label)) {
-            JPopupMenu menu = new JPopupMenu();
-            JMenuItem add = new JMenuItem("Add buddy");
-            add.addActionListener(ev -> showAddBuddyDialog());
-            menu.add(add);
-            return menu;
-        }
-        Object parent = node.getParent();
-        if (!(parent instanceof DefaultMutableTreeNode parentNode) || !node.isLeaf()) {
-            return null;
-        }
-        if (label.startsWith("(")) {
-            return null;
-        }
-        String category = String.valueOf(parentNode.getUserObject());
-        if (NODE_HEARD.equals(category)) {
-            JPopupMenu menu = new JPopupMenu();
-            JMenuItem addBuddy = new JMenuItem("Move to buddies");
-            addBuddy.addActionListener(ev -> showAddBuddyForCall(label));
-            JMenuItem clear = new JMenuItem("Clear");
-            clear.addActionListener(ev -> app.clearHeardCall(label));
-            menu.add(addBuddy);
-            menu.add(clear);
-            return menu;
-        }
-        if (NODE_MENTIONED.equals(category)) {
-            JPopupMenu menu = new JPopupMenu();
-            JMenuItem addBuddy = new JMenuItem("Move to buddies");
-            addBuddy.addActionListener(ev -> showAddBuddyForCall(label));
-            JMenuItem clear = new JMenuItem("Clear");
-            clear.addActionListener(ev -> app.clearMentionedCall(label));
-            menu.add(addBuddy);
-            menu.add(clear);
-            return menu;
-        }
-        if (NODE_CONNECT.equals(category)) {
-            JPopupMenu menu = new JPopupMenu();
-            JMenuItem addBuddy = new JMenuItem("Add buddy");
-            addBuddy.addActionListener(ev -> showAddBuddyForCall(label));
-            JMenuItem clear = new JMenuItem("Clear");
-            clear.addActionListener(ev -> app.clearConnectCall(label));
-            menu.add(addBuddy);
-            menu.add(clear);
-            return menu;
-        }
-        if (NODE_BUDDIES.equals(category)) {
-            JPopupMenu menu = new JPopupMenu();
-            String call = callOf(node);
-            Buddy buddy = node.getUserObject() instanceof Buddy b ? b : app.findBuddy(call);
-            JMenuItem add = new JMenuItem("Add buddy");
-            add.addActionListener(ev -> showAddBuddyDialog());
-            JMenuItem edit = new JMenuItem("Edit name and note");
-            edit.addActionListener(ev -> showAddBuddyDialog(
-                    call, buddy == null ? "" : buddy.name(), buddy == null ? "" : buddy.note(), true));
-            JMenuItem top = new JMenuItem("Move to top");
-            top.addActionListener(ev -> app.moveBuddyToTop(call));
-            JMenuItem remove = new JMenuItem("Remove");
-            remove.addActionListener(ev -> app.removeBuddy(call));
-            menu.add(add);
-            menu.add(edit);
-            menu.add(top);
-            menu.add(remove);
-            return menu;
-        }
-        return null;
+        return menu;
+    }
+
+    private JMenuItem buddyItem(String call) {
+        return Look.item(app.findBuddy(call) == null ? "Add to buddies…" : "Edit name and note…", () -> showAddBuddyForCall(call));
     }
 
     private static String callOf(DefaultMutableTreeNode node) {
@@ -904,18 +873,6 @@ public final class MainWindow extends JFrame {
             return buddy.callsign();
         }
         return String.valueOf(user);
-    }
-
-    /** Callsign-box menu. A blank box, or a box that is only {@code !}, does not open the dialog. */
-    private void addBuddyFromCallsignBox() {
-        String raw = callsignField.getText() == null ? "" : callsignField.getText().trim();
-        if (raw.startsWith("!")) {
-            raw = raw.substring(1).trim();
-        }
-        if (raw.isEmpty()) {
-            return;
-        }
-        showAddBuddyForCall(raw);
     }
 
     /** Opens Add Buddy. An existing callsign locks the callsign and shows its saved name and note. */
@@ -935,50 +892,36 @@ public final class MainWindow extends JFrame {
     private void showAddBuddyDialog(String presetCall, String presetName, String presetNote, boolean lockCall) {
         JDialog dialog = new JDialog(this, lockCall ? "Edit buddy" : "Add buddy",
                 Dialog.ModalityType.APPLICATION_MODAL);
-        JTextField callField = new JTextField(presetCall == null ? "" : presetCall, 16);
+        JTextField callField = new JTextField(presetCall == null ? "" : presetCall, 14);
         callField.setEditable(!lockCall);
-        JTextField nameField = new JTextField(presetName == null ? "" : presetName, 16);
-        JTextField noteField = new JTextField(presetNote == null ? "" : presetNote, 40);
+        JTextField nameField = new JTextField(presetName == null ? "" : presetName, 34);
+        JTextField noteField = new JTextField(presetNote == null ? "" : presetNote, 34);
         noteField.setCaretPosition(0);
-        noteField.setToolTipText("Up to " + Buddy.NOTE_MAX + " characters. Shown after the name.");
-        JLabel warning = new JLabel(" ");
-        warning.setForeground(new java.awt.Color(160, 0, 0));
-        JButton ok = new JButton("OK");
-        JButton cancel = new JButton("Cancel");
-        ok.addActionListener(e -> {
-            String error = app.saveBuddy(callField.getText(), nameField.getText(), noteField.getText());
-            if (error != null) {
-                warning.setText(error);
-                dialog.pack();
-                return;
-            }
-            dialog.dispose();
-        });
-        cancel.addActionListener(e -> dialog.dispose());
-        nameField.addActionListener(e -> noteField.requestFocusInWindow());
-        noteField.addActionListener(e -> ok.doClick());
-        if (!lockCall) {
-            callField.addActionListener(e -> nameField.requestFocusInWindow());
-        }
+        JLabel warning = new JLabel();
+        warning.setForeground(new Color(160, 0, 0));
 
-        JPanel form = new JPanel(new GridLayout(0, 1, 0, 6));
-        form.setBorder(BorderFactory.createEmptyBorder(12, 12, 8, 12));
-        form.add(labeledBuddyRow("Callsign:", callField));
-        form.add(labeledBuddyRow("Name:", nameField));
-        form.add(labeledBuddyRow("Note:", noteField));
-        form.add(warning);
-
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttons.add(cancel);
-        buttons.add(ok);
-
+        Form form = new Form(64);
+        form.row("Callsign", null, callField);
+        form.wide("Name", "Shown beside the callsign.", nameField);
+        form.wide("Note", "Up to " + Buddy.NOTE_MAX + " characters. Shown after the name.", noteField);
+        Form.Row why = form.row("", null, warning);
+        why.setVisible(false);
         dialog.setLayout(new BorderLayout());
         dialog.add(form, BorderLayout.CENTER);
-        dialog.add(buttons, BorderLayout.SOUTH);
-        dialog.getRootPane().setDefaultButton(ok);
-        dialog.pack();
+        dialog.add(Look.buttons(dialog, null, Look.button("Save", () -> {
+            String error = app.saveBuddy(callField.getText(), nameField.getText(), noteField.getText());
+            if (error == null) {
+                dialog.dispose();
+                return;
+            }
+            warning.setText(error);
+            warning.setMaximumSize(warning.getPreferredSize());
+            why.setVisible(true);
+            dialog.pack();
+        }), Look.button("Cancel", dialog::dispose)), BorderLayout.SOUTH);
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         dialog.setResizable(false);
-        dialog.setLocationRelativeTo(this);
+        Look.finish(dialog, this);
         JTextField focus = presetCall != null && !presetCall.isBlank() ? nameField : callField;
         dialog.addWindowListener(new WindowAdapter() {
             @Override
@@ -987,13 +930,6 @@ public final class MainWindow extends JFrame {
             }
         });
         dialog.setVisible(true);
-    }
-
-    private static JPanel labeledBuddyRow(String label, JTextField field) {
-        JPanel row = new JPanel(new BorderLayout(6, 0));
-        row.add(new JLabel(label), BorderLayout.WEST);
-        row.add(field, BorderLayout.CENTER);
-        return row;
     }
 
     private void fillCallBranch(DefaultMutableTreeNode branch, List<String> calls) {
@@ -1014,7 +950,7 @@ public final class MainWindow extends JFrame {
         setExpanded(buddiesNode, c.isBuddiesExpanded());
         setExpanded(heardNode, c.isHeardExpanded());
         setExpanded(mentionedNode, c.isMentionedExpanded());
-        setExpanded(connectNode, connectExpanded);
+        setExpanded(calledNode, calledExpanded);
         suppressExpandPersist = false;
     }
 
@@ -1035,7 +971,7 @@ public final class MainWindow extends JFrame {
         c.setBuddiesExpanded(stationTree.isExpanded(new TreePath(buddiesNode.getPath())));
         c.setHeardExpanded(stationTree.isExpanded(new TreePath(heardNode.getPath())));
         c.setMentionedExpanded(stationTree.isExpanded(new TreePath(mentionedNode.getPath())));
-        connectExpanded = stationTree.isExpanded(new TreePath(connectNode.getPath()));
+        calledExpanded = stationTree.isExpanded(new TreePath(calledNode.getPath()));
     }
 
     private void loadBuddies() {
@@ -1068,7 +1004,7 @@ public final class MainWindow extends JFrame {
         }
         persistExpandState();
         app.config().setWindowMain(WindowPlacement.capture(this));
-        tncPulseTimer.stop();
+        offlinePulse.stop();
         hideHoverTips();
         app.shutdown();
         dispose();
@@ -1093,18 +1029,11 @@ public final class MainWindow extends JFrame {
             return true;
         }
         String[] failure = {"The modem hasn't confirmed that it stopped."};
-        JDialog waiting = new JDialog(this, "Exit PactorRATT_Alpha", Dialog.ModalityType.APPLICATION_MODAL);
+        JDialog waiting = new JDialog(this, EXIT_TITLE, Dialog.ModalityType.APPLICATION_MODAL);
         waiting.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-        JLabel message = new JLabel("Stopping the transmission…");
-        message.setBorder(BorderFactory.createEmptyBorder(16, 24, 8, 24));
-        JButton noWait = new JButton("Don't wait");
-        noWait.addActionListener(e -> waiting.dispose());
-        JPanel buttons = new JPanel();
-        buttons.add(noWait);
-        waiting.add(message, BorderLayout.CENTER);
-        waiting.add(buttons, BorderLayout.SOUTH);
-        waiting.pack();
-        waiting.setLocationRelativeTo(this);
+        Popups.lay(waiting, Popups.body(Popups.Sign.NOTE, "Stopping the transmission…"),
+                Look.button("Don't wait", waiting::dispose));
+        Look.finish(waiting, this);
         app.stopSending(why -> {
             failure[0] = why;
             waiting.dispose();
@@ -1115,13 +1044,11 @@ public final class MainWindow extends JFrame {
     }
 
     private boolean agrees(String question, String yes) {
-        Object[] options = {yes, "Cancel"};
-        return JOptionPane.showOptionDialog(this, question, "Exit PactorRATT_Alpha", JOptionPane.DEFAULT_OPTION,
-                JOptionPane.WARNING_MESSAGE, null, options, options[1]) == 0;
+        return Popups.ask(this, EXIT_TITLE, question, yes, "Cancel") == 0;
     }
 
     /**
-     * Modal Abort / Disconnect / Cancel. Disconnect waits for the link to die (30 s,
+     * Modal Disconnect / Abort / Cancel. Disconnect waits for the link to die (30 s,
      * then aborts) before returning true to continue exit.
      * A failed abort leaves this dialog up.
      */
@@ -1133,10 +1060,12 @@ public final class MainWindow extends JFrame {
 
         AtomicBoolean proceed = new AtomicBoolean(false);
         AtomicBoolean finished = new AtomicBoolean(false);
-        JDialog dialog = new JDialog(this, "Exit PactorRATT_Alpha", Dialog.ModalityType.APPLICATION_MODAL);
+        JDialog dialog = new JDialog(this, EXIT_TITLE, Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 
-        JLabel message = new JLabel("An ARQ link is active. Abort, disconnect, or cancel exit?");
+        String question = "An ARQ link is active. Disconnect ends it the normal way, which can take up to "
+                + EXIT_DISC_TIMEOUT_SEC + " seconds. Abort cuts it off now.";
+        JTextArea message = Popups.text(question);
         JButton abort = new JButton("Abort");
         JButton disconnect = new JButton("Disconnect");
         JButton cancel = new JButton("Cancel");
@@ -1177,7 +1106,7 @@ public final class MainWindow extends JFrame {
             abort.setEnabled(true);
             disconnect.setEnabled(true);
             cancel.setEnabled(true);
-            disconnect.setText("Disconnect");
+            message.setText(question);
         };
         abort.addActionListener(e -> {
             abort.setEnabled(false);
@@ -1191,8 +1120,10 @@ public final class MainWindow extends JFrame {
             abort.setEnabled(true);
             disconnect.setEnabled(false);
             cancel.setEnabled(false);
+            // Otherwise the focus goes to Abort, and Enter would press it.
+            dialog.getContentPane().requestFocusInWindow();
             secondsLeft[0] = EXIT_DISC_TIMEOUT_SEC;
-            disconnect.setText("Disconnecting... " + secondsLeft[0]);
+            message.setText(disconnecting(secondsLeft[0]));
             app.beginExitGracefulDisconnect(arq);
 
             poll[0] = new Timer(200, ev -> {
@@ -1204,11 +1135,10 @@ public final class MainWindow extends JFrame {
 
             countdown[0] = new Timer(1000, ev -> {
                 secondsLeft[0]--;
+                message.setText(disconnecting(secondsLeft[0]));
                 if (secondsLeft[0] > 0) {
-                    disconnect.setText("Disconnecting... " + secondsLeft[0]);
                     return;
                 }
-                disconnect.setText("Disconnecting... 0");
                 stopWaitTimers.run();
                 abort.setEnabled(false);
                 app.arqAbort(arq, closeProceed, abortFailed);
@@ -1226,40 +1156,26 @@ public final class MainWindow extends JFrame {
             }
         });
 
-        JPanel text = new JPanel(new BorderLayout());
-        text.setOpaque(false);
-        text.setBorder(BorderFactory.createEmptyBorder(16, 24, 8, 24));
-        text.add(message, BorderLayout.CENTER);
-
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        buttons.setOpaque(false);
-        buttons.setBorder(BorderFactory.createEmptyBorder(4, 16, 12, 16));
-        buttons.add(abort);
-        buttons.add(disconnect);
-        buttons.add(cancel);
-
-        dialog.getContentPane().setBackground(UiColors.PANEL_BG);
-        dialog.setLayout(new BorderLayout());
-        dialog.add(text, BorderLayout.CENTER);
-        dialog.add(buttons, BorderLayout.SOUTH);
-        dialog.setResizable(false);
-        dialog.pack();
-        dialog.setLocationRelativeTo(this);
+        Popups.lay(dialog, Popups.body(Popups.Sign.WARNING, message), disconnect, abort, cancel);
+        dialog.getRootPane().setDefaultButton(cancel);
+        Look.finish(dialog, this);
+        cancel.requestFocusInWindow();
         dialog.setVisible(true);
         stopWaitTimers.run();
         dialog.dispose();
         return proceed.get();
     }
 
-    private String beginArqTip() {
-        if (connectButton.isEnabled()) {
-            return null;
-        }
-        return app.isXmitInhibited() ? XMIT_INHIBIT_TIP : CONNECT_TNC_FIRST_TIP;
+    private static String disconnecting(int seconds) {
+        return "Disconnecting. If the other station doesn't answer, the link is cut off in " + seconds + " seconds.";
     }
 
-    private String fecMonitorTip() {
-        return listenToggle.isEnabled() ? LISTEN_TIP : CONNECT_TNC_FIRST_TIP;
+    private String callTip() {
+        return connectButton.isEnabled() ? CONNECT_TIP : app.isXmitInhibited() ? XMIT_INHIBIT_TIP : CONNECT_MODEM_FIRST_TIP;
+    }
+
+    private String monitorTip() {
+        return listenToggle.isEnabled() ? LISTEN_TIP : CONNECT_MODEM_FIRST_TIP;
     }
 
     private void installHoverTip(JComponent host, Supplier<String> text) {
@@ -1273,8 +1189,7 @@ public final class MainWindow extends JFrame {
     }
 
     private static JPanel tooltipWrap(JComponent child) {
-        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        wrap.setOpaque(false);
+        JPanel wrap = new JPanel(new BorderLayout());
         wrap.add(child);
         return wrap;
     }

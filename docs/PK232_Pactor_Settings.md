@@ -74,7 +74,7 @@ Only what isn't like this already is sent. All of it but the two callsigns is pu
 - **Both stay in the TNC** after disconnect, because nothing PactorRATT does uses `MYCALL`. It only matters to what uses the TNC afterwards. The backup of the first connect still has the callsigns from before.
 - Callsign can be empty. Then `MYCALL` is left alone. Pactor Callsign can't.
 - While Pactor Callsign is empty, it is filled in from Callsign as the user types: `AA6DW/AA6DW` becomes `AA6DW`, and `KJ7RBS-7` becomes `KJ7RBS` (`Callsign.bare`). After that it only changes when the user changes it.
-- What the modem can't take is refused in Program settings, at connect, and with a message when another modem is picked (`ModemType.callsignProblem` and `pactorCallsignProblem`). Nothing is cut off or trimmed at connect any more.
+- What the modem can't take is refused in the settings, at connect, and with a message when another modem is picked (`ModemType.callsignProblem` and `pactorCallsignProblem`). Nothing is cut off or trimmed at connect any more.
 - Everything else in the program goes by Pactor Callsign. Logs, on-air reports and the lists of heard stations use it without `/P` and the like.
 - `MYCALL` can't be the same as `MYMAIL`, and on a PK-900 as `MYGATE`. If the TNC refuses it, a message says so and the connect goes on. If it refuses `MYPTCALL`, the message says not to transmit.
 - A station with more than 8 characters isn't called: `PTCONN` takes 1 to 8.

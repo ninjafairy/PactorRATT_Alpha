@@ -12,12 +12,8 @@ import com.pactorratt.alpha.radio.HamBand;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
-import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -26,11 +22,6 @@ import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Dialog;
-import java.awt.FlowLayout;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.time.Instant;
@@ -63,17 +54,17 @@ final class DxKeeperLogWindow extends JFrame {
     private final Consumer<String> notice;
     private final Function<String, DxKeeper.Result> sender;
 
-    private final JTextField call = new JTextField(20);
-    private final JTextField name = new JTextField(20);
-    private final JTextField qth = new JTextField(20);
-    private final JTextField mode = new JTextField("Pactor", 20);
-    private final JTextField frequency = new JTextField(20);
+    private final JTextField call = new JTextField(22);
+    private final JTextField name = new JTextField(22);
+    private final JTextField qth = new JTextField(22);
+    private final JTextField mode = new JTextField("Pactor", 22);
+    private final JTextField frequency = new JTextField(22);
     private final TimeField begin;
     private final TimeField end;
-    private final JTextField sent = new JTextField(20);
-    private final JTextField received = new JTextField(20);
+    private final JTextField sent = new JTextField(22);
+    private final JTextField received = new JTextField(22);
     private final JComboBox<String> band = new JComboBox<>();
-    private final JTextField power = new JTextField(20);
+    private final JTextField power = new JTextField(22);
     private final JTextArea message = new JTextArea(2, 30);
     private final JButton log = new JButton("Log");
     /** The name taken from the buddy list, so a changed callsign can replace it but never a typed one. */
@@ -126,28 +117,20 @@ final class DxKeeperLogWindow extends JFrame {
         frequency.setText(current == null ? "" : current.digits(FrequencyUnit.MHZ));
         power.setText(app.config().getLogPower());
 
-        mode.setToolTipText("Pactor is sent as PAC, DXKeeper's name for it.");
-        frequency.setToolTipText("The main window's frequency, in MHz. Example: 14.0685");
-        String timeTip = "Your PC's time. DXKeeper gets it in UTC. "
+        String time = "Your PC's time. DXKeeper gets it in UTC. "
                 + "Example: 2026-12-21 18:32. A time alone, such as 18:32, also works.";
-        this.begin.field.setToolTipText(timeTip);
-        this.end.field.setToolTipText(timeTip);
-        band.setToolTipText("Follows TX freq. Change it here if you need to.");
-        power.setToolTipText("Watts. Starts with the last power you logged. Blank uses DXKeeper's own default.");
-
-        JPanel form = new JPanel(new GridBagLayout());
-        form.setBorder(BorderFactory.createEmptyBorder(10, 10, 4, 10));
-        addRow(form, "Call", this.call);
-        addRow(form, "Name", name);
-        addRow(form, "QTH", qth);
-        addRow(form, "Mode", mode);
-        addRow(form, "TX freq (MHz)", frequency);
-        addRow(form, "Begin (local time)", this.begin.field);
-        addRow(form, "End (local time)", this.end.field);
-        addRow(form, "Sent", sent);
-        addRow(form, "Received", received);
-        addRow(form, "TX band", band);
-        addRow(form, "Power (W)", power);
+        Form form = new Form(100);
+        form.wide("Call", null, this.call);
+        form.wide("Name", null, name);
+        form.wide("QTH", null, qth);
+        form.wide("Mode", "Pactor is sent as PAC, DXKeeper's name for it.", mode);
+        form.wide("TX freq (MHz)", "The main window's frequency, in MHz. Example: 14.0685", frequency);
+        form.wide("TX band", "Follows TX freq. Change it here if you need to.", band);
+        form.wide("Begin (local time)", time, this.begin.field);
+        form.wide("End (local time)", time, this.end.field);
+        form.wide("Sent", null, sent);
+        form.wide("Received", null, received);
+        form.wide("Power (W)", "Watts. Starts with the last power you logged. Blank uses DXKeeper's own default.", power);
 
         message.setEditable(false);
         message.setFocusable(false);
@@ -157,19 +140,14 @@ final class DxKeeperLogWindow extends JFrame {
         message.setFont(new JLabel().getFont());
         message.setBorder(BorderFactory.createEmptyBorder(2, 12, 2, 12));
 
-        JButton cancel = new JButton("Cancel");
-        cancel.addActionListener(e -> dispose());
         log.addActionListener(e -> logContact());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttons.add(cancel);
-        buttons.add(log);
-
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout());
         add(form, BorderLayout.NORTH);
         add(message, BorderLayout.CENTER);
-        add(buttons, BorderLayout.SOUTH);
-        getRootPane().setDefaultButton(log);
+        add(Look.buttons(this, null, log, Look.button("Cancel", this::dispose)), BorderLayout.SOUTH);
+        Look.icon(this);
+        Look.closeOnEsc(this);
         pack();
         setMinimumSize(getSize());
     }
@@ -182,21 +160,6 @@ final class DxKeeperLogWindow extends JFrame {
         window.setLocationRelativeTo(owner);
         window.setVisible(true);
         return window;
-    }
-
-    private static void addRow(JPanel form, String label, JComponent field) {
-        GridBagConstraints c = new GridBagConstraints();
-        c.gridx = 0;
-        c.anchor = GridBagConstraints.LINE_START;
-        c.insets = new Insets(2, 0, 2, 10);
-        JLabel text = new JLabel(label);
-        text.setLabelFor(field);
-        form.add(text, c);
-        c.gridx = 1;
-        c.weightx = 1;
-        c.fill = GridBagConstraints.HORIZONTAL;
-        c.insets = new Insets(2, 0, 2, 0);
-        form.add(field, c);
     }
 
     private void showBand() {
@@ -293,16 +256,8 @@ final class DxKeeperLogWindow extends JFrame {
 
     /** Blocks this window only, so a contact in progress can go on. */
     private boolean confirmRepeat(String station) {
-        Object[] options = {"Send again", "Cancel"};
-        JOptionPane pane = new JOptionPane(
-                "This contact with " + station + " was already sent, so DXKeeper may have it.\n"
-                        + "Sending it again would log it twice.",
-                JOptionPane.WARNING_MESSAGE, JOptionPane.DEFAULT_OPTION, null, options, options[1]);
-        JDialog dialog = pane.createDialog(this, "Log QSO");
-        dialog.setModalityType(Dialog.ModalityType.DOCUMENT_MODAL);
-        dialog.setVisible(true);
-        dialog.dispose();
-        return options[0].equals(pane.getValue());
+        return Popups.askHere(this, "Already sent", "This contact with " + station + " was already sent, so DXKeeper may have "
+                + "it.\nSending it again would log it twice.", "Send again", "Cancel") == 0;
     }
 
     private void finished(Contact contact, String key, DxKeeper.Result result) {
@@ -341,7 +296,7 @@ final class DxKeeperLogWindow extends JFrame {
 
     /** One time box. Text left as it was filled in keeps its exact instant, even when clocks go back. */
     private static final class TimeField {
-        private final JTextField field = new JTextField(20);
+        private final JTextField field = new JTextField(22);
         private final ZoneId zone = ZoneId.systemDefault();
         private final Instant filled;
         private final String filledText;

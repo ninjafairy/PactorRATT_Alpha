@@ -12,7 +12,7 @@ An option that tells a server which station is on the air, where, and what it is
 
 Answers from the owner, 2026-12-26.
 
-1. Off by default, with a checkbox **Enable on-air reports**.
+1. Off by default, with a checkbox **Show me on the list of stations on the air**.
 2. A report every 5 minutes, and 5 seconds after the last frequency change, so that scrolling sends one report and not many.
 3. The radio is taken to be on USB. No LSB and no FSK for now.
 4. The activity is worked out by the program and names the other station: `QSO with W1AW`.
@@ -85,13 +85,13 @@ Center = dial + the middle of the two tones. Each driver says what its middle is
 
 ## Settings
 
-In **Settings → Program**, below the frequency unit:
+In **Settings → Program…**, on the page **Station**:
 
-- **Enable on-air reports.** Tip: "Every 5 minutes and after a change, sends your callsign, grid square, frequency, modem type and what you are doing, with the callsign of the station you call or are linked with, to a public list. Assumes that the radio is on USB."
-- **Grid square**, only shown while that is ticked. Tip: "Such as DN22rn. With only DN22, mm is added for the middle of the square."
+- **Show me on the list of stations on the air.** Tip: "Every 5 minutes and after a change, sends your callsign, grid square, frequency, modem type and what you are doing, with the callsign of the station you call or are linked with, to a public list. Assumes that the radio is on USB."
+- **Grid square**, grey until that is ticked (since 2026-12-31; it used to be hidden). Tip: "Such as DN22rn. With only DN22, mm is added for the middle of the square. Needed for on-air reports."
   - `dn22RN` becomes `DN22rn`, and `dn22` becomes `DN22mm`.
   - The first two letters go from A to R, and the last two from a to x. Anything else, and an empty box, keeps the window open and says why.
-  - Unticking reports hides the box and keeps what was in it, and then it isn't checked.
+  - Unticking reports keeps what was in it, and then it isn't checked.
 - The window can't be saved without a usable Pactor Callsign, whether the box is ticked or not (since 2026-12-30). Reports have it without `/P` and the like.
 
 On the main window, under the frequency and only while reports are on: **On-air status**.
@@ -127,7 +127,7 @@ A copied PactorRATT folder has the same `stationId`. Emptying it in the file mak
 | `modem/ModemDriver` | One new method, `onAir()`: the middle of the tones and the highest level. It has no standard answer, so every driver has to give its own. It never blocks |
 | Each of the 10 drivers | Its own answer. Nothing is shared between them, as for everything else in the drivers |
 | `app/AppController` | Tells the reporter about each event in the table |
-| `config/AppConfig`, `config/KnownSettings`, `ui/ProgramSettingsDialog` | The three settings |
+| `config/AppConfig`, `config/KnownSettings`, `ui/SettingsDialog` | The three settings |
 
 The bundled Java has `java.net.http`, so no library is added and the launcher's runtime stays as it is.
 

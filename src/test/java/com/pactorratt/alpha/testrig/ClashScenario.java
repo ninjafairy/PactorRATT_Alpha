@@ -38,16 +38,16 @@ final class ClashScenario {
             String what = gives.name + " CHO" + (withText ? " with text" : "") + ", " + takes.name + " Seize after " + after + " ms";
             try {
                 if (who(r, r.secs(20, 200), 1) == takes) {
-                    press(takes, "CHO after traffic");
+                    press(takes, "Change over when sent");
                     gives.waitFor("its turn", r.secs(20, 90), State::iss);
                 }
                 if (withText) {
                     gives.type("arq", "compose", text);
                 }
-                press(gives, "CHO after traffic");
+                press(gives, "Change over when sent");
                 Station.sleep(after);
-                if (takes.state().button("arq", "Seize").startsWith("on")) {
-                    takes.press("arq", "Seize");
+                if (takes.state().button("arq", "Seize link").startsWith("on")) {
+                    takes.press("arq", "Seize link");
                 } else {
                     what += ", too late for that";
                 }
@@ -55,7 +55,7 @@ final class ClashScenario {
                 boolean cutOff = has == takes && withText && !takes.state().field("arq", "transcript").contains(text);
                 what += ": " + has.name + " sends" + (cutOff ? ", text cut off" : "");
                 Station next = has == r.a ? r.b : r.a;
-                press(has, "CHO after traffic");
+                press(has, "Change over when sent");
                 next.waitFor("its turn", r.secs(20, 90), State::iss);
                 // With its text cut off, it sends the rest and then hands over, as asked.
                 if (!cutOff) {

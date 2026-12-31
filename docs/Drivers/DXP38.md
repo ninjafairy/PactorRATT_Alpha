@@ -13,22 +13,22 @@ An RS-232 modem for CLOVER, RTTY, AMTOR and "P-MODE", HAL's name for Pactor-I. P
 | Action | Sent |
 |---|---|
 | Connect | `$8002` until it answers, up to 6 times. Then `$807B` `$8077` `$8076` `$8078` `$80A0` for the log, `$8006`, `$8084`, `$8083` (P-MODE standby), `$80EC` 2100 2300 (the tones), `$8013` and the callsign, `$8049` `$804D` `$8057` `$80CC` `$80C2`, `$80EE` 0, `$80EB` 2, `$80F5` 80, the lines of `init.ini` (below), `$80DA`, `$8052` (or `$8042` if the user has `CONNECT` off), and `$807D`. Last, `$8058` to see whether it has Listen, and `$8048` `$8083` to turn that off again |
-| Disconnect from the TNC menu, program exit | `$8006` if something is going on, `$8042`, `$8048` `$8083` if it listens, `$80DA` `$80DC`, `$80EE` 7, `$80F6` 0, `$80F7` 2, and the standard value for each setting that had another one |
+| Disconnect from the Modem menu, program exit | `$8006` if something is going on, `$8042`, `$8048` `$8083` if it listens, `$80DA` `$80DC`, `$80EE` 7, `$80F6` 0, `$80F7` 2, and the standard value for each setting that had another one |
 | Listen on, off | `$8058` or `$8048`, then `$8083`. During a link, once that is over |
 | Call, long path | `$8019` or `$801A`, and the callsign |
 | Cancel a call, Abort, a call or FEC that failed | `$8006`. After a failure up to 3 times, until the lights show that it has stopped. The other station isn't told. Abort drops waiting text first, and empties the modem's buffer if text may be in it |
 | Send text | The text, with CR line ends |
-| CHO after traffic, Canned CHO | The text if any, then `$800C` |
-| Dump traffic & CHO NOW! | `$800C`. Text that is still in the driver is dropped |
-| Disc. when finished, Canned text disc. | The text if any, then `$8007` |
-| Disconnect now, Emergency Disconnect | `$8007`, or `$8088` while IRS. Text in the driver is dropped. If the link is still up after 6 s and this end is IRS, `$8088` |
+| Change over when sent, Canned changeover | The text if any, then `$800C` |
+| Change over now! | `$800C`. Text that is still in the driver is dropped |
+| Disconnect when sent, Canned disconnect | The text if any, then `$8007` |
+| Disconnect now, Disconnect anyway | `$8007`, or `$8088` while IRS. Text in the driver is dropped. If the link is still up after 6 s and this end is IRS, `$8088` |
 | Close or exit during a link | The same with the sign-off: while IRS, `$8087` to take the link, the sign-off, `$8007` |
-| Seize | `$8087` |
+| Seize link | `$8087` |
 | FEC and CQ | `$80F6` 0 or 1 for 100 or 200 baud, `$80F7` 2 to 5, `$801C`, the text once it says that it is sending, `$8007` |
 | XMIT Inhibit on, off | `$80CA`, `$80DA`. It only blocks PTT. The sound still goes out, so a radio keyed by VOX would transmit |
 | Every 5 s | `$807D`, what the lights show |
 
-**What can't be done, and is said:** E2005 has no command to drop text the modem already has. "Dump traffic" and "Disconnect now" drop what is in the driver, and the few characters in the modem and the block on the air still go out. If Seize has to empty the modem's buffer, those few characters are lost, and the notice says so.
+**What can't be done, and is said:** E2005 has no command to drop text the modem already has. "Change over now!" and "Disconnect now" drop what is in the driver, and the few characters in the modem and the block on the air still go out. If Seize link has to empty the modem's buffer, those few characters are lost, and the notice says so.
 
 **Its settings.** The editor under **Settings → Modem** has 17 that matter in P-MODE, and saves them in `config\modems\DXP38\init.ini`. The modem can't show what it has and forgets all of it when it is switched off, so there is nothing to back up or restore. "Standard" is what E2005 says a DXP38 has, except for the tones and the filter, which are what P-MODE needs.
 
@@ -103,11 +103,11 @@ Steps 1 to 9 put nothing on the air, because no radio is connected.
 
 1. Unplug the radio's cables from the modem. Then switch the modem off and on, so that nothing is left from another program.
 2. Under **Settings → Modem…**, pick **HAL DXP38 (untested)** and its COM port, and save.
-3. **TNC → Connect**, and answer **Yes**. It should be connected within 10 seconds, and the STBY light should be on.
-4. In **TNC → Dev Tools → Debug Monitor…**, type `8077` in the box for commands and press **Send**. A line that starts with `80 77` should come back.
-5. Click **FEC/Monitor**. If a notice said that this DXP38 has no Listen, that is a result too.
-6. In that window, type TEST, press **Send**, then **Send FEC**. The TX light should come on for some seconds and go off by itself.
-7. Put N0CALL in the **Callsign** box and press **Begin ARQ**. The CALL light should come on. After 10 seconds press **Abort**, and STBY should come back.
-8. Press **Begin ARQ** again and leave it alone. The CALL light should go off by itself within 2 minutes.
-9. **TNC → Disconnect**. Then **TNC → Dev Tools → Open modem log folder**, and send the newest `log-….txt`, whether it all worked or not.
-10. Only if it did: connect the radio, chat with someone who knows about the test, let each side take the link once with **Seize**, disconnect, and send that log too.
+3. **Modem → Connect**, and answer **Yes**. It should be connected within 10 seconds, and the STBY light should be on.
+4. In **Modem → Dev Tools → Debug Monitor…**, type `8077` in the box for commands and press **Send**. A line that starts with `80 77` should come back.
+5. Click **Monitor (FEC)**. If a notice said that this DXP38 has no Listen, that is a result too.
+6. In that window, type TEST and press **Send FEC**. The TX light should come on for some seconds and go off by itself.
+7. Put N0CALL in the **Callsign** box and press **Call (ARQ)**. The CALL light should come on. After 10 seconds press **Abort**, and STBY should come back.
+8. Press **Call (ARQ)** again and leave it alone. The CALL light should go off by itself within 2 minutes.
+9. **Modem → Disconnect**. Then **Modem → Dev Tools → Open modem log folder**, and send the newest `log-….txt`, whether it all worked or not.
+10. Only if it did: connect the radio, chat with someone who knows about the test, let each side take the link once with **Seize link**, disconnect, and send that log too.

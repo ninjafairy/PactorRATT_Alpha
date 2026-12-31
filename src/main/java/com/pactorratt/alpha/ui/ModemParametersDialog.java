@@ -8,6 +8,8 @@ import com.pactorratt.alpha.modem.ModemParameters;
 import com.pactorratt.alpha.modem.ModemType;
 
 import javax.swing.AbstractAction;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.CellRendererPane;
 import javax.swing.Icon;
 import javax.swing.JButton;
@@ -15,15 +17,17 @@ import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.BorderLayout;
@@ -45,6 +49,7 @@ import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * The settings the modem keeps itself: what it has, and what PactorRATT uses instead while it is connected. A click
@@ -65,7 +70,7 @@ final class ModemParametersDialog extends JDialog {
     private final AppController app;
     private final ModemType type;
     private final ModemParameters parameters;
-    /** A {@link ModemParameter}, or the name of a group above its first. */
+    /** What fits the text in the Find box: a {@link ModemParameter}, or the name of a group above its first. */
     private final List<Object> rows = new ArrayList<>();
     private final Rows model = new Rows();
     private final JTable table = new JTable(model) {
@@ -85,21 +90,15 @@ final class ModemParametersDialog extends JDialog {
     };
     private final CellRendererPane painter = new CellRendererPane();
     private final JLabel status = new JLabel(" ");
-    private final JCheckBox unlock = new JCheckBox("Unlock risky settings");
+    private final JCheckBox unlock = Form.check("Unlock risky settings", false);
+    private final JTextField find = new JTextField(14);
 
     ModemParametersDialog(Window owner, AppController app, ModemType type) {
         super(owner, type.name() + " — Settings", ModalityType.APPLICATION_MODAL);
         this.app = app;
         this.type = type;
         parameters = app.modemParameters(type);
-        String group = "";
-        for (ModemParameter parameter : parameters.all()) {
-            if (!parameter.group().equals(group)) {
-                group = parameter.group();
-                rows.add(group);
-            }
-            rows.add(parameter);
-        }
+        fill();
 
         table.setName("parameters");
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -107,6 +106,8 @@ final class ModemParametersDialog extends JDialog {
         table.getTableHeader().setReorderingAllowed(false);
         boolean modemShowsThem = parameters.modemShowsThem();
         table.setRowHeight(table.getRowHeight() + 4);
+        table.setGridColor(UiColors.GRID);
+        table.setFillsViewportHeight(true);
         for (int i = 0; i < WIDTHS.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(WIDTHS[i]);
         }
@@ -130,7 +131,7 @@ final class ModemParametersDialog extends JDialog {
             }
         });
         JScrollPane scroll = new JScrollPane(table);
-        scroll.setPreferredSize(new Dimension(930, 520));
+        scroll.setPreferredSize(new Dimension(930, 500));
 
         boolean someAreRisky = parameters.all().stream().anyMatch(parameter -> parameter.access() == Access.RISKY);
         JLabel help = new JLabel("<html>Click a setting to change it. " + (modemShowsThem
@@ -139,7 +140,6 @@ final class ModemParametersDialog extends JDialog {
                 + "<br>Grey ones with a lock can't be changed. Click one to see why."
                 + (someAreRisky ? " <b>Unlock risky settings</b> opens some of them." : "") + "</html>");
         help.setName("help");
-        help.setBorder(new EmptyBorder(0, 0, 8, 0));
         status.setName("status");
 
         JButton restore = new JButton("Restore a backup…");
@@ -151,36 +151,89 @@ final class ModemParametersDialog extends JDialog {
             restore.setEnabled(false);
             restore.setToolTipText("Disconnect first.");
         }
-        JButton close = new JButton("Close");
-        close.addActionListener(e -> dispose());
         unlock.setName("unlock");
         unlock.setToolTipText("PactorRATT works without the usual value of these, but something unexpected can happen.");
-        unlock.setVisible(someAreRisky);
         unlock.addActionListener(e -> unlock());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        if (modemShowsThem) {
-            buttons.add(restore);
-        }
-        buttons.add(close);
-        status.setBorder(new EmptyBorder(0, 0, 6, 0));
-        JPanel below = new JPanel(new BorderLayout());
-        below.setBorder(new EmptyBorder(8, 0, 0, 0));
-        below.add(status, BorderLayout.NORTH);
-        below.add(unlock, BorderLayout.WEST);
-        below.add(buttons, BorderLayout.EAST);
+        find.setName("find");
+        find.setToolTipText("Part of a name, in either of the first two columns");
+        find.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                fill();
+            }
 
-        JPanel all = new JPanel(new BorderLayout());
-        all.setBorder(new EmptyBorder(10, 12, 10, 12));
-        all.add(help, BorderLayout.NORTH);
-        all.add(scroll, BorderLayout.CENTER);
-        all.add(below, BorderLayout.SOUTH);
-        setContentPane(all);
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                fill();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                // Only for styles.
+            }
+        });
+        // Enter goes on to what was found instead of closing the window.
+        find.addActionListener(e -> selectFirst());
+        JLabel findLabel = new JLabel("Find");
+        findLabel.setLabelFor(find);
+        JPanel search = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        search.add(findLabel);
+        search.add(find);
+
+        JPanel top = new JPanel(new BorderLayout(20, 0));
+        top.setBorder(new EmptyBorder(10, Look.EDGE, 8, Look.EDGE - 6));
+        top.add(help, BorderLayout.CENTER);
+        top.add(search, BorderLayout.EAST);
+        status.setBorder(new EmptyBorder(6, 0, 0, 0));
+        JPanel middle = new JPanel(new BorderLayout());
+        middle.setBorder(new EmptyBorder(0, Look.EDGE, 0, Look.EDGE));
+        middle.add(scroll, BorderLayout.CENTER);
+        middle.add(status, BorderLayout.SOUTH);
+        JPanel left = new JPanel();
+        left.setLayout(new BoxLayout(left, BoxLayout.X_AXIS));
+        if (someAreRisky) {
+            left.add(unlock);
+            left.add(Box.createHorizontalStrut(12));
+        }
+        if (modemShowsThem) {
+            left.add(restore);
+        }
+
+        setLayout(new BorderLayout());
+        add(top, BorderLayout.NORTH);
+        add(middle, BorderLayout.CENTER);
+        add(Look.buttons(this, left, Look.button("Close", this::dispose)), BorderLayout.SOUTH);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         if (modemShowsThem && parameters.all().stream().allMatch(parameter -> parameters.modems(parameter) == null)) {
             status.setText("Connect once to see what your modem has.");
         }
-        pack();
-        setLocationRelativeTo(owner);
+        Look.finish(this, owner);
+        table.requestFocusInWindow();
+    }
+
+    private void fill() {
+        String wanted = find.getText().strip().toLowerCase(Locale.ROOT);
+        rows.clear();
+        String group = "";
+        for (ModemParameter parameter : parameters.all()) {
+            if (!(parameter.name() + "\n" + parameter.key()).toLowerCase(Locale.ROOT).contains(wanted)) {
+                continue;
+            }
+            if (!parameter.group().equals(group)) {
+                group = parameter.group();
+                rows.add(group);
+            }
+            rows.add(parameter);
+        }
+        model.fireTableDataChanged();
+    }
+
+    private void selectFirst() {
+        if (!rows.isEmpty()) {
+            // Above it is the name of its group.
+            table.setRowSelectionInterval(1, 1);
+            table.requestFocusInWindow();
+        }
     }
 
     /** A value with what it means. @param unknown for null */
@@ -224,12 +277,9 @@ final class ModemParametersDialog extends JDialog {
     }
 
     private boolean agreesToRisk() {
-        Object[] options = {"Unlock", "Cancel"};
-        return JOptionPane.showOptionDialog(this, "With another value, PactorRATT or your modem may do things you don't "
-                + "expect.\nEach setting says what can go wrong.\n\n"
-                + "What you change stays in use at every connect until you change it back.",
-                "These settings can cause trouble", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
-                options, options[1]) == 0;
+        return Popups.ask(this, "These settings can cause trouble", "With another value, PactorRATT or your modem may do things you "
+                + "don't expect. Each setting says what can go wrong.\n\nWhat you change stays in use at every connect until you "
+                + "change it back.", "Unlock", "Cancel") == 0;
     }
 
     private void open() {
@@ -245,7 +295,7 @@ final class ModemParametersDialog extends JDialog {
         try {
             parameters.choose(parameter, value);
         } catch (IOException e) {
-            JOptionPane.showMessageDialog(this, "Not saved: " + e.getMessage(), parameter.key(), JOptionPane.ERROR_MESSAGE);
+            Popups.fail(this, parameter.key() + " not saved", "The new value couldn't be saved:\n" + e.getMessage());
             return;
         }
         status.setText(parameter.key() + " saved.");

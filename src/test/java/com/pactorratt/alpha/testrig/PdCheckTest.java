@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 @Execution(ExecutionMode.CONCURRENT)
 class PdCheckTest {
 
-    private static final List<String> SAID = List.of("tell New TNC firmware", "notice TNC firmware checked");
+    private static final List<String> SAID = List.of("tell New modem firmware", "notice Modem firmware checked");
     private static final List<String> THREE = List.of("Fast", "Normal", "200 baud");
     /** What {@link SimTnc} says it is. */
     private static final String FIRMWARE = "95 09 13 C2";

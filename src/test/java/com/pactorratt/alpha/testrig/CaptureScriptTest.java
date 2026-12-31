@@ -19,14 +19,23 @@ class CaptureScriptTest {
 
     @Test
     void keepsActionsAndCommandsButNotPollsOrReplies() {
-        assertEquals(List.of("== arq: press Seize", "cmd AG"),
-                script(OP + "t DO arq: press Seize\n" + OP + "t TX 01 4F 41 47 17\nt RX 01 4F 41 47 00 17\n"
+        assertEquals(List.of("== arq: press Seize link", "cmd AG"),
+                script(OP + "t DO arq: press Seize link\n" + OP + "t TX 01 4F 41 47 17\nt RX 01 4F 41 47 00 17\n"
                         + "t UI arq notice: Seize\n" + OP));
     }
 
     @Test
     void showsTextWithItsControlCharactersAndEscapes() {
         assertEquals(List.of("data $20 hi\\r<17><04>"), script("t TX 01 20 68 69 0D 10 17 04 17\n"));
+    }
+
+    /** So the recordings stay good when a button gets another name. */
+    @Test
+    void anOldRecordingHasTheNamesOfToday() {
+        assertEquals(List.of("== menu: Modem > Connect", "== arq: press Disconnect anyway", "== arq: press Disconnect now",
+                        "== arq: press Send", "== fec: type compose \"hi\"", "== fec: press Send FEC"),
+                script("t DO menu: TNC > Connect\nt DO arq: press Disconnect\nt DO arq: press Disconnect now\n"
+                        + "t DO arq: press Send\nt DO fec: type compose \"hi\"\nt DO fec: press Send\nt DO fec: press Send FEC\n"));
     }
 
     @Test

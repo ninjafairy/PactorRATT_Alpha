@@ -49,7 +49,7 @@ final class TryScenarios {
                 System.out.println("      the rest of the text came " + (early.contains("after it") ? "before" : "not before") + " the changeover");
                 r.send(r.b, "arq", "hello from B");
                 r.waitForText(r.a, "arq", "hello from B");
-                r.b.press("arq", "CHO after traffic");
+                r.b.press("arq", "Change over when sent");
                 r.waitForText(r.b, "arq", "after it");
                 hangUp(r);
             })),
@@ -62,10 +62,10 @@ final class TryScenarios {
                         r.send(r.a, "arq", "hello from A");
                         r.send(r.b, "arq", "hello from B");
                         r.waitForText(r.a, "arq", "hello from B");
-                        r.b.press("arq", "CHO after traffic");
+                        r.b.press("arq", "Change over when sent");
                         r.waitForText(r.b, "arq", "hello from A");
                         r.waitForTurn(r.b, r.a);
-                        r.a.press("arq", "Seize");
+                        r.a.press("arq", "Seize link");
                         r.a.waitFor("ISS after Seize", r.secs(10, 60), State::iss);
                         r.waitForTurn(r.b, r.a);
                         hangUp(r);
@@ -94,10 +94,10 @@ final class TryScenarios {
                         bothLinked(r);
                         takeTheLink(r, r.b);
                         r.send(r.b, "arq", "//RESET");
-                        r.b.press("arq", "CHO after traffic");
-                        State told = r.a.waitFor("the message about the restart", r.secs(30, 180), s -> s.dialogs().contains("TNC connection lost"));
+                        r.b.press("arq", "Change over when sent");
+                        State told = r.a.waitFor("the message about the restart", r.secs(30, 180), s -> s.dialogs().contains("Modem connection lost"));
                         System.out.println("      A says: " + told.dialogs());
-                        r.a.press("dialog:TNC connection lost", "OK");
+                        r.a.press("dialog:Modem connection lost", "OK");
                         Rig.check(told.dialogs().contains("has restarted"), "A doesn't say that its modem has restarted");
                         r.b.waitFor("end of the link", r.secs(60, 400), s -> !s.linked());
                         r.connect(r.a);
@@ -131,7 +131,6 @@ final class TryScenarios {
                         busy(r, r.secs(40, 4));
                         // B may need a moment to hear again.
                         r.send(r.a, "fec", "The quick brown fox jumps over the lazy dog.\n".repeat(2) + "after the other one");
-                        r.a.press("fec", "Send FEC");
                         whileBusy(r);
                         Scenarios.fecDone(r);
                         Station.sleep(r.secs(500, 5_000));
@@ -156,7 +155,7 @@ final class TryScenarios {
                 r.link(r.b, r.a);
                 r.send(r.b, "arq", "who are you?\u0005");
                 r.waitForText(r.a, "arq", "who are you?");
-                r.b.press("arq", "CHO after traffic");
+                r.b.press("arq", "Change over when sent");
                 r.waitForTurn(r.a, r.b);
                 Station.sleep(r.secs(1_000, 15_000));
                 System.out.println("      the answerback " + (transcript(r.b).contains("THIS IS A") ? "came" : "did not come"));
@@ -211,7 +210,7 @@ final class TryScenarios {
     /** A switch that the editor keeps locked, so it is typed into the Debug Monitor of A. */
     private static void typed(Rig r, String command, Part part) throws IOException {
         List<String> own = backup(r, r.a);
-        r.a.menu("TNC", "Dev Tools", "Debug Monitor\u2026");
+        r.a.menu("Modem", "Dev Tools", "Debug Monitor\u2026");
         r.a.type(DEBUG, "command", command);
         r.a.type(DEBUG, "payload", "Y");
         r.a.press(DEBUG, "Send");
@@ -286,7 +285,7 @@ final class TryScenarios {
         Station second = other(r, first);
         r.send(first, "arq", "hello from " + first.name);
         r.waitForText(second, "arq", "hello from " + first.name);
-        first.press("arq", "CHO after traffic");
+        first.press("arq", "Change over when sent");
         r.waitForTurn(second, first);
         r.send(second, "arq", "hello from " + second.name);
         r.waitForText(first, "arq", "hello from " + second.name);
@@ -306,7 +305,6 @@ final class TryScenarios {
         r.listen(r.b, true);
         for (Station from : List.of(r.a, r.b)) {
             r.send(from, "fec", "to everyone from " + from.name);
-            from.press("fec", "Send FEC");
             r.waitForText(other(r, from), "fec", "to everyone from " + from.name);
             from.waitFor("end of FEC", r.secs(20, 300), s -> !s.flag("fecSending"));
             r.settle(from);
@@ -328,7 +326,7 @@ final class TryScenarios {
 
     private static void takeTheLink(Rig r, Station s) {
         if (sender(r) != s) {
-            s.press("arq", "Seize");
+            s.press("arq", "Seize link");
             r.waitForTurn(s, other(r, s));
         }
     }
@@ -337,7 +335,7 @@ final class TryScenarios {
     private static void ask(Rig r, String command) {
         takeTheLink(r, r.b);
         r.send(r.b, "arq", command);
-        r.b.press("arq", "CHO after traffic");
+        r.b.press("arq", "Change over when sent");
         // It can be long, and the modem may or may not hand the link back.
         long until = System.nanoTime() + r.secs(10, 90) * 1_000_000_000L;
         String got;
@@ -357,7 +355,6 @@ final class TryScenarios {
     /** B sends FEC that takes a while. */
     private static void busy(Rig r, int lines) {
         r.send(r.b, "fec", "The quick brown fox jumps over the lazy dog 0123456789.\n".repeat(lines));
-        r.b.press("fec", "Send FEC");
         r.b.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
         Station.sleep(r.secs(500, 5_000));
     }

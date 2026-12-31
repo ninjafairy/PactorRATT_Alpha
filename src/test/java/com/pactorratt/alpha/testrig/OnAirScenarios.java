@@ -28,7 +28,7 @@ final class OnAirScenarios {
                 Rig.check(report.atMs() - pressed >= 5_000, "it came after " + (report.atMs() - pressed) + " ms, not 5 s");
                 r.listen(r.a, false);
                 r.reports.expect(r.a, "Idle", SETTLED);
-                r.a.press("main", "FEC/Monitor");
+                r.a.press("main", "Monitor (FEC)");
                 r.a.waitFor("FEC window", 4, s -> s.window("fec") != null);
                 r.a.close("fec");
                 r.reports.quiet(NOTHING_MORE);
@@ -80,7 +80,6 @@ final class OnAirScenarios {
                 r.listen(r.a, true);
                 steady(r);
                 r.send(r.a, "fec", "not a CQ");
-                r.a.press("fec", "Send FEC");
                 r.a.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
                 Scenarios.fecDone(r);
                 Scenarios.noAnswer(r, true);
@@ -121,7 +120,7 @@ final class OnAirScenarios {
                 r.reports.expect(r.b, "Idle", SETTLED);
                 r.reports.quiet(NOTHING_MORE);
             }),
-            new Scenario("on-air-settings", "Reports turned off and on in Program settings", r -> {
+            new Scenario("on-air-settings", "Reports turned off and on in the settings", r -> {
                 steady(r);
                 tickReports(r);
                 r.reports.expect(r.a, "QRT", 2);
@@ -264,8 +263,8 @@ final class OnAirScenarios {
     /** The checkbox on A, and Save. The grid square is still there from before. */
     private static void tickReports(Rig r) {
         r.a.menu("Settings", "Program\u2026");
-        r.a.waitFor("Program settings", 10, s -> s.dialogs().contains("Settings \u2014 Program"));
-        r.a.press("dialog:Settings", "Enable on-air reports");
+        r.a.waitFor("Program settings", 10, s -> s.dialogs().contains("Settings"));
+        r.a.press("dialog:Settings", "Show me on the list of stations on the air");
         r.a.press("dialog:Settings", "Save");
         r.a.waitFor("Program settings closed", 10, s -> s.dialogs().isEmpty());
     }

@@ -49,7 +49,7 @@ Seven drivers. The Dragon's editor only has what its manual has, so `HCR`, `BOX`
 | `PTCCOMP` (Dragon) | Locked | Locked | The driver only works in the PTC-II compatible mode |
 | `ARX` | Not shown, left alone | Locked at 0 | At 1, as in a new modem, an AMTOR call takes the modem out of Pactor. The PK drivers turn `ARXTOR` off for the same reason |
 | `PTCHN` `TERM` `STATUS` `ESCCHR` | Locked | Locked, no effect | PactorRATT works with any value, so there is nothing to gain |
-| `MYCALL` `MYLEVEL` `LISTEN` | Locked | Set elsewhere | Program settings, Modem settings, and the FEC window |
+| `MYCALL` `MYLEVEL` `LISTEN` | Locked | Set elsewhere | Settings: Station and Modem, and the FEC window |
 | `CMSG`, with its text `CTEXT` | Locked, text not shown | Locked until tried, then **Unlock first** | When someone calls, the modem takes the link and sends this text. PactorRATT doesn't show it |
 | `HCR` | Locked | Locked until tried, then **Unlock first** | Every empty line you send hands the link over |
 | `PDUPLEX`, with `PDTIMER` | Locked, timer not shown | Locked until tried, then **Unlock first** | The modem hands the link over by itself each time it has nothing left to send. It would also take it back, but only for text that it has already, and PactorRATT keeps the text until you have the link |
@@ -93,8 +93,8 @@ Nothing that was locked gets unlocked, unless a try shows that it can.
 | `RADIO` (PK-900) | Locked | Locked | Packets from port 2 would come in between |
 | `EAS` `TRACE` | Locked | Locked until tried | Not known what the TNC sends in Pactor. It could show up as the other station's text |
 | `WORDOUT` | Locked | Locked, no effect | PactorRATT sends whole lines anyway |
-| `MYPTCALL` `ACRDISP` | Locked | Set elsewhere | Program settings, and the wrap columns in Modem settings |
-| `MYCALL` | Not shown, left alone | Set elsewhere, since 2026-12-30 | Program settings. Pactor doesn't use it, and packet does |
+| `MYPTCALL` `ACRDISP` | Locked | Set elsewhere | Settings: Station, and the wrap columns under Modem |
+| `MYCALL` | Not shown, left alone | Set elsewhere, since 2026-12-30 | Settings: Station. Pactor doesn't use it, and packet does |
 | `UBIT 17` (PK-232) | Open | Locked | It doesn't make the TNC wait in Pactor: two real ones sent on top of the other station, once so late that PactorRATT took the FEC for over while it was still going out ([what was seen](Live_Test_Plan.md#pk-232-with-pk-232-2026-12-29)). The owner's decision after the try |
 | `SQUELCH` (PK-232) | Open | Locked | In Pactor it only counts with `UBIT 17` |
 | `UBIT 17` (PK-900) | Open | **Unlock first** | The TNC only starts sending when the channel is clear. With the threshold set wrong it never starts, and PactorRATT can't tell why. Its manual names Pactor for this, the PK-232's doesn't. Nobody has tried it |
@@ -113,7 +113,7 @@ Nothing that was locked gets unlocked, unless a try shows that it can.
 | `ECHO` | Locked | Locked | The user's own text could show up as the other station's |
 | `CROSS CODE` | Locked | Locked | The modem would answer AMTOR calls too |
 | `WRU` | Locked | Locked | The modem would answer by itself, with whatever text it has. PactorRATT doesn't set that text |
-| `MYCALL` `FEC RATE` `FEC REPEAT` | Locked | Set elsewhere | Program settings, and the FEC window |
+| `MYCALL` `FEC RATE` `FEC REPEAT` | Locked | Set elsewhere | Settings: Station, and the FEC window |
 | `+? OVER` | Locked | **Unlock first** | `+?` in the text hands the link over. What follows it waits until this end has the link again |
 | `CONNECT` | Locked | Free | Off means that nobody can call. An SCS modem has the same in `CONTYPE` 0, which is free |
 | `TONES` | Open | **Unlock first** | Other stations are on 2100 and 2300 Hz |

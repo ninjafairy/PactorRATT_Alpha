@@ -15,7 +15,7 @@ The driver is the package `modem.ptc3usb`, ID `ptc3usb`, with its files in `conf
 | FEC at Pactor-III | `#U 30` to `#U 41`. Offered from the start, before connecting too |
 | A change in the settings editor while connected | Nothing. It counts from the next connect |
 | `PR`, or `@F` with a number, from a macro or the Debug Monitor | Nothing. They would take the modem away from Pactor, so they are refused |
-| Disconnect from the TNC menu, program exit | `#DD` if it is on the air, `%L 0` if it is listening, `JHOST0`. At the prompt, each setting that was changed is read, gets the modem's own value, and is read again. After a typed or macro command that may have changed a setting, all 63 are read first |
+| Disconnect from the Modem menu, program exit | `#DD` if it is on the air, `%L 0` if it is listening, `JHOST0`. At the prompt, each setting that was changed is read, gets the modem's own value, and is read again. After a typed or macro command that may have changed a setting, all 63 are read first |
 
 ## What is different from the PTC-IIe's driver
 
@@ -84,8 +84,8 @@ No radio until step 10. How to send the logs in is in [`Testing_A_New_Modem.md`]
 3. Switch the modem on.
 4. **Settings → Modem:** pick **SCS PTC-IIIusb (untested)**.
 5. In the same window, pick its COM port, and save. Device Manager calls it **USB Serial Port**.
-6. **TNC → Connect.**
-7. In the **FEC/Monitor** window, type a few words and press **Send FEC**.
-8. **TNC → Dev Tools → Debug Monitor…:** type `#TXDELAY 9` and press **Send**.
-9. **TNC → Disconnect.**
+6. **Modem → Connect.**
+7. In the **Monitor (FEC)** window, type a few words and press **Send FEC**.
+8. **Modem → Dev Tools → Debug Monitor…:** type `#TXDELAY 9` and press **Send**.
+9. **Modem → Disconnect.**
 10. Only if all that worked: with a radio, connect again and call a station you know, at low power.

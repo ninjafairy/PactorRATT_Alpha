@@ -39,12 +39,14 @@ public final class StartupWarningDialog extends JDialog {
 
     private StartupWarningDialog(String callsign, StartupWarning modem) {
         super((Frame) null, "PactorRATT_Alpha — Warning", true);
+        // One of the two buttons has to be pressed.
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        Look.icon(this);
 
         JLabel warning = new JLabel("!!WARNING!!", SwingConstants.CENTER);
         warning.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 48));
         warning.setForeground(Color.RED);
-        warning.setBorder(BorderFactory.createEmptyBorder(24, 24, 16, 24));
+        warning.setBorder(BorderFactory.createEmptyBorder(24, 24, 8, 24));
 
         Timer flash = new Timer(500, e -> {
             if (Color.RED.equals(warning.getForeground())) {
@@ -56,11 +58,14 @@ public final class StartupWarningDialog extends JDialog {
         flash.setRepeats(true);
         flash.start();
 
-        JTextArea body = new JTextArea("PactorRATT_Alpha is in active development.\n"
-                + (modem.will().isEmpty() ? "" : "It WILL: " + modem.will() + "\n")
-                + "It MAY:  Leave your radio in transmit, dont use unattended\n"
-                + "it probly WONT: Do anything terrible.\n"
-                + (modem.onExit().isEmpty() ? "" : "\n" + modem.onExit() + "\n"));
+        String facts = "PactorRATT_Alpha is in active development.\n"
+                + (modem.will().isEmpty() ? "" : "It WILL:           " + modem.will() + "\n")
+                + "It MAY:            Leave your radio in transmit, don't use unattended\n"
+                + "It probably WON'T: Do anything terrible.";
+        // What the modem adds can be longer than the lines above, so it goes over several.
+        int most = facts.lines().mapToInt(String::length).max().orElseThrow();
+        String onExit = modem.onExit().replaceAll("(.{1," + most + "})(\\s+|$)", "$1\n").strip();
+        JTextArea body = new JTextArea(onExit.isEmpty() ? facts : facts + "\n\n" + onExit);
         body.setEditable(false);
         body.setFocusable(false);
         body.setOpaque(false);
@@ -95,7 +100,7 @@ public final class StartupWarningDialog extends JDialog {
             dispose();
         });
 
-        JButton bailOut = new JButton("Dont break my stuff");
+        JButton bailOut = new JButton("Don't break my stuff");
         bailOut.setFont(bailOut.getFont().deriveFont(14f));
         bailOut.addActionListener(e -> {
             continueLaunch = false;
@@ -107,7 +112,7 @@ public final class StartupWarningDialog extends JDialog {
         });
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 16, 12));
-        buttons.setBorder(BorderFactory.createEmptyBorder(8, 16, 20, 16));
+        buttons.setBorder(BorderFactory.createEmptyBorder(0, 16, 12, 16));
         buttons.add(bailOut);
         buttons.add(riskIt);
 
@@ -130,7 +135,6 @@ public final class StartupWarningDialog extends JDialog {
         setLayout(new BorderLayout());
         add(center, BorderLayout.CENTER);
         add(buttons, BorderLayout.SOUTH);
-        setMinimumSize(new Dimension(720, 440));
         pack();
         setLocationRelativeTo(null);
         getRootPane().setDefaultButton(bailOut);

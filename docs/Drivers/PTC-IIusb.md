@@ -93,14 +93,14 @@ Nothing goes on the air. Close other programs that use the modem first.
 1. Unplug the radio from the modem.
 2. Switch the modem on, with its USB cable plugged in.
 3. In **Settings → Modem**, pick **SCS PTC-IIusb** and its COM port.
-4. **TNC → Connect.** It can take 10 seconds.
-5. In the **FEC/Monitor** window, send a few words with **Send FEC**. The modem's **Send/PTT** light should come on, and go out by itself.
-6. Call `N0CALL` with **Begin ARQ**, and cancel after 5 seconds.
+4. **Modem → Connect.** It can take 10 seconds.
+5. In the **Monitor (FEC)** window, send a few words with **Send FEC**. The modem's **Send/PTT** light should come on, and go out by itself.
+6. Call `N0CALL` with **Call (ARQ)**, and cancel after 5 seconds.
 7. End PactorRATT in the Windows Task Manager, while it is still connected.
 8. Start it again and connect.
-9. In **TNC → Dev Tools → Debug Monitor…**, type `#TXDELAY 9` as the command and send it.
-10. **TNC → Disconnect.** The modem gets its own value back.
+9. In **Modem → Dev Tools → Debug Monitor…**, type `#TXDELAY 9` as the command and send it.
+10. **Modem → Disconnect.** The modem gets its own value back.
 
-Then send us everything in **TNC → Dev Tools → Open modem log folder**, also if something didn't work. Your callsign and the modem's own connect text are in it.
+Then send us everything in **Modem → Dev Tools → Open modem log folder**, also if something didn't work. Your callsign and the modem's own connect text are in it.
 
 After that, the test with a radio: steps 7 and 8 of [Testing_A_New_Modem.md](../Testing_A_New_Modem.md).

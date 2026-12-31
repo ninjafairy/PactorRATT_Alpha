@@ -4,11 +4,13 @@ import com.pactorratt.alpha.modem.Fec;
 import com.pactorratt.alpha.modem.FecAbility;
 import com.pactorratt.alpha.modem.FecMode;
 
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
-import java.awt.FlowLayout;
+import java.awt.Dimension;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -26,8 +28,8 @@ final class FecPicker extends JPanel {
 
     /** @param ownChanged told when the user has made another custom one */
     FecPicker(Consumer<Fec> ownChanged) {
-        super(new FlowLayout(FlowLayout.LEFT, 6, 0));
         this.ownChanged = ownChanged;
+        setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
         setOpaque(false);
     }
 
@@ -48,6 +50,7 @@ final class FecPicker extends JPanel {
             change.setName("changeFec");
             change.setToolTipText("Make your own FEC from what this modem can do");
             change.addActionListener(e -> change());
+            add(Box.createHorizontalStrut(8));
             add(change);
             showOwn();
         }
@@ -61,13 +64,22 @@ final class FecPicker extends JPanel {
     }
 
     private void add(ButtonGroup group, String name, String tip) {
-        JRadioButton button = new JRadioButton(name);
+        if (!buttons.isEmpty()) {
+            add(Box.createHorizontalStrut(14));
+        }
+        JRadioButton button = Form.flush(new JRadioButton(name));
         button.setName(name);
         button.setToolTipText(tip.isEmpty() ? null : tip);
         button.setOpaque(false);
         group.add(button);
         add(button);
         buttons.put(name, button);
+    }
+
+    /** Another custom FEC can have a longer name. */
+    @Override
+    public Dimension getMaximumSize() {
+        return getPreferredSize();
     }
 
     private void showOwn() {

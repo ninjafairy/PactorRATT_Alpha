@@ -31,8 +31,8 @@ final class Scenarios {
     private static final String NOBODY = "N0ZZZ";
 
     static final List<Scenario> ALL = List.of(
-            // ---- the TNC connection
-            new Scenario("connect", "Disconnect from the TNC menu, then connect", r -> {
+            // ---- the connection to the modem
+            new Scenario("connect", "Disconnect from the Modem menu, then connect", r -> {
                 r.disconnect(r.a);
                 r.connect(r.a);
                 r.settle(r.a);
@@ -67,8 +67,8 @@ final class Scenarios {
             }),
             new Scenario("connect-no-port", "The COM port doesn't exist", new Setup("", false, true), r -> {
                 r.pressConnect(r.a);
-                r.a.waitFor("failure message", 20, s -> s.dialogs().contains("TNC connection failed"));
-                r.a.press("dialog:TNC connection failed", "OK");
+                r.a.waitFor("failure message", 20, s -> s.dialogs().contains("Modem connection failed"));
+                r.a.press("dialog:Modem connection failed", "OK");
                 r.a.expect("no TNC", s -> !s.connected());
             }),
             new Scenario("program-exit", "File > Exit with the TNC connected", r -> {
@@ -108,12 +108,12 @@ final class Scenarios {
                 r.settle(r.a);
                 r.settle(r.b);
             }),
-            new Scenario("call-longpath", "A calls B with Longpath checked", r -> {
+            new Scenario("call-longpath", "A calls B with Long path ticked", r -> {
                 r.a.press("main", "longpath");
                 try {
                     r.link(r.a, r.b);
-                    r.a.expect("LONGPATH in the title", s ->
-                            s.window("arq").get("title").getAsString().contains("via LONGPATH"));
+                    r.a.expect("the long path in the title", s ->
+                            s.window("arq").get("title").getAsString().contains("via long path"));
                     r.hangUp(r.a);
                 } finally {
                     r.a.press("main", "longpath");
@@ -121,13 +121,13 @@ final class Scenarios {
             }),
 
             // ---- text and changeover
-            new Scenario("text-both-ways", "Text as ISS, text held as IRS, CHO after traffic", r -> {
+            new Scenario("text-both-ways", "Text as ISS, text held as IRS, Change over when sent", r -> {
                 r.link(r.a, r.b);
                 r.send(r.a, "arq", "hello from A");
                 r.waitForText(r.b, "arq", "hello from A");
                 r.send(r.b, "arq", "held at B");
-                r.b.expect("text held in App TX", s -> s.field("arq", "appTx").contains("held at B"));
-                r.a.press("arq", "CHO after traffic");
+                r.b.expect("text held in Waiting to send", s -> s.field("arq", "appTx").contains("held at B"));
+                r.a.press("arq", "Change over when sent");
                 r.waitForTurn(r.b, r.a);
                 r.waitForText(r.a, "arq", "held at B");
                 r.hangUp(r.b);
@@ -138,56 +138,56 @@ final class Scenarios {
                 r.waitForText(r.b, "arq", "END OF LONG TEXT");
                 r.hangUp(r.a);
             }),
-            new Scenario("cho-with-compose", "CHO after traffic with unsent text in Compose", r -> {
+            new Scenario("cho-with-compose", "Change over when sent with unsent text in Compose", r -> {
                 r.link(r.a, r.b);
                 r.a.type("arq", "compose", "left in compose");
-                r.a.press("arq", "CHO after traffic");
+                r.a.press("arq", "Change over when sent");
                 r.waitForTurn(r.b, r.a);
                 r.waitForText(r.b, "arq", "left in compose");
                 r.hangUp(r.b);
             }),
-            new Scenario("cho-now", "Dump traffic & CHO NOW!", r -> {
+            new Scenario("cho-now", "Change over now!", r -> {
                 r.link(r.a, r.b);
-                r.a.press("arq", "Dump traffic & CHO NOW!");
+                r.a.press("arq", "Change over now!");
                 r.waitForTurn(r.b, r.a);
                 r.hangUp(r.b);
             }),
-            new Scenario("cho-canned", "Canned CHO", r -> {
+            new Scenario("cho-canned", "Canned changeover", r -> {
                 r.link(r.a, r.b);
-                r.a.press("arq", "Canned CHO");
+                r.a.press("arq", "Canned changeover");
                 r.waitForTurn(r.b, r.a);
                 r.waitForText(r.b, "arq", "KKK");
                 r.hangUp(r.b);
             }),
             new Scenario("seize", "B takes the link while IRS", r -> {
                 r.link(r.a, r.b);
-                r.b.press("arq", "Seize");
+                r.b.press("arq", "Seize link");
                 r.waitForTurn(r.b, r.a);
                 r.hangUp(r.b);
             }),
 
             // ---- ending a link
-            new Scenario("disc-when-finished", "Disc. when finished with text in Compose", r -> {
+            new Scenario("disc-when-finished", "Disconnect when sent with text in Compose", r -> {
                 r.link(r.a, r.b);
                 r.a.type("arq", "compose", "last words");
-                r.a.press("arq", "Disc. when finished");
+                r.a.press("arq", "Disconnect when sent");
                 r.waitForLinkEnd();
                 r.waitForText(r.b, "arq", "last words");
             }),
-            new Scenario("disc-canned", "Canned text disc.", r -> {
+            new Scenario("disc-canned", "Canned disconnect", r -> {
                 r.link(r.a, r.b);
-                r.a.press("arq", "Canned text disc.");
+                r.a.press("arq", "Canned disconnect");
                 r.waitForLinkEnd();
                 r.waitForText(r.b, "arq", "SK");
             }),
-            new Scenario("emergency-iss", "Emergency Disconnect as ISS", r -> {
+            new Scenario("emergency-iss", "Disconnect anyway as ISS", r -> {
                 r.link(r.a, r.b);
-                r.a.press("arq", "Disconnect");
+                r.a.press("arq", "Disconnect anyway");
                 r.waitForLinkEnd();
             }),
-            new Scenario("emergency-irs", "Emergency Disconnect as IRS", r -> {
+            new Scenario("emergency-irs", "Disconnect anyway as IRS", r -> {
                 r.link(r.b, r.a);
-                r.a.press("arq", "Disconnect");
+                r.a.press("arq", "Disconnect anyway");
                 r.waitForLinkEnd();
             }),
             new Scenario("close-iss", "Close the window as ISS and choose Disconnect", r -> {
@@ -231,7 +231,6 @@ final class Scenarios {
             new Scenario("fec-abort", "Abort during FEC", r -> {
                 r.listen(r.a, true);
                 r.send(r.a, "fec", LONG_TEXT);
-                r.a.press("fec", "Send FEC");
                 r.a.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
                 Station.sleep(r.secs(1000, 4000));
                 r.abort(r.a, "fec");
@@ -240,7 +239,6 @@ final class Scenarios {
             new Scenario("fec-listen-off", "Listen turned off during FEC", r -> {
                 r.listen(r.a, true);
                 r.send(r.a, "fec", "listen goes off during this");
-                r.a.press("fec", "Send FEC");
                 r.a.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
                 // The text must be on its way first, or the two could be captured in either order.
                 Station.sleep(r.secs(400, 1500));
@@ -251,23 +249,23 @@ final class Scenarios {
             // ---- the rest
             new Scenario("xmit-inhibit", "XMIT Inhibit on and off, and what it blocks", r -> {
                 r.listen(r.a, true);
-                r.a.menu("TNC", "XMIT Inhibit");
+                r.a.menu("Modem", "XMIT Inhibit");
                 r.a.waitFor("XMIT Inhibit on", 10, s -> s.flag("xmitInhibited"));
-                r.a.expect("Begin ARQ, Send FEC and CQ blocked", s -> s.button("main", "Begin ARQ").equals("off")
+                r.a.expect("Begin ARQ, Send FEC and CQ blocked", s -> s.button("main", "Call (ARQ)").equals("off")
                         && s.button("fec", "Send FEC").equals("off") && s.button("fec", "CQ").equals("off"));
                 r.settle(r.a);
-                r.a.menu("TNC", "XMIT Inhibit");
+                r.a.menu("Modem", "XMIT Inhibit");
                 r.a.waitFor("XMIT Inhibit off", 10, s -> !s.flag("xmitInhibited"));
-                r.a.expect("Begin ARQ back", s -> s.button("main", "Begin ARQ").equals("on"));
+                r.a.expect("Begin ARQ back", s -> s.button("main", "Call (ARQ)").equals("on"));
                 r.settle(r.a);
             }),
             new Scenario("mailbox", "The TNC's mailbox is on, and turned off from the ARQ window",
                     new Setup("TL Y\n", false, false), r -> {
                 r.link(r.a, r.b);
-                r.a.waitFor("mailbox button", 10, s -> s.button("arq", "disable mailbox").equals("on"));
-                r.a.press("arq", "disable mailbox");
+                r.a.waitFor("mailbox button", 10, s -> s.button("arq", "Disable mailbox").equals("on"));
+                r.a.press("arq", "Disable mailbox");
                 r.settle(r.a);
-                r.a.expect("no mailbox warning", s -> s.button("arq", "disable mailbox").isEmpty());
+                r.a.expect("no mailbox warning", s -> s.button("arq", "Disable mailbox").isEmpty());
                 r.hangUp(r.a);
             }),
             new Scenario("macro", "A macro with all four kinds of line", r -> {
@@ -283,7 +281,7 @@ final class Scenarios {
 
             // ---- PK-232 tools
             new Scenario("tool-debug-command", "A command typed into the Debug Monitor", r -> {
-                r.a.menu("TNC", "Dev Tools", "Debug Monitor\u2026");
+                r.a.menu("Modem", "Dev Tools", "Debug Monitor\u2026");
                 r.a.type("other:Debug Monitor", "command", "HP");
                 r.a.type("other:Debug Monitor", "payload", "N");
                 r.a.press("other:Debug Monitor", "Send");
@@ -291,7 +289,7 @@ final class Scenarios {
                 r.a.close("other:Debug Monitor");
             }),
             new Scenario("tool-ubit10", "UBIT 10 turned off and on in its window", r -> {
-                r.a.menu("TNC", "Dev Tools", "UBIT 10\u2026");
+                r.a.menu("Modem", "Dev Tools", "UBIT 10\u2026");
                 r.settle(r.a);
                 r.a.press("other:UBIT 10", "Disable");
                 r.settle(r.a);
@@ -300,13 +298,13 @@ final class Scenarios {
                 r.a.close("other:UBIT 10");
             }),
             new Scenario("tool-display", "One reading of the front-panel lamps", r -> {
-                r.a.menu("TNC", "Dev Tools", "Display\u2026");
+                r.a.menu("Modem", "Dev Tools", "Display\u2026");
                 r.a.press("other:TNC Display", "Read");
                 r.settle(r.a);
                 r.a.close("other:TNC Display");
             }),
             new Scenario("tool-pd-bug-check", "The PD bug check", r -> {
-                r.a.menu("TNC", "Dev Tools", "PD bug check\u2026");
+                r.a.menu("Modem", "Dev Tools", "PD bug check\u2026");
                 r.a.press("other:PD bug check", "Radio OFF or switch TNC to Radio 2 port");
                 r.a.press("other:PD bug check", "Check for Bug");
                 r.a.waitFor("verdict", r.secs(15, 60), s -> s.windows("other").toString()
@@ -332,7 +330,6 @@ final class Scenarios {
                     customFec(r, "fec");
                     r.a.expect("the custom FEC beside its button", s -> s.button("fec", "Custom: P-I 200, x3").contains("selected"));
                     r.send(r.a, "fec", "three at 200");
-                    r.a.press("fec", "Send FEC");
                     r.waitForText(r.b, "fec", "three at 200");
                     fecDone(r);
                     r.a.waitForCommand("PD2,3", 0, 5);
@@ -355,13 +352,12 @@ final class Scenarios {
                 r.listen(r.a, true);
                 r.listen(r.b, true);
                 r.send(r.a, "fec", "to everyone");
-                r.a.press("fec", "Send FEC");
                 r.waitForText(r.b, "fec", "to everyone");
                 fecDone(r);
                 String got = r.b.state().field("fec", "transcript");
                 Rig.check(!got.contains("fox") && !got.contains("END OF"), "FEC had text of the link: " + got);
             }),
-            new Scenario("disconnect-calling", "TNC > Disconnect while A calls. It has to stop first", r -> {
+            new Scenario("disconnect-calling", "Modem > Disconnect while A calls. It has to stop first", r -> {
                 r.startCall(r.a, NOBODY);
                 Station.sleep(r.secs(1000, 6000));
                 stopsAtDisconnect(r);
@@ -369,7 +365,6 @@ final class Scenarios {
             new Scenario("disconnect-fec", "The same during FEC", r -> {
                 r.listen(r.a, true);
                 r.send(r.a, "fec", LONG_TEXT);
-                r.a.press("fec", "Send FEC");
                 r.a.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
                 Station.sleep(r.secs(1000, 6000));
                 stopsAtDisconnect(r);
@@ -405,7 +400,6 @@ final class Scenarios {
                 r.listen(r.b, true);
                 String text = "The quick brown fox jumps over the lazy dog 0123456789.\n".repeat(26) + "END OF FEC";
                 r.send(r.a, "fec", text);
-                r.a.press("fec", "Send FEC");
                 r.b.waitFor("end of the text", r.secs(60, 1200), s -> s.field("fec", "transcript").contains("END OF FEC"));
                 r.a.waitFor("end of FEC", r.secs(60, 300), s -> !s.flag("fecSending"));
                 r.settle(r.a);
@@ -511,16 +505,15 @@ final class Scenarios {
                 r.a.type("dialog:Custom FEC", "speed", "400 baud");
                 r.a.type("dialog:Custom FEC", "cycle", "Long");
                 r.a.type("dialog:Custom FEC", "times", "3 times");
-                r.a.press("dialog:Custom FEC", "OK");
+                r.a.press("dialog:Custom FEC", "Save");
                 r.a.expect("the custom FEC beside its button",
                         s -> s.button("fec", "Custom: P-II 400, long, x3").contains("selected"));
                 r.send(r.a, "fec", "three at 400");
-                r.a.press("fec", "Send FEC");
                 r.waitForText(r.b, "fec", "three at 400");
                 fecDone(r);
             }),
             new Scenario("tool-debug-command", "A command typed into the Debug Monitor", r -> {
-                r.a.menu("TNC", "Dev Tools", "Debug Monitor\u2026");
+                r.a.menu("Modem", "Dev Tools", "Debug Monitor\u2026");
                 r.a.type("other:Debug Monitor", "command", "%V");
                 r.a.press("other:Debug Monitor", "Send");
                 r.settle(r.a);
@@ -559,7 +552,6 @@ final class Scenarios {
             String message = String.format("%s%02d THE QUICK FOX", from.name, i);
             messages.add(message);
             r.send(from, "fec", message);
-            from.press("fec", "Send FEC");
             from.waitFor("FEC on the air", 20, s -> s.flag("fecSending"));
             from.waitFor("end of FEC", r.secs(20, 120), s -> !s.flag("fecSending"));
             // Until the sender listens again, so the next one starts the way a real one does.
@@ -627,7 +619,7 @@ final class Scenarios {
         r.a.press(window, "Change\u2026");
         r.a.type("dialog:Custom FEC", "speed", "200 baud");
         r.a.type("dialog:Custom FEC", "times", "3 times");
-        r.a.press("dialog:Custom FEC", "OK");
+        r.a.press("dialog:Custom FEC", "Save");
     }
 
     private static void fec(Rig r, String speed) {
@@ -635,7 +627,6 @@ final class Scenarios {
         r.listen(r.b, true);
         r.a.press("fec", speed);
         r.send(r.a, "fec", "FEC " + speed + " test");
-        r.a.press("fec", "Send FEC");
         r.waitForText(r.b, "fec", "FEC " + speed + " test");
         fecDone(r);
     }

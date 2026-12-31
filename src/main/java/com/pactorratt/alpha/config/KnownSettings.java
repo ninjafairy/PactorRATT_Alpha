@@ -33,7 +33,7 @@ import java.util.function.Function;
  *     {@code FAST}), or a colour {@link AppConfig#parseColorOrNull} rejects. The clamps in
  *     {@link AppConfig}'s setters, such as {@code textSize} into 8–28, are not unreadable.
  * <li>{@link Kind#PROMPT}: the default could change what PactorRATT sends on the air or how it talks
- *     to the TNC, so the user is asked at startup. {@link Kind#SILENT}: the default is taken, with a
+ *     to the modem, so the user is asked at startup. {@link Kind#SILENT}: the default is taken, with a
  *     line in the debug log.
  * </ul>
  *
@@ -42,7 +42,8 @@ import java.util.function.Function;
  * modem is connected, and guessing would send it the wrong commands, so the user is asked.
  *
  * <p><b>Adding a setting:</b> add its field and default to {@link AppConfig}, then an entry here,
- * marked {@code PROMPT} or {@code SILENT}. Keys this build doesn't list are kept as they are.
+ * marked {@code PROMPT} or {@code SILENT}, and a row in the {@code SettingsDialog}. A {@code PROMPT} one also gets
+ * the name it has there. Keys this build doesn't list are kept as they are.
  *
  * <p>A modem's own options come from its {@link ModemType}, and {@link FecSettings} adds to them.
  * Only the selected modem's are asked for, and one that was never set up isn't written.
@@ -69,13 +70,22 @@ public final class KnownSettings {
         NONE
     }
 
+    /**
+     * What the user sees when asked for a setting: the same words as in the settings window.
+     *
+     * @param page   its page there
+     * @param label  in front of it. Settings that follow each other can share one.
+     * @param beside behind it. For a check box, what ticking it does. May be empty.
+     */
+    public record Name(String page, String label, String beside) {
+    }
 
     /** One setting. Values pass through {@link #value} and {@link #apply} as String, Integer, Boolean, or CommitMode. */
     public static final class Setting {
         private final String key;
         private final String alias;
         private final Kind kind;
-        private final String label;
+        private final Name name;
         private final Editor editor;
         /** Applies the JSON value to the config; false if it is unreadable. */
         private final Reader reader;
@@ -87,13 +97,12 @@ public final class KnownSettings {
         private final String modemId;
         private final ModemOption<?> option;
 
-        private Setting(String key, String alias, Kind kind, String label, Editor editor, Reader reader,
-                        Function<AppConfig, JsonElement> writer,
+        private Setting(String key, Kind kind, Editor editor, Reader reader, Function<AppConfig, JsonElement> writer,
                         Function<AppConfig, Object> getter, BiConsumer<AppConfig, Object> setter) {
-            this(key, alias, kind, label, editor, reader, writer, getter, setter, kind, null, null);
+            this(key, null, kind, null, editor, reader, writer, getter, setter, kind, null, null);
         }
 
-        private Setting(String key, String alias, Kind kind, String label, Editor editor, Reader reader,
+        private Setting(String key, String alias, Kind kind, Name name, Editor editor, Reader reader,
                         Function<AppConfig, JsonElement> writer,
                         Function<AppConfig, Object> getter, BiConsumer<AppConfig, Object> setter,
                         Kind whenUnreadable, String modemId, ModemOption<?> option) {
@@ -103,12 +112,17 @@ public final class KnownSettings {
             this.key = key;
             this.alias = alias;
             this.kind = kind;
-            this.label = label;
+            this.name = name;
             this.editor = editor;
             this.reader = reader;
             this.writer = writer;
             this.getter = getter;
             this.setter = setter;
+        }
+
+        private Setting named(String page, String label, String beside) {
+            return new Setting(key, alias, kind, new Name(page, label, beside), editor, reader, writer, getter, setter,
+                    whenUnreadable, modemId, option);
         }
 
         public String key() {
@@ -124,8 +138,9 @@ public final class KnownSettings {
             return whenUnreadable;
         }
 
-        public String label() {
-            return label;
+        /** Null for one the user is never asked for, and for a modem's {@link #option}, which has its own. */
+        public Name name() {
+            return name;
         }
 
         public Editor editor() {
@@ -254,23 +269,16 @@ public final class KnownSettings {
     private static List<Setting> programSettings(ModemDrivers modems) {
         return List.of(
             // SILENT: without a Pactor callsign there is a window of its own at startup, and it asks for both.
-            text(CALLSIGN, Kind.SILENT, "Callsign", Editor.NONE,
-                    AppConfig::getCallsign, AppConfig::setCallsign),
-            text(PACTOR_CALLSIGN, Kind.SILENT, "Pactor Callsign", Editor.NONE,
-                    AppConfig::getPactorCallsign, AppConfig::setPactorCallsign),
-            new Setting("modem", null, Kind.SILENT, "Modem (this version doesn't have the saved one)",
-                    Editor.MODEM,
-                    (c, v) -> {
-                        if (!isString(v) || !modems.has(v.getAsString())) {
-                            return false;
-                        }
-                        c.setModem(v.getAsString());
-                        return true;
-                    },
-                    c -> new JsonPrimitive(c.getModem()),
-                    AppConfig::getModem, (c, v) -> c.setModem((String) v),
-                    Kind.PROMPT, null, null),
-            new Setting("commitMode", null, Kind.PROMPT, "Commit mode", Editor.COMMIT_MODE,
+            text(CALLSIGN, Kind.SILENT, Editor.NONE, AppConfig::getCallsign, AppConfig::setCallsign),
+            text(PACTOR_CALLSIGN, Kind.SILENT, Editor.NONE, AppConfig::getPactorCallsign, AppConfig::setPactorCallsign),
+            // Those that are asked for, in the order of the settings window.
+            bool("autoConnectTnc", Kind.PROMPT, AppConfig::isAutoConnectTnc, AppConfig::setAutoConnectTnc)
+                    .named("Connecting", "When PactorRATT starts", "Connect to the modem"),
+            bool("listenOnStart", Kind.PROMPT, AppConfig::isListenOnStart, AppConfig::setListenOnStart)
+                    .named("Connecting", "When PactorRATT starts", "Open the FEC window once connected"),
+            bool("closeFecOnArqLink", Kind.PROMPT, AppConfig::isCloseFecOnArqLink, AppConfig::setCloseFecOnArqLink)
+                    .named("Connecting", "When a link starts", "Close the FEC window"),
+            new Setting("commitMode", Kind.PROMPT, Editor.COMMIT_MODE,
                     (c, v) -> {
                         if (!isString(v)) {
                             return false;
@@ -284,85 +292,76 @@ public final class KnownSettings {
                         return false;
                     },
                     c -> new JsonPrimitive(c.getCommitMode().name()),
-                    AppConfig::getCommitMode, (c, v) -> c.setCommitMode((CommitMode) v)),
-            bool("listenOnStart", Kind.PROMPT, "Listen on start (open FEC/Monitor once the TNC connects)",
-                    AppConfig::isListenOnStart, AppConfig::setListenOnStart),
-            bool("autoConnectTnc", Kind.PROMPT, "Autoconnect (connect to the TNC at startup)",
-                    AppConfig::isAutoConnectTnc, AppConfig::setAutoConnectTnc),
-            bool("debugLogEnabled", Kind.SILENT, "Debug log",
-                    AppConfig::isDebugLogEnabled, AppConfig::setDebugLogEnabled),
-            bool("onlyOneArqWindow", Kind.SILENT, "Only 1 ARQ window",
-                    AppConfig::isOnlyOneArqWindow, AppConfig::setOnlyOneArqWindow),
-            bool("closeFecOnArqLink", Kind.PROMPT, "Close FEC on ARQ (turn Listen off when an ARQ link starts)",
-                    AppConfig::isCloseFecOnArqLink, AppConfig::setCloseFecOnArqLink),
-            bool("suppressConnectFrames", Kind.SILENT, "Suppress connect frames",
-                    AppConfig::isSuppressConnectFrames, AppConfig::setSuppressConnectFrames),
-            integer("transcriptTimestamp", Kind.SILENT, "Transcript timestamps", Editor.NONE,
+                    AppConfig::getCommitMode, (c, v) -> c.setCommitMode((CommitMode) v))
+                    .named("Chat", "Enter key", ""),
+            bool("sendAllOnCho", Kind.PROMPT, AppConfig::isSendAllOnCho, AppConfig::setSendAllOnCho)
+                    .named("Chat", "Changeover, disconnect", "Send what is still in Compose first"),
+            text("cannedHandoverText", Kind.PROMPT, Editor.TEXT,
+                    AppConfig::getCannedHandoverText, AppConfig::setCannedHandoverText).named("Canned text", "Changeover", ""),
+            text("cannedDisconnectText", Kind.PROMPT, Editor.TEXT,
+                    AppConfig::getCannedDisconnectText, AppConfig::setCannedDisconnectText).named("Canned text", "Disconnect", ""),
+            text("awayMsg", Kind.PROMPT, Editor.MULTILINE, AppConfig::getAwayMsg, AppConfig::setAwayMsg)
+                    .named("Canned text", "Away message", ""),
+            // The settings window has a button for the CQ, so these three have names of their own.
+            text("cannedCqText", Kind.PROMPT, Editor.MULTILINE, AppConfig::getCannedCqText, AppConfig::setCannedCqText)
+                    .named("Canned text", "CQ text", ""),
+            integer("cqRepeat", Kind.PROMPT, Editor.CQ_REPEAT, AppConfig::getCqRepeat, AppConfig::setCqRepeat)
+                    .named("Canned text", "Repeat CQ text", "times"),
+            text("cannedCqFooter", Kind.PROMPT, Editor.MULTILINE, AppConfig::getCannedCqFooter, AppConfig::setCannedCqFooter)
+                    .named("Canned text", "CQ footer", ""),
+            new Setting("modem", null, Kind.SILENT, new Name("Modem", "Modem", "This version doesn't have the saved one."),
+                    Editor.MODEM,
+                    (c, v) -> {
+                        if (!isString(v) || !modems.has(v.getAsString())) {
+                            return false;
+                        }
+                        c.setModem(v.getAsString());
+                        return true;
+                    },
+                    c -> new JsonPrimitive(c.getModem()),
+                    AppConfig::getModem, (c, v) -> c.setModem((String) v),
+                    Kind.PROMPT, null, null),
+            bool("debugLogEnabled", Kind.SILENT, AppConfig::isDebugLogEnabled, AppConfig::setDebugLogEnabled),
+            bool("onlyOneArqWindow", Kind.SILENT, AppConfig::isOnlyOneArqWindow, AppConfig::setOnlyOneArqWindow),
+            bool("suppressConnectFrames", Kind.SILENT, AppConfig::isSuppressConnectFrames, AppConfig::setSuppressConnectFrames),
+            integer("transcriptTimestamp", Kind.SILENT, Editor.NONE,
                     AppConfig::getTranscriptTimestamp, AppConfig::setTranscriptTimestamp),
-            bool("sendAllOnCho", Kind.PROMPT, "Send all on CHO (send Compose before a changeover or disconnect)",
-                    AppConfig::isSendAllOnCho, AppConfig::setSendAllOnCho),
-            text("cannedHandoverText", Kind.PROMPT, "Canned handover", Editor.TEXT,
-                    AppConfig::getCannedHandoverText, AppConfig::setCannedHandoverText),
-            text("cannedDisconnectText", Kind.PROMPT, "Canned disconnect", Editor.TEXT,
-                    AppConfig::getCannedDisconnectText, AppConfig::setCannedDisconnectText),
-            text("cannedCqText", Kind.PROMPT, "CQ text", Editor.MULTILINE,
-                    AppConfig::getCannedCqText, AppConfig::setCannedCqText),
-            text("cannedCqFooter", Kind.PROMPT, "CQ footer", Editor.MULTILINE,
-                    AppConfig::getCannedCqFooter, AppConfig::setCannedCqFooter),
-            text("awayMsg", Kind.PROMPT, "Away message", Editor.MULTILINE,
-                    AppConfig::getAwayMsg, AppConfig::setAwayMsg),
-            color("outgoingText", Kind.SILENT, "Text outgoing color",
-                    AppConfig::getOutgoingText, AppConfig::setOutgoingText),
-            color("incomingText", Kind.SILENT, "Text incoming color",
-                    AppConfig::getIncomingText, AppConfig::setIncomingText),
-            integer("textSize", Kind.SILENT, "Text size", Editor.NONE,
-                    AppConfig::getTextSize, AppConfig::setTextSize),
-            integer("buddyNameWidth", Kind.SILENT, "Buddy name width", Editor.NONE,
-                    AppConfig::getBuddyNameWidth, AppConfig::setBuddyNameWidth),
-            integer("cqRepeat", Kind.PROMPT, "CQ repeat", Editor.CQ_REPEAT,
-                    AppConfig::getCqRepeat, AppConfig::setCqRepeat),
-            // SILENT: the frequency is only shown. Nothing here reaches the TNC or the radio.
-            new Setting("frequencyKhz", null, Kind.SILENT, "Frequency", Editor.NONE,
+            text("transcriptFolder", Kind.SILENT, Editor.NONE, AppConfig::getTranscriptFolder, AppConfig::setTranscriptFolder),
+            color("outgoingText", Kind.SILENT, AppConfig::getOutgoingText, AppConfig::setOutgoingText),
+            color("incomingText", Kind.SILENT, AppConfig::getIncomingText, AppConfig::setIncomingText),
+            integer("textSize", Kind.SILENT, Editor.NONE, AppConfig::getTextSize, AppConfig::setTextSize),
+            integer("buddyNameWidth", Kind.SILENT, Editor.NONE, AppConfig::getBuddyNameWidth, AppConfig::setBuddyNameWidth),
+            // SILENT: the frequency is only shown. Nothing here reaches the modem or the radio.
+            new Setting("frequencyKhz", Kind.SILENT, Editor.NONE,
                     KnownSettings::readFrequency,
                     c -> new JsonPrimitive(frequencyNumber(c.getFrequency())),
                     AppConfig::getFrequency, (c, v) -> c.setFrequency((Frequency) v)),
-            choice("frequencyUnit", Kind.SILENT, "Frequency unit", Editor.NONE, FrequencyUnit.SUFFIXES,
+            choice("frequencyUnit", Kind.SILENT, FrequencyUnit.SUFFIXES,
                     c -> c.getFrequencyUnit().suffix(),
                     (c, v) -> c.setFrequencyUnit(FrequencyUnit.ofSuffix(v))),
             // SILENT: on-air reports only go to a server, and are off without this.
-            bool("onAirReports", Kind.SILENT, "On-air reports",
-                    AppConfig::isOnAirReports, AppConfig::setOnAirReports),
-            text("gridSquare", Kind.SILENT, "Grid square", Editor.NONE,
-                    AppConfig::getGridSquare, AppConfig::setGridSquare),
-            text("onAirStatus", Kind.SILENT, "On-air status", Editor.NONE,
-                    AppConfig::getOnAirStatus, AppConfig::setOnAirStatus),
-            text("stationId", Kind.SILENT, "Station ID for on-air reports", Editor.NONE,
-                    AppConfig::getStationId, AppConfig::setStationId),
-            // SILENT: logging never reaches the TNC or the radio.
-            choice("loggingProgram", Kind.SILENT, "Logging program", Editor.NONE, LoggingProgram.KEYS,
+            bool("onAirReports", Kind.SILENT, AppConfig::isOnAirReports, AppConfig::setOnAirReports),
+            text("gridSquare", Kind.SILENT, Editor.NONE, AppConfig::getGridSquare, AppConfig::setGridSquare),
+            text("onAirStatus", Kind.SILENT, Editor.NONE, AppConfig::getOnAirStatus, AppConfig::setOnAirStatus),
+            text("stationId", Kind.SILENT, Editor.NONE, AppConfig::getStationId, AppConfig::setStationId),
+            // SILENT: logging never reaches the modem or the radio.
+            choice("loggingProgram", Kind.SILENT, LoggingProgram.KEYS,
                     c -> c.getLoggingProgram().key(),
                     (c, v) -> c.setLoggingProgram(LoggingProgram.ofKey(v))),
-            text("logPower", Kind.SILENT, "Last logged power", Editor.NONE,
-                    AppConfig::getLogPower, AppConfig::setLogPower),
-            bool("buddiesExpanded", Kind.SILENT, "Buddies expanded",
-                    AppConfig::isBuddiesExpanded, AppConfig::setBuddiesExpanded),
-            bool("heardExpanded", Kind.SILENT, "Heard expanded",
-                    AppConfig::isHeardExpanded, AppConfig::setHeardExpanded),
-            bool("mentionedExpanded", Kind.SILENT, "Mentioned expanded",
-                    AppConfig::isMentionedExpanded, AppConfig::setMentionedExpanded),
-            text("windowMain", Kind.SILENT, "Main window placement", Editor.NONE,
-                    AppConfig::getWindowMain, AppConfig::setWindowMain),
-            text("windowArq", Kind.SILENT, "ARQ window placement", Editor.NONE,
-                    AppConfig::getWindowArq, AppConfig::setWindowArq),
-            text("windowFec", Kind.SILENT, "FEC window placement", Editor.NONE,
-                    AppConfig::getWindowFec, AppConfig::setWindowFec)
+            text("logPower", Kind.SILENT, Editor.NONE, AppConfig::getLogPower, AppConfig::setLogPower),
+            bool("buddiesExpanded", Kind.SILENT, AppConfig::isBuddiesExpanded, AppConfig::setBuddiesExpanded),
+            bool("heardExpanded", Kind.SILENT, AppConfig::isHeardExpanded, AppConfig::setHeardExpanded),
+            bool("mentionedExpanded", Kind.SILENT, AppConfig::isMentionedExpanded, AppConfig::setMentionedExpanded),
+            text("windowMain", Kind.SILENT, Editor.NONE, AppConfig::getWindowMain, AppConfig::setWindowMain),
+            text("windowArq", Kind.SILENT, Editor.NONE, AppConfig::getWindowArq, AppConfig::setWindowArq),
+            text("windowFec", Kind.SILENT, Editor.NONE, AppConfig::getWindowFec, AppConfig::setWindowFec)
         );
     }
 
     private static <T> Setting option(String modemId, ModemOption<T> option) {
         Function<AppConfig, T> get = c -> c.modemOptions(modemId).get(option);
         Kind kind = option.asked() ? Kind.PROMPT : Kind.SILENT;
-        return new Setting(option.key(), option.formerKey(), kind, option.label(), Editor.OPTION,
+        return new Setting(option.key(), option.formerKey(), kind, null, Editor.OPTION,
                 (c, v) -> {
                     T value = parse(option, v);
                     if (value == null) {
@@ -398,9 +397,9 @@ public final class KnownSettings {
         return (T) value;
     }
 
-    private static Setting text(String key, Kind kind, String label, Editor editor,
+    private static Setting text(String key, Kind kind, Editor editor,
                                 Function<AppConfig, String> get, BiConsumer<AppConfig, String> set) {
-        return new Setting(key, null, kind, label, editor,
+        return new Setting(key, kind, editor,
                 (c, v) -> {
                     if (!isString(v)) {
                         return false;
@@ -412,9 +411,9 @@ public final class KnownSettings {
                 get::apply, (c, v) -> set.accept(c, (String) v));
     }
 
-    private static Setting choice(String key, Kind kind, String label, Editor editor, Set<String> allowed,
+    private static Setting choice(String key, Kind kind, Set<String> allowed,
                                   Function<AppConfig, String> get, BiConsumer<AppConfig, String> set) {
-        return new Setting(key, null, kind, label, editor,
+        return new Setting(key, kind, Editor.NONE,
                 (c, v) -> {
                     if (!isString(v) || !allowed.contains(v.getAsString())) {
                         return false;
@@ -434,8 +433,8 @@ public final class KnownSettings {
         void set(AppConfig config, int value);
     }
 
-    private static Setting integer(String key, Kind kind, String label, Editor editor, IntGetter get, IntSetter set) {
-        return new Setting(key, null, kind, label, editor,
+    private static Setting integer(String key, Kind kind, Editor editor, IntGetter get, IntSetter set) {
+        return new Setting(key, kind, editor,
                 (c, v) -> {
                     Integer whole = wholeInt(v);
                     if (whole == null) {
@@ -456,8 +455,8 @@ public final class KnownSettings {
         void set(AppConfig config, boolean value);
     }
 
-    private static Setting bool(String key, Kind kind, String label, BoolGetter get, BoolSetter set) {
-        return new Setting(key, null, kind, label, Editor.CHECKBOX,
+    private static Setting bool(String key, Kind kind, BoolGetter get, BoolSetter set) {
+        return new Setting(key, kind, Editor.CHECKBOX,
                 (c, v) -> {
                     if (!isBoolean(v)) {
                         return false;
@@ -469,9 +468,8 @@ public final class KnownSettings {
                 get::get, (c, v) -> set.set(c, (Boolean) v));
     }
 
-    private static Setting color(String key, Kind kind, String label,
-                                 Function<AppConfig, Color> get, BiConsumer<AppConfig, Color> set) {
-        return new Setting(key, null, kind, label, Editor.NONE,
+    private static Setting color(String key, Kind kind, Function<AppConfig, Color> get, BiConsumer<AppConfig, Color> set) {
+        return new Setting(key, kind, Editor.NONE,
                 (c, v) -> {
                     Color parsed = isString(v) ? AppConfig.parseColorOrNull(v.getAsString()) : null;
                     if (parsed == null) {

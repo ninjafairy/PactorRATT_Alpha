@@ -39,6 +39,11 @@ public interface ModemType {
         return id();
     }
 
+    /** The file with its quick start guide, among the manuals on the web. Null when there is none. */
+    default String quickStart() {
+        return null;
+    }
+
     /** What can be set for it, in the order to show. */
     List<ModemOption<?>> options();
 

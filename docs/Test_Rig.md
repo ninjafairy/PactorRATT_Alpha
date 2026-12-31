@@ -184,7 +184,7 @@ Two correct runs never match byte for byte, so the comparison uses the commands 
 
 **Recordings from before 2026-12-24.** The program then sent a PK-232 the same fixed list at each connect. Now it reads the settings first and changes only what it has to, which depends on the TNC. So when a PK-232's recording is that old, the setup and what puts the settings back are left out of the comparison. Everything after the setup still has to match.
 
-A renamed button counts as a difference, because the button press is part of the script. Record the scenario again when a change is on purpose, in both baselines: `-Only <scenario> -SaveBaseline <folder>`.
+The button presses are part of the script, so they are compared too. **A renamed button** goes into `CaptureScript.RENAMED` with its old name. The recordings are read with the names of today, so they stay good. That was done for the new names of 2026-12-31. When a button does something else on purpose, record the scenario again, in both baselines: `-Only <scenario> -SaveBaseline <folder>`.
 
 ## In the unit tests
 
@@ -196,13 +196,13 @@ A renamed button counts as a difference, because the button press is part of the
 
 ## A random mix
 
-`-Only wander` does what the others do one at a time and in a fixed order, in a random mix for as long as you want: calls either way, text from both ends, every kind of changeover (also CHO and Seize at the same moment), FEC, cancelled calls, a modem disconnected and connected again, and all ways to end a link. After each move both stations have to agree on who sends. Each line of text has to arrive whole, once and in order, unless something was done that may lose it, and nothing from an earlier link may turn up. A round that fails is reported with all its moves, both stations are started again, and the rest goes on. The seed it prints makes the same mix again:
+`-Only wander` does what the others do one at a time and in a fixed order, in a random mix for as long as you want: calls either way, text from both ends, every kind of changeover (also one at one end and **Seize link** at the other, at the same moment), FEC, cancelled calls, a modem disconnected and connected again, and all ways to end a link. After each move both stations have to agree on who sends. Each line of text has to arrive whole, once and in order, unless something was done that may lose it, and nothing from an earlier link may turn up. A round that fails is reported with all its moves, both stations are started again, and the rest goes on. The seed it prints makes the same mix again:
 
 ```powershell
 .\testStations.ps1 -Cable -Port1 COM12 -Port2 COM13 -Modem ptc2 -Modem2 ptc2e -Only wander -Minutes 60 -Seed 7
 ```
 
-`-Only clash` presses CHO at one station and Seize at the other, from the same moment to 3 seconds apart, with and without text, for 10 minutes or as long as `-Minutes` says. Then it hands the link over once more, and it has to stay there. See [When both stations change over at once](PTC-II_Plan.md#when-both-stations-change-over-at-once).
+`-Only clash` hands the link over at one station and presses **Seize link** at the other, from the same moment to 3 seconds apart, with and without text, for 10 minutes or as long as `-Minutes` says. Then it hands the link over once more, and it has to stay there. See [When both stations change over at once](PTC-II_Plan.md#when-both-stations-change-over-at-once).
 
 ## Known firmware and the PD bug check
 
@@ -214,7 +214,7 @@ These were made for the night of 2026-12-28. They aren't part of a normal run ei
 |---|---|
 | `text-repeat` | Sends the long text in 10 links, one after the other, and counts the ones that timed out or arrived damaged |
 | `leftover-text`, `leftover-text-fec` | B aborts while A still has much to send. The next link, or the next FEC, must not get the rest |
-| `disconnect-calling`, `disconnect-fec` | **TNC → Disconnect** while A calls or sends FEC, and prints what was sent, so that you can see that it stopped first |
+| `disconnect-calling`, `disconnect-fec` | **Modem → Disconnect** while A calls or sends FEC, and prints what was sent, so that you can see that it stopped first |
 | `fec-long` | About 1,500 characters in one FEC send. With **Normal** that takes some minutes |
 
 `-Only fec-custom` needs a TNC without the bug as station A. It isn't part of a normal run and has no baseline. Simulated:

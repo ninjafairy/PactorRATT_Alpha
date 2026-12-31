@@ -128,7 +128,7 @@ class TncSetupTest {
             RecordingPrompts prompts = new RecordingPrompts(true);
             prompts.onQuestion = () -> capture.action("asked");
             assertTrue(driver.open(OwnCalls.onlyPactor("N0AAA"), options(), prompts, new RecordingListener()).connected());
-            assertEquals(List.of("confirm TNC compatibility warning: Unknown TNC fingerprint 99 01 02 C2"),
+            assertEquals(List.of("confirm Modem compatibility warning: Unknown modem fingerprint 99 01 02 C2"),
                     prompts.said);
             driver.close(false);
         }

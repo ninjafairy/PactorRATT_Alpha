@@ -21,7 +21,7 @@ public final class MacroFile {
             # Button order is the order of [groups] in this file. The group name is the button label.
             #
             # No prefix: append to Compose (not sent).
-            # >line: send that line the same way as the Send button.
+            # >line: send that line the same way as the Send button. In the FEC window it goes to Compose.
             # \\command: a command for the modem, for one that takes them (see below).
             # >> or \\\\ at the start of a line is literal Compose text.
             # Blank lines inside a group become blank Compose lines.

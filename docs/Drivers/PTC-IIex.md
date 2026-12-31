@@ -72,15 +72,15 @@ No radio is needed until step 9. Steps 1 to 8 put nothing on the air.
 
 1. With no radio connected, switch the modem on.
 2. Under **Settings → Modem…**, pick **SCS PTC-IIex (untested)** and its COM port, and save.
-3. Choose **TNC → Connect**, and say yes. If it fails, choose it once more.
-4. Press **FEC/Monitor**.
+3. Choose **Modem → Connect**, and say yes. If it fails, choose it once more.
+4. Press **Monitor (FEC)**.
 5. Type a few words in that window and press **Send FEC**.
-6. When it has stopped sending, open **TNC → Dev Tools → Debug Monitor…**.
+6. When it has stopped sending, open **Modem → Dev Tools → Debug Monitor…**.
 7. Type `#TXDELAY 9` in its Command box and press **Send**.
-8. Choose **TNC → Disconnect**.
-9. With the radio connected to the modem, choose **TNC → Connect** again.
+8. Choose **Modem → Disconnect**.
+9. With the radio connected to the modem, choose **Modem → Connect** again.
 10. Call a station that you know.
 
-Then send the newest files from **TNC → Dev Tools → Open modem log folder**. Please also say which lamps on the modem were lit after step 4. **CW / PACKET** should have been dark.
+Then send the newest files from **Modem → Dev Tools → Open modem log folder**. Please also say which lamps on the modem were lit after step 4. **CW / PACKET** should have been dark.
 
 What to look for: after step 3, `Set …, and it has that` for each setting, and the answer to `PT`. After step 5, the status going to `C.` and back. After step 8, `TXDELAY: TX-DELAY: 9`, which shows that `#` changes a setting, and then `Set TXDELAY to …` for the modem's own value.

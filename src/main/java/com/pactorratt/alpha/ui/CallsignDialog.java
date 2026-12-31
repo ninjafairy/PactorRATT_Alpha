@@ -5,14 +5,11 @@ import com.pactorratt.alpha.config.ConfigStore;
 import com.pactorratt.alpha.modem.ModemDrivers;
 
 import javax.swing.BorderFactory;
-import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
 import java.awt.Frame;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -23,7 +20,7 @@ import java.io.IOException;
  * Asks for the user's callsigns at startup while there is no Pactor Callsign, as on a new installation. PactorRATT doesn't
  * start without one.
  *
- * <p>OK saves {@code settings.json} straight away. Exit, or closing the window, returns false and the caller exits with code
+ * <p>Save writes {@code settings.json} straight away. Exit, or closing the window, returns false and the caller exits with code
  * 0, which the launcher reads as the user closing PactorRATT.
  */
 public final class CallsignDialog extends JDialog {
@@ -53,28 +50,18 @@ public final class CallsignDialog extends JDialog {
                 "What other stations see. It is filled in from the one above. "
                         + "Change it if you use another one on the air, such as N0CALL/P.");
 
-        JButton ok = new JButton("OK");
-        ok.addActionListener(e -> accept());
-        JButton exit = new JButton("Exit");
-        exit.addActionListener(e -> dispose());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttons.add(exit);
-        buttons.add(ok);
-
         setLayout(new BorderLayout());
         add(intro, BorderLayout.NORTH);
         add(form, BorderLayout.CENTER);
-        add(buttons, BorderLayout.SOUTH);
-        getRootPane().setDefaultButton(ok);
-        pack();
+        add(Look.buttons(this, null, Look.button("Save", this::accept), Look.button("Exit", this::dispose)), BorderLayout.SOUTH);
         setResizable(false);
-        setLocationRelativeTo(null);
+        Look.finish(this, null);
     }
 
     /**
-     * Sets both callsigns in {@code config} and saves them on OK.
+     * Sets both callsigns in {@code config} and saves them on Save.
      *
-     * @return true on OK, false on Exit or close
+     * @return true on Save, false on Exit or close
      */
     public static boolean ask(AppConfig config, ConfigStore store, ModemDrivers modems) {
         CallsignDialog dialog = new CallsignDialog(config, store, modems);
@@ -85,7 +72,7 @@ public final class CallsignDialog extends JDialog {
     private void accept() {
         JTextField wrong = fields.wrong();
         if (wrong != null) {
-            JOptionPane.showMessageDialog(this, fields.problem(), "Callsign", JOptionPane.WARNING_MESSAGE);
+            Popups.warn(this, "Callsign", fields.problem());
             wrong.requestFocusInWindow();
             wrong.selectAll();
             return;
@@ -94,10 +81,8 @@ public final class CallsignDialog extends JDialog {
         try {
             store.save(config);
         } catch (IOException e) {
-            JOptionPane.showMessageDialog(this,
-                    "Couldn't save settings: " + e.getMessage()
-                            + "\nPactorRATT will use your callsign now and ask again next start.",
-                    "PactorRATT", JOptionPane.WARNING_MESSAGE);
+            Popups.warn(this, "Settings not saved", "Couldn't save settings: " + e.getMessage()
+                    + "\nPactorRATT will use your callsign now and ask again next start.");
         }
         accepted = true;
         dispose();
@@ -109,7 +94,9 @@ public final class CallsignDialog extends JDialog {
         at.gridy = row * 2;
         at.anchor = GridBagConstraints.WEST;
         at.insets = new Insets(6, 0, 0, 10);
-        form.add(new JLabel(name), at);
+        JLabel label = new JLabel(name);
+        label.setLabelFor(field);
+        form.add(label, at);
         at.gridx = 1;
         at.weightx = 1;
         at.insets = new Insets(6, 0, 0, 0);

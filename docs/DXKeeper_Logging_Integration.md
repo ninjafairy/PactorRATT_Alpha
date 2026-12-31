@@ -18,7 +18,7 @@ The operator chose not to keep a second copy in PactorRATT, so the log window st
 
 | Topic | Decision |
 |---|---|
-| Choosing a logger | A dropdown in Program settings: None or DXKeeper. With None, **Log QSO** is disabled |
+| Choosing a logger | A dropdown under **Settings → Program…**: None or DXKeeper. With None, **Log QSO** is disabled |
 | Window | Each logging program gets its own, because the fields and formats are its own |
 | Fields | Call, Name, QTH, Mode, TX freq (MHz), Begin, End, Sent, Received, TX band, Power. No Entity: DXKeeper works out the country |
 | Times | Shown and typed in local time, sent in UTC |
@@ -138,7 +138,7 @@ Uploads publish the contact to outside services, and DXKeeper already has its ow
 
 | ADIF field | Source | Notes |
 |---|---|---|
-| `CALL` | Call | Upper case. ` via LONGPATH` is taken off the window's title call |
+| `CALL` | Call | Upper case. ` via long path` is taken off the window's title call |
 | `QSO_DATE`, `TIME_ON` | Begin | **UTC**, `YYYYMMDD` and `HHMMSS` |
 | `QSO_DATE_OFF`, `TIME_OFF` | End | UTC. The date is sent too, since links can cross midnight UTC |
 | `FREQ` | TX freq | **MHz**, with a period as the decimal point on every PC |
@@ -160,7 +160,7 @@ Long path and a comment were in the first design and are not sent.
 - Both are kept as a `java.time.Instant`. A time the operator doesn't edit is sent exactly, even in the hour that repeats when clocks go back.
 - A window that never had a link, such as FEC or a preview, starts with a blank Call and Begin.
 - **Log QSO** is not in `controlButtons`, so it works while receiving and after the link ends.
-- The log window has no owner window. With **Only 1 ARQ window** on, a new link closes the old ARQ window without asking, and a half-filled log window must survive that.
+- The log window has no owner window. With **Close older ARQ windows** on, a new link closes the old ARQ window without asking, and a half-filled log window must survive that.
 - It never blocks the program, so a contact in progress can go on.
 
 ## 6. Frequency
@@ -169,7 +169,7 @@ Long path and a comment were in the first design and are not sent.
 
 The field is a row of its own on the main window, `FrequencyRow` in `ui`. The rules are in the `radio` package.
 
-- The unit is a choice in Program settings, kHz or MHz. It is never guessed from the number. The value is always kept in kHz.
+- The unit is a choice under **Appearance** in the settings, kHz or MHz. It is never guessed from the number. The value is always kept in kHz.
 - The range is 1 to 500 MHz. A number typed in the wrong unit is then always out of range, so it is refused.
 - The band shows beside the field (`20M`), or a dash outside the ham bands.
 - Only a period is accepted as the decimal point. Commas are refused.

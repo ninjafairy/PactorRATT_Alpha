@@ -28,6 +28,7 @@ public final class AppConfig {
     public static final int MAX_TEXT_SIZE = 28;
     public static final int DEFAULT_BUDDY_NAME_WIDTH = 16;
     public static final int MIN_BUDDY_NAME_WIDTH = 5;
+    public static final int MAX_CQ_REPEAT = 10;
     /** No timestamp on transcript lines. */
     public static final int TIMESTAMP_OFF = 0;
     /** {@code [HH:mm] } at the start of each new transcript line. */
@@ -37,7 +38,7 @@ public final class AppConfig {
 
     // Each setting below is stored in config/settings.json through KnownSettings. A new setting
     // needs an entry there too, marked PROMPT (its default could change what goes on the air or how
-    // PactorRATT talks to the TNC) or SILENT (the default is taken quietly when it is missing).
+    // PactorRATT talks to the modem) or SILENT (the default is taken quietly when it is missing).
 
     /** For what isn't Pactor. Only some modems have one for that. */
     private String callsign = "";
@@ -50,7 +51,7 @@ public final class AppConfig {
 
     private CommitMode commitMode = CommitMode.LINE;
     private boolean listenOnStart = true;
-    /** When true, startup's last step is TNC → Connect. */
+    /** When true, startup's last step is Modem → Connect. */
     private boolean autoConnectTnc = true;
     private boolean debugLogEnabled = false;
     /** When true, a new ARQ link disposes leftover ARQ windows. A live QSO is left up. */
@@ -59,13 +60,13 @@ public final class AppConfig {
     private boolean closeFecOnArqLink = false;
     /**
      * When true, the lines that show one station calling another are left out of the FEC window.
-     * Lines already in the transcript are left as they are. The Connect list still updates.
+     * Lines already in the transcript are left as they are. The Being called list still updates.
      */
     private boolean suppressConnectFrames = true;
     /** {@link #TIMESTAMP_OFF}, {@link #TIMESTAMP_HM}, or {@link #TIMESTAMP_DATE}. */
     private int transcriptTimestamp = TIMESTAMP_OFF;
     /**
-     * When true, CHO after traffic, Canned CHO, Disc. when finished, and Canned text disc.
+     * When true, Change over when sent, Canned changeover, Disconnect when sent, and Canned disconnect
      * each send Compose, and wait until the modem has it, before their own sequence.
      */
     private boolean sendAllOnCho = true;
@@ -80,13 +81,15 @@ public final class AppConfig {
      * A stored 0 is clamped to 1. A blank canned block sends the footer once.
      */
     private int cqRepeat = 1;
-    /** Preloaded into a new ARQ window's TX buffer when the FEC Away box is checked. */
+    /** Waits to be sent in a new ARQ window when the FEC Away box is checked. */
     private String awayMsg = "";
     private Color outgoingText = DEFAULT_OUTGOING_TEXT;
     private Color incomingText = DEFAULT_INCOMING_TEXT;
-    /** Monospaced size for transcript, compose, and App TX buffer. */
+    /** Monospaced size for the transcript, Compose, and the text waiting to be sent. */
     private int textSize = DEFAULT_TEXT_SIZE;
     private int buddyNameWidth = DEFAULT_BUDDY_NAME_WIDTH;
+    /** Where the last transcript was saved, or blank. */
+    private String transcriptFolder = "";
 
     /** Last dial frequency, or null when none was ever entered. */
     private Frequency frequency;
@@ -274,8 +277,8 @@ public final class AppConfig {
     public void setCqRepeat(int cqRepeat) {
         if (cqRepeat < 1) {
             this.cqRepeat = 1;
-        } else if (cqRepeat > 10) {
-            this.cqRepeat = 10;
+        } else if (cqRepeat > MAX_CQ_REPEAT) {
+            this.cqRepeat = MAX_CQ_REPEAT;
         } else {
             this.cqRepeat = cqRepeat;
         }
@@ -295,7 +298,7 @@ public final class AppConfig {
      * A blank canned block sends the footer once. Both blank sends nothing.
      */
     public static String cqPayload(String cannedText, String footerText, int repeat) {
-        int copies = repeat < 1 ? 1 : Math.min(repeat, 10);
+        int copies = repeat < 1 ? 1 : Math.min(repeat, MAX_CQ_REPEAT);
         String canned = normalizeNewlines(cannedText);
         String footer = normalizeNewlines(footerText);
         if (canned.isBlank() && footer.isBlank()) {
@@ -444,6 +447,14 @@ public final class AppConfig {
 
     public void setLoggingProgram(LoggingProgram loggingProgram) {
         this.loggingProgram = loggingProgram == null ? LoggingProgram.NONE : loggingProgram;
+    }
+
+    public String getTranscriptFolder() {
+        return transcriptFolder;
+    }
+
+    public void setTranscriptFolder(String transcriptFolder) {
+        this.transcriptFolder = transcriptFolder == null ? "" : transcriptFolder.trim();
     }
 
     public String getLogPower() {

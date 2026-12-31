@@ -16,7 +16,7 @@ public final class FakeModem implements ModemType {
 
     public static final ModemOption<String> ADDRESS =
             ModemOption.text("address", "Network address", "").askedWhenMissing().ofConnection();
-    public static final ModemOption<Boolean> LOUD = ModemOption.onOff("loud", "Loud", false);
+    public static final ModemOption<Boolean> LOUD = ModemOption.onOff("loud", "Sound", "Loud", false);
     /** The modem keeps it until the user sets one. */
     public static final ModemOption<Integer> VOLUME = ModemOption.leftToModem("volume", "Volume");
 

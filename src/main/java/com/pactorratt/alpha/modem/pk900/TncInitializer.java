@@ -265,7 +265,7 @@ final class TncInitializer {
         TncSettings found = new TncSettings(session, debugLog, configDir);
         if (!pactor || !found.read()) {
             // Two versions of March 1993 have the same date, and one of them ("N") came without Pactor.
-            return new InitResult(Outcome.HARD_REFUSE, compat, "This TNC's firmware (" + compat.hexFingerprint()
+            return new InitResult(Outcome.HARD_REFUSE, compat, "This modem's firmware (" + compat.hexFingerprint()
                     + ") has no Pactor commands, so PactorRATT can't use it.\n"
                     + "Some firmware of 1993 was made without Pactor, with an N after the date in its startup text.",
                     session, compat.label());
@@ -285,13 +285,13 @@ final class TncInitializer {
         initFile.ensure();
         Map<String, String> init = initFile.read(problems);
         init.keySet().stream().filter(key -> !found.has(key)).forEach(key ->
-                problems.add(key + " = " + init.get(key) + ": this TNC's firmware doesn't have it."));
+                problems.add(key + " = " + init.get(key) + ": this modem's firmware doesn't have it."));
         Map<String, String> needed = needed(config);
         Map<String, String> wanted = new LinkedHashMap<>(Parameters.usual());
         wanted.putAll(needed);
         wanted.putAll(init);
         found.use(wanted).forEach((key, has) -> {
-            String problem = key + " = " + wanted.get(key) + ": the TNC didn't take it, and has " + has + ".";
+            String problem = key + " = " + wanted.get(key) + ": the modem didn't take it, and has " + has + ".";
             if (needed.containsKey(key) || init.containsKey(key)) {
                 problems.add(problem);
             } else {
@@ -305,7 +305,7 @@ final class TncInitializer {
             debugLog.info("Coded init XOY (XMIT enable on launch)");
         }
         if (!problems.isEmpty()) {
-            warnInit("TNC settings not used", "The TNC keeps its own settings for these. Those you wrote are in\n"
+            warnInit("Modem settings not used", "The modem keeps its own settings for these. Those you wrote are in\n"
                     + initFile.file() + ".\n\n" + String.join("\n", problems));
         }
         runUserCommands(session);
@@ -327,7 +327,7 @@ final class TncInitializer {
     private void setCallsigns(TncSettings found, OwnCalls own) throws IOException, InterruptedException {
         String packet = Calls.asShown(own.callsign());
         if (!packet.isEmpty() && !found.keep(Setting.CALLSIGN, packet)) {
-            warnInit("Callsign not set", "The TNC didn't take " + own.callsign() + " as its MYCALL, and has "
+            warnInit("Callsign not set", "The modem didn't take " + own.callsign() + " as its MYCALL, and has "
                     + found.now().get(Setting.CALLSIGN) + ".\n"
                     + "Pactor doesn't need it, so PactorRATT goes on.\n\n"
                     + "MYCALL can't be the same as MYMAIL or MYGATE. Give it another SSID under Settings → Program,\n"
@@ -335,7 +335,7 @@ final class TncInitializer {
         }
         if (!own.pactor().isEmpty() && !found.keep(Setting.PACTOR_CALLSIGN, own.pactor())) {
             String has = found.now().getOrDefault(Setting.PACTOR_CALLSIGN, "");
-            warnInit("Pactor Callsign not set", "The TNC didn't take " + own.pactor() + " as its MYPTCALL, and has "
+            warnInit("Pactor Callsign not set", "The modem didn't take " + own.pactor() + " as its MYPTCALL, and has "
                     + (has.isEmpty() ? "none. It uses MYCALL, " + found.now().get(Setting.CALLSIGN) + "," : has + ". It uses that")
                     + " in Pactor.\n\n"
                     + "Don't transmit with a callsign that isn't yours. Change Pactor Callsign under Settings → Program,\n"

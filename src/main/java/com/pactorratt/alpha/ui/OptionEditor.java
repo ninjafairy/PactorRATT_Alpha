@@ -1,21 +1,23 @@
 package com.pactorratt.alpha.ui;
 
-import com.fazecast.jSerialComm.SerialPort;
 import com.pactorratt.alpha.modem.ModemOption;
 
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JPanel;
+import javax.swing.JList;
 import javax.swing.JTextField;
-import java.awt.FlowLayout;
-import java.awt.GridBagConstraints;
-import java.awt.Insets;
+import java.awt.Component;
+import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
-/** The control that sets one of a modem's options, for the Modem settings and the startup prompt. */
+/** The control that sets one of a modem's options, for the settings and the startup prompt. */
 final class OptionEditor<T> {
+
+    private static final int LIST_WIDTH = 200;
 
     final ModemOption<T> option;
     private final JComponent control;
@@ -31,25 +33,12 @@ final class OptionEditor<T> {
         this.option = option;
         switch (option.kind()) {
             case COM_PORT -> {
-                JComboBox<String> ports = new JComboBox<>();
-                ports.setEditable(true);
-                try {
-                    for (SerialPort port : SerialPort.getCommPorts()) {
-                        ports.addItem(port.getSystemPortName());
-                    }
-                } catch (Throwable t) {
-                    ports.setToolTipText("Could not list serial ports. You can still type a port name (e.g. COM3).");
-                }
-                ports.setSelectedItem(value);
-                control = ports;
-                read = () -> {
-                    Object typed = ports.getEditor().getItem();
-                    return typed == null ? "" : typed.toString().trim();
-                };
+                PortList ports = new PortList((String) value);
+                control = Look.fix(ports, LIST_WIDTH);
+                read = ports::port;
             }
             case CHOICE -> {
-                JComboBox<Object> choices = new JComboBox<>(option.choices().toArray());
-                choices.setSelectedItem(value);
+                JComboBox<Object> choices = list(option.choices(), value, option::shown);
                 control = choices;
                 read = choices::getSelectedItem;
             }
@@ -70,17 +59,13 @@ final class OptionEditor<T> {
                         }
                     };
                 } else {
-                    JComboBox<Object> offered = new JComboBox<>(option.choices().toArray());
-                    if (!option.choices().contains(value)) {
-                        offered.addItem(value);
-                    }
-                    offered.setSelectedItem(value);
+                    JComboBox<Object> offered = list(option.choices(), value, option::shown);
                     control = offered;
                     read = offered::getSelectedItem;
                 }
             }
             case SWITCH -> {
-                JCheckBox box = new JCheckBox(option.label(), Boolean.TRUE.equals(value));
+                JCheckBox box = Form.check(option.beside(), Boolean.TRUE.equals(value));
                 control = box;
                 read = box::isSelected;
             }
@@ -90,11 +75,23 @@ final class OptionEditor<T> {
                 read = text::getText;
             }
         }
-        if (!option.tip().isEmpty()) {
-            control.setToolTipText(option.tip());
-        }
         // Lets a test build find it. Nothing in the program reads it.
         control.setName(option.key());
+    }
+
+    private static JComboBox<Object> list(List<?> choices, Object value, Function<Object, String> shown) {
+        JComboBox<Object> list = new JComboBox<>(choices.toArray());
+        if (!choices.contains(value)) {
+            list.addItem(value);
+        }
+        list.setSelectedItem(value);
+        list.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> in, Object value, int index, boolean selected, boolean focus) {
+                return super.getListCellRendererComponent(in, shown.apply(value), index, selected, focus);
+            }
+        });
+        return Look.fix(list, LIST_WIDTH);
     }
 
     /** Safe, because each control above gives its option's own type. */
@@ -103,32 +100,13 @@ final class OptionEditor<T> {
         return (T) read.get();
     }
 
-    /** Adds the option as row {@code y} of a two-column grid. */
-    void addTo(JPanel grid, int y) {
-        GridBagConstraints at = new GridBagConstraints();
-        at.gridy = y;
-        at.anchor = GridBagConstraints.WEST;
-        at.insets = new Insets(4, 0, 4, 10);
-        if (control instanceof JCheckBox) {
-            at.gridwidth = 2;
-            grid.add(control, at);
-            return;
+    /** Adds the option as the next row. */
+    void addTo(Form form) {
+        String tip = option.tip().isEmpty() ? null : option.tip();
+        if (option.beside().isEmpty() || control instanceof JCheckBox) {
+            form.row(option.label(), tip, control);
+        } else {
+            form.row(option.label(), tip, control, new JLabel(option.beside()));
         }
-        JLabel label = new JLabel(option.label());
-        label.setToolTipText(control.getToolTipText());
-        grid.add(label, at);
-        at.gridx = 1;
-        at.weightx = 1;
-        at.insets = new Insets(4, 0, 4, 0);
-        if (control instanceof JComboBox) {
-            // As wide as the widest. A short value doesn't fit in the width a combo box asks for.
-            at.fill = GridBagConstraints.HORIZONTAL;
-            grid.add(control, at);
-            return;
-        }
-        // At its own width, not stretched across the row.
-        JPanel holder = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        holder.add(control);
-        grid.add(holder, at);
     }
 }

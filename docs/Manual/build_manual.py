@@ -307,8 +307,6 @@ def inline(text: str, mono_size: float = 9.5, body_size: float = 11) -> str:
         out.append(escape(text[pos : match.start()]))
         if match.group(1) is not None:
             code = escape(match.group(1))
-            if len(match.group(1)) > 42:
-                code = code.replace("/", "/&#8203;").replace("\\", "\\&#8203;")
             out.append(f'<font name="{F["mono"]}" size="{mono_size}">{code}</font>')
         elif match.group(2) is not None:
             out.append("<b>" + inline(match.group(2), mono_size, body_size) + "</b>")
@@ -333,6 +331,7 @@ def make_styles() -> dict:
         alignment=TA_LEFT,
         spaceBefore=0,
         spaceAfter=8,
+        allowWidows=0,
     )
     return {
         "body": body,
@@ -771,7 +770,7 @@ def draw_cover(c, doc, meta):
         "3  How the pieces fit",
         "4  Install",
         "5  First start",
-        "6  Connecting the TNC",
+        "6  Connecting the modem",
         "7  Daily operation",
         "8  Settings",
         "9  Screens and controls",
@@ -876,12 +875,30 @@ def is_separator(cells: list[str]) -> bool:
     return all(re.fullmatch(r":?-{3,}:?", cell.replace(" ", "")) for cell in cells)
 
 
+def least_width(cell) -> float:
+    """All of a short text on one line, and no word of a longer one cut in two."""
+    whole = sum(pdfmetrics.stringWidth(part.text, part.fontName, part.fontSize) for part in cell.frags)
+    return whole if whole <= 84 else cell.minWidth()
+
+
+def fit_words(col_w: list[float], data: list) -> list[float]:
+    """A column that is too narrow for what is in it gets room from the others."""
+    padding = 9
+    need = [max(least_width(row[i]) for row in data) + padding for i in range(len(col_w))]
+    missing = sum(max(0, n - w) for n, w in zip(need, col_w))
+    spare = sum(max(0, w - n) for n, w in zip(need, col_w))
+    if missing == 0 or missing > spare:
+        return col_w
+    return [n if w < n else w - (w - n) * missing / spare for n, w in zip(need, col_w)]
+
+
 def make_table(rows: list[list[str]], widths, styles, total_width: float):
     mono = F["mono"]
     header = []
     body_rows = []
     for col in rows[0]:
-        header.append(Paragraph(escape(col), styles["cell_h"]))
+        # All of it is bold already.
+        header.append(Paragraph(escape(col.replace("**", "")), styles["cell_h"]))
     for row in rows[1:]:
         body_rows.append(
             [Paragraph(inline(cell, 8, 9), styles["cell"]) for cell in row]
@@ -904,6 +921,7 @@ def make_table(rows: list[list[str]], widths, styles, total_width: float):
             scores.append(score)
         scale = sum(scores) or 1
         col_w = [total_width * s / scale for s in scores]
+    col_w = fit_words(col_w, data)
     # Keep the sum exact.
     col_w[-1] = total_width - sum(col_w[:-1])
     table = Table(data, colWidths=col_w, repeatRows=1)
@@ -1176,6 +1194,9 @@ def parse_markdown(text: str, styles) -> list:
                     break
                 para.append(nxt)
                 i += 1
+            if para[-1].endswith(":") and not (flow and isinstance(flow[-1], Heading)):
+                # What it announces starts on the same page. A heading above has seen to that already.
+                flow.append(CondPageBreak(84))
             flow.append(Paragraph(inline(" ".join(para), mono_size), styles["body"]))
         return flow, i
 
@@ -1199,13 +1220,14 @@ def build(qa: bool = False) -> None:
     story = [
         NextPageTemplate("body"),
         PageBreak(),
+        # Shows nothing. At the end it would get an empty page when the last one is full.
+        sync,
         Paragraph("Contents", styles["contents"]),
         AccentRule(),
         Spacer(1, 4),
         toc,
     ]
     story.extend(body)
-    story.append(sync)
 
     frame = Frame(
         LEFT,
@@ -1261,19 +1283,19 @@ def check_text(path: Path) -> None:
         text.append(page.extract_text() or "")
     blob = "\n".join(text)
     required = [
-        "Begin ARQ",
-        "FEC/Monitor",
+        "Call (ARQ)",
+        "Monitor (FEC)",
         "settings.json",
         "9600",
         "File",
         "Exit",
         "Save transcript",
-        "Dont break my stuff",
+        "break my stuff",
         "Risk it for the Biscuit",
-        "Disc. when finished",
+        "Disconnect when sent",
         "Version",
-        "Longpath?",
-        "Pactor call:",
+        "Long path",
+        "Being called",
         "Contents",
         "Operator Manual",
     ]
