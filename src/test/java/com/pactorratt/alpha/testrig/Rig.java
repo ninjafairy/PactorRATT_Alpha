@@ -174,6 +174,9 @@ final class Rig {
         }
     }
 
+    /** In mV peak to peak, to find the lowest level that works. Without it, a PTC sends with its own. */
+    private static final String PTC_LEVEL = System.getenv("PTC_LEVEL");
+
     private void writeSettings(Station s, String port, Setup setup) throws IOException {
         ConfigStore store = new ConfigStore(s.folder, ModemDrivers.builtIn(() -> null));
         AppConfig config = new AppConfig();
@@ -185,6 +188,9 @@ final class Rig {
         reachedOn(setup.badPort() ? NO_SUCH_PORT : port, kind, modem);
         if (kind.isAea()) {
             set(kind.type, modem, Pk232Modem.XMIT_ENABLE_ON_LAUNCH.key(), setup.xmitEnable());
+        }
+        if (PTC_LEVEL != null && kind.id.matches("ptc.*|dragon")) {
+            set(kind.type, modem, "fskLevel", Integer.valueOf(PTC_LEVEL));
         }
         config.setCommitMode(CommitMode.LINE);
         config.setListenOnStart(false);

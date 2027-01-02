@@ -236,9 +236,12 @@ final class TryScenarios {
     }
 
     private static List<String> backup(Rig r, Station s) throws IOException {
-        Path folder = ConfigStore.configDir(s.folder).resolve("modems").resolve((s == r.a ? r.modemA : r.modemB).type.folder());
+        Kind modem = s == r.a ? r.modemA : r.modemB;
+        Path folder = ConfigStore.configDir(s.folder).resolve("modems").resolve(modem.type.folder());
         return Files.readAllLines(folder.resolve("settings-backup.1"), StandardCharsets.UTF_8).stream()
-                .filter(line -> !line.startsWith("#")).toList();
+                .filter(line -> !line.startsWith("#"))
+                // A PK-232 and a PK-900 keep the callsigns that PactorRATT set.
+                .filter(line -> !modem.isAea() || !line.matches("MY(PT)?CALL\\b.*")).toList();
     }
 
     private static void bothLinked(Rig r) {

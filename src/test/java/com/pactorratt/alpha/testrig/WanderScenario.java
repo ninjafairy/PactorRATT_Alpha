@@ -31,14 +31,29 @@ final class WanderScenario {
     private static final String LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzeeeeetttaaooiinn0123456789    .,?/-+=()";
 
     /** One line of text, and whether it has to arrive. */
-    private static final class Line {
+    static final class Line {
         final String tag;
         final String text;
+        private final Pattern shown;
         boolean mayGetLost;
 
         Line(String tag, String text) {
             this.tag = tag;
             this.text = text;
+            // A PK-232 breaks a line after 71 characters (ACRRTTY), mostly in the place of a space.
+            this.shown = Pattern.compile(text.chars()
+                    .mapToObj(c -> c == ' ' ? "(?: \\n?|\\n)" : Pattern.quote(String.valueOf((char) c)) + "\\n?")
+                    .collect(Collectors.joining()));
+        }
+
+        /** @return where it is in what a window shows, or -1 */
+        int in(String transcript, int from) {
+            Matcher found = shown.matcher(transcript);
+            return from <= transcript.length() && found.find(from) ? found.start() : -1;
+        }
+
+        boolean isIn(String transcript) {
+            return in(transcript, 0) >= 0;
         }
     }
 
@@ -153,7 +168,7 @@ final class WanderScenario {
         from.waitFor("end of FEC", r.secs(30, 300), state -> !state.flag("fecSending"));
         if (!aborted) {
             to.waitFor("the FEC text", r.secs(20, 60), state -> sent.stream()
-                    .allMatch(line -> state.field("fec", "transcript").contains(line.text)));
+                    .allMatch(line -> line.isIn(state.field("fec", "transcript"))));
         }
     }
 
@@ -334,7 +349,7 @@ final class WanderScenario {
 
     private void losesWhatIsLeft(Station s) {
         String there = other(s).state().field("arq", "transcript");
-        from(s).stream().filter(line -> !there.contains(line.text)).forEach(line -> line.mayGetLost = true);
+        from(s).stream().filter(line -> !line.isIn(there)).forEach(line -> line.mayGetLost = true);
     }
 
     private void allArrived(Station to, List<Line> sent) {
@@ -344,14 +359,14 @@ final class WanderScenario {
     /** Whole, once and in order, and nothing from another link. */
     private void arrived(Station to, List<Line> sent, int seconds) {
         String got = to.waitFor("all text from the other station", seconds, state -> sent.stream()
-                .allMatch(line -> line.mayGetLost || state.field("arq", "transcript").contains(line.text)))
+                .allMatch(line -> line.mayGetLost || line.isIn(state.field("arq", "transcript"))))
                 .field("arq", "transcript");
         int last = -1;
         for (Line line : sent) {
-            int at = got.indexOf(line.text);
+            int at = line.in(got, 0);
             if (at >= 0) {
                 Rig.check(at > last, to.name + " got " + line.tag + " too early");
-                Rig.check(got.indexOf(line.text, at + 1) < 0, to.name + " got " + line.tag + " twice");
+                Rig.check(line.in(got, at + 1) < 0, to.name + " got " + line.tag + " twice");
                 last = at;
             }
         }

@@ -223,6 +223,11 @@ final class WindowDriver {
         return state;
     }
 
+    /** What it shows. On Windows, a text pane gives \r\n for each line end. */
+    static String text(JTextComponent t) {
+        return t.getText().replace("\r", "");
+    }
+
     private JsonObject describe(Window w) {
         JsonObject out = new JsonObject();
         out.addProperty("kind", kind(w));
@@ -237,7 +242,7 @@ final class WindowDriver {
                                 + (b.isVisible() ? "" : ",hidden"));
             } else if (c instanceof JTextComponent t) {
                 if (t.getName() != null) {
-                    fields.addProperty(t.getName(), t.getText());
+                    fields.addProperty(t.getName(), text(t));
                 } else {
                     labels.add(t.getText());
                 }

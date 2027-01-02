@@ -98,7 +98,7 @@ Over the cable, one at a time, with a link and some text both ways:
 | `UCMD 0` at 1, `PTHUFF` 1 | 37 s, unharmed |
 | `ARQTMO` at 20 | The call to N0ZZZ ends after 20 s |
 
-Not done: `PTHUFF` 1 with the PTC-II, `PTROUND` and `AAB`. The last two are scenarios now, `try-ptround` and `try-aab`: [What has to be tried](Settings_Locks_Plan.md#what-has-to-be-tried).
+The rest was done later, all with the expected result: `PTROUND` (`try-ptround`) [with two PK-232s](Live_Test_Plan.md#pk-232-with-pk-232-2026-12-29), and `PTHUFF` 1 and `AAB` (`try-aab`) [with the PTC-II](Live_Test_Plan.md#pk-232-with-ptc-ii-2027-01-01).
 
 ## 5. Left over: a PTC-IIe that another program left in Packet
 

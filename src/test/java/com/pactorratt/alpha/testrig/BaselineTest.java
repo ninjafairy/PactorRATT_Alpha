@@ -47,14 +47,15 @@ class BaselineTest {
     Path folder;
 
     /**
-     * Only what a TNC doesn't have already is set, and the two in the recordings had their factory values. A simulated one
+     * Only what a TNC doesn't have already is set, and the two in the recordings had their factory values, except for
+     * the callsigns, which stay in the TNC. A simulated one
      * has to end up with the same, and with the rest of what Pactor needs.
      */
     @Test
     void aConnectSetsWhatItDidInTheRecordings() throws Exception {
         for (String recording : List.of("pk232-baseline/connect-A.txt", "pk232-baseline-swapped/connect-A.txt")) {
             List<String> script = CaptureScript.of(Files.readString(RESOURCES.resolve(recording)), "N0AAA", "N0BBB");
-            for (String set : List.of("cmd HPN", "cmd Mf{A}", "cmd PH1", "cmd AA80", "cmd UB10 Y")) {
+            for (String set : List.of("cmd HPN", "cmd PH1", "cmd AA80", "cmd UB10 Y")) {
                 assertTrue(script.contains(set), recording + " has no " + set);
             }
         }
@@ -95,7 +96,7 @@ class BaselineTest {
                     linkUps += LinkMessageParser.connectedPeer(frame) == null ? 0 : 1;
                 }
             }
-            long windows = recording.getValue().lines().filter(l -> l.contains(" UI opened: PtR ARQ")).count();
+            long windows = recording.getValue().lines().filter(l -> l.matches("\\S+ UI opened: (PtR ARQ .*|\\S+ \u2014 ARQ \u2014 .*)")).count();
             assertEquals(windows, linkUps, name + ": one ARQ window for each link");
         }
         assertTrue(frames > 1000, "only " + frames + " frames");

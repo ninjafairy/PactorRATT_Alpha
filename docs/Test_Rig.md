@@ -58,7 +58,7 @@ There are two baselines, so each TNC had a turn as station A, which does most of
 | `pk232-baseline` | v7.0a | v7.2 |
 | `pk232-baseline-swapped` | v7.2 | v7.0a |
 
-Without the TNCs at hand, compare a simulated run with the same real baseline. That catches a changed command, but not a TNC that reacts differently to it. The recordings are from before 2026-12-30, when PactorRATT still put the TNC's own `MYPTCALL` back. So seven scenarios that connect or disconnect are without `Mf` now ([which](Live_Test_Plan.md#1-pk-232-with-pk-232)):
+Without the TNCs at hand, compare a simulated run with the same real baseline. That catches a changed command, but not a TNC that reacts differently to it. The seven scenarios that connect or disconnect were recorded again on 2027-01-01, because the callsigns stay in the TNC now and `Mf` isn't sent any more:
 
 ```powershell
 .\testStations.ps1 -Sim -Compare src\test\resources\pk232-baseline
@@ -96,6 +96,8 @@ With simulated PTCs, 30 of the 35 match. `connect`, `connect-cancel`, `program-e
 ```
 
 **A PK-232 or PK-900 with an SCS modem:** the SCS one gets `TONES` 1 in its init file. With `TONES` 4, which the driver sets otherwise, it is 710 Hz lower, and over a cable there is no dial to make up for that.
+
+**How loud an SCS modem sends:** as loud as it does by itself. The environment variable `PTC_LEVEL` sets another level for the run, in mV peak to peak, such as `$env:PTC_LEVEL = 30`. The modem gets its own back at disconnect.
 
 ## The modems nobody has tried yet
 

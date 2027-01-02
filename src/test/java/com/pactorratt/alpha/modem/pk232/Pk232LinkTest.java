@@ -227,12 +227,14 @@ class Pk232LinkTest {
                     }
                 } else if (part[2].startsWith("opened: PtR ARQ")) {
                     shownLinks.add("up " + part[2].split(" \u2014 ", 2)[1]);
+                } else if (part[2].matches("opened: \\S+ \u2014 ARQ \u2014 .*")) {
+                    shownLinks.add("up " + part[2].split(" ")[1]);
                 } else if (part[2].contains("notice: ARQ ended \u2014 ")) {
                     shownLinks.add("down " + part[2].split(" \u2014 ", 2)[1].replaceAll("\\.$", ""));
                 } else if (part[2].contains("linkStatus: ")) {
                     shownActivity.add(part[2].split(": ", 2)[1]);
-                } else if (part[2].contains("role: I")) {
-                    shownRoles.add(part[2].split(": ", 2)[1].substring(0, 3));
+                } else if (part[2].matches(".*role: .*(ISS|IRS).*")) {
+                    shownRoles.add(part[2].contains("ISS") ? "ISS" : "IRS");
                 }
             }
             decoder.stop();

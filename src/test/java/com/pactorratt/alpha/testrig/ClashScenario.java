@@ -52,7 +52,7 @@ final class ClashScenario {
                     what += ", too late for that";
                 }
                 Station has = who(r, r.secs(20, 200), r.secs(1, 5));
-                boolean cutOff = has == takes && withText && !takes.state().field("arq", "transcript").contains(text);
+                boolean cutOff = has == takes && withText && !shows(takes.state(), text);
                 what += ": " + has.name + " sends" + (cutOff ? ", text cut off" : "");
                 Station next = has == r.a ? r.b : r.a;
                 press(has, "Change over when sent");
@@ -63,7 +63,7 @@ final class ClashScenario {
                     Rig.check(stays == next, "the link went straight back to " + stays.name);
                 }
                 if (withText) {
-                    takes.waitFor("the text", r.secs(20, 90), s -> s.field("arq", "transcript").contains(text));
+                    takes.waitFor("the text", r.secs(20, 90), s -> shows(s, text));
                 }
                 System.out.println("      " + what);
             } catch (Station.Failed e) {
@@ -79,6 +79,14 @@ final class ClashScenario {
         System.out.println("      " + times + " times");
         r.hangUp(who(r, r.secs(20, 200), 1));
         Rig.check(problems.isEmpty(), problems.size() + " of " + times + " failed: " + problems);
+    }
+
+    /**
+     * At a slow speed the text comes in pieces, and the link can be taken in the middle. The window starts a new line for the
+     * station's own text then, so the rest is on the next one.
+     */
+    private static boolean shows(State state, String text) {
+        return state.field("arq", "transcript").replace("\n", "").contains(text);
     }
 
     private static void press(Station s, String button) {

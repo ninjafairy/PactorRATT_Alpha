@@ -218,6 +218,8 @@ Found on 2026-12-30 with a random mix of everything, on both PTCs, and in all se
 
 How it knows that nothing else is left: the third number of `L` counts what waits in the buffer, so a lone `%Q` is 1. Text that is on its way isn't in that number, so `%T`, the characters confirmed in this link, has to match what was sent as well. The callsign of a station that called counts in `%T`, two more than its length. When the numbers don't fit, nothing is thrown away: the rest of the text goes out at the next turn, and the changeover after it. With `CMSG`, `BOX` or `REMOTE` on, the modem sends text of its own, so then nothing is taken out either.
 
+**The count has to wait for the last text.** When a turn with text left begins, the buffer can be empty while the status still shows the other station as sending, and the rest of the text is only on its way. Until 2027-01-01 the drivers took that as "all confirmed" and noted a `%T` that was too low. If a later text was then cut off with exactly as many characters missing, they would have thrown its end away with `%C`. On real modems the wrong count came up 12 times in one night, and no text was lost. Now, once text has stayed in the modem, the count is left alone until this station is shown as sending again.
+
 The other station can have any program, or none, so the second one can happen with any PTC at the other end.
 
 ## 5. Finish

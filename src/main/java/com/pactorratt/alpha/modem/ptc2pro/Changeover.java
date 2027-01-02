@@ -47,6 +47,8 @@ final class Changeover {
     /** The same, before the text that is just being given to it. */
     private long start = UNKNOWN;
     private boolean receiving;
+    /** The other station took the link while there was something left, which stayed in the modem. */
+    private boolean held;
     private long looked;
     private long quietSince;
     private long quietAt = UNKNOWN;
@@ -110,10 +112,12 @@ final class Changeover {
             text = false;
             confirmed = UNKNOWN;
             receiving = false;
+            held = false;
             return;
         }
         boolean turned = receiving != (state.role() == Role.IRS);
         receiving = state.role() == Role.IRS;
+        held &= receiving;
         long now = System.nanoTime() / 1_000_000;
         if (!waiting || !turned && now - looked < LOOK_MS) {
             return;
@@ -131,18 +135,24 @@ final class Changeover {
 
     private void takeOut(int left) throws IOException, InterruptedException {
         if (left == 0) {
-            // It had its turn, so all the text before it is confirmed.
             waiting = false;
-            confirmed = confirmed();
-            text = false;
+            if (!held) {
+                // It had its turn, so all the text before it is confirmed.
+                confirmed = confirmed();
+                text = false;
+            }
+            // Otherwise its turn is only beginning. The buffer is empty before the status shows that, and the text is still
+            // on its way, so what is confirmed now isn't all of it.
         } else if (left == 1 && !sendsByItself.getAsBoolean()
                 && (dumped || !text || confirmed != UNKNOWN && confirmed == confirmed())) {
             debugLog.info("The other station took the link before it was handed over. That is taken out of the modem's buffer,"
                     + " or it would hand the link back the next time");
             host.command(channel, "%C");
             waiting = false;
+        } else {
+            // There is text left. It goes out at the next turn, and the changeover after it.
+            held = true;
         }
-        // Otherwise there is text left. It goes out at the next turn, and the changeover after it.
     }
 
     private void handOverAgain(int left, Activity does, long now) throws IOException, InterruptedException {

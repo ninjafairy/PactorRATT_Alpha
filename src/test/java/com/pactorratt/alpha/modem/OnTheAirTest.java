@@ -101,6 +101,64 @@ class OnTheAirTest {
         assertEquals(2, count("abort LINK"));
     }
 
+    // ---- text around a changeover
+
+    /** The last of it can come after the turn has changed. On 2027-01-01 a PK-232 gave K, the changeover, then KK. */
+    @Test
+    void aChangeoverDoesNotBreakTheOtherStationsLine() throws Exception {
+        ConnectionWindow arq = link("N0BBB");
+        fake.listener.stateChanged(turn(LinkState.Role.IRS));
+        fake.listener.textReceived("K");
+        fake.listener.stateChanged(turn(LinkState.Role.ISS));
+        await(arq::isIss);
+        fake.listener.textReceived("KK\r\n");
+        await(() -> shown(arq).contains("KKK\n"));
+
+        typeAndSend(arq, "my turn");
+        await(() -> shown(arq).contains("KKK\nmy turn\n"));
+    }
+
+    /** The same with own text that waited. On 2027-01-01 it was shown in the middle of the other station's line. */
+    @Test
+    void textThatWaitedComesAfterTheEndOfTheOtherStationsLine() throws Exception {
+        ConnectionWindow arq = link("N0BBB");
+        fake.listener.stateChanged(turn(LinkState.Role.IRS));
+        fake.listener.textReceived("over to ");
+        typeAndSend(arq, "thanks");
+        fake.listener.stateChanged(turn(LinkState.Role.ISS));
+        await(() -> shown(arq).contains("over to \nthanks\n"));
+        fake.listener.textReceived("yo");
+        fake.listener.textReceived("u\r\n");
+        await(() -> shown(arq).endsWith("over to you\nthanks\n"));
+        await(() -> count("text thanks") == 1);
+    }
+
+    /** The other station took the link back, so its text comes after what was shown. */
+    @Test
+    void textAfterTheNextChangeoverStaysBelowTheOwnText() throws Exception {
+        ConnectionWindow arq = link("N0BBB");
+        fake.listener.stateChanged(turn(LinkState.Role.IRS));
+        fake.listener.textReceived("over\r\n");
+        typeAndSend(arq, "thanks");
+        fake.listener.stateChanged(turn(LinkState.Role.ISS));
+        await(() -> shown(arq).endsWith("over\nthanks\n"));
+        fake.listener.stateChanged(turn(LinkState.Role.IRS));
+        fake.listener.textReceived("one more thing\r\n");
+        await(() -> shown(arq).endsWith("over\nthanks\none more thing\n"));
+    }
+
+    /** What this station sends still begins on a line of its own. */
+    @Test
+    void ownTextDoesNotGoOnInTheOtherStationsLine() throws Exception {
+        ConnectionWindow arq = link("N0BBB");
+        fake.listener.stateChanged(turn(LinkState.Role.IRS));
+        fake.listener.textReceived("over to you");
+        fake.listener.stateChanged(turn(LinkState.Role.ISS));
+        await(arq::isIss);
+        typeAndSend(arq, "thanks");
+        await(() -> shown(arq).contains("over to you\nthanks\n"));
+    }
+
     // ---- a call that nobody answers
 
     /** An SCS modem still sends its callsign in Morse then, and a new call would go wrong. */
@@ -404,6 +462,23 @@ class OnTheAirTest {
         fake.listener.linkUp(peer, false);
         await(app::hasActiveArq);
         return app.activeArqWindow();
+    }
+
+    private static void typeAndSend(ConnectionWindow window, String text) throws Exception {
+        onEdt(() -> {
+            text(window, "compose").setText(text);
+            button(window, "Send").doClick(0);
+            return null;
+        });
+    }
+
+    /** The transcript, with the line ends that Windows adds taken out. */
+    private static String shown(ConnectionWindow window) {
+        return text(window, "transcript").getText().replace("\r", "");
+    }
+
+    private static LinkState turn(LinkState.Role role) {
+        return new LinkState(LinkState.Mode.ARQ, "Pactor ARQ", role, LinkState.Activity.IDLE, null);
     }
 
     private ConnectionWindow fecWindow() throws Exception {

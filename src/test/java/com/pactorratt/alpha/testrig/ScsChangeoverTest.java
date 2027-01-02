@@ -198,6 +198,36 @@ class ScsChangeoverTest {
         assertEquals(List.of("text 101", "%Q"), modem.commands);
     }
 
+    /**
+     * At its next turn the modem's buffer is empty before the status shows that it sends. What is on its way then isn't
+     * confirmed yet. Counting it as confirmed made the next text look finished too early (real PTCs, 2027-01-01).
+     */
+    @ParameterizedTest
+    @EnumSource
+    void norWhenItIsCutOffTwice(Kind kind) throws Exception {
+        link(kind);
+        modem.showsTurnLateMs = 1_500;
+        for (int i = 1; i <= 2; i++) {
+            int before = got.length();
+            driver.sendThenChangeover(TEXT);
+            await(() -> got.length() > before);
+            modem.sendsNothing = true;
+            other("SEIZE");
+            await(() -> role() == Role.IRS);
+            Thread.sleep(A_WHILE_MS);
+            assertTrue(got.length() < before + TEXT.length(), "Too late to cut it off");
+            modem.sendsNothing = false;
+            other("OVER");
+            int turn = i;
+            await(() -> turns == turn);
+            await(() -> role() == Role.IRS);
+            assertEquals((TEXT + "\r").repeat(i), got.toString());
+            other("OVER");
+            await(() -> role() == Role.ISS);
+        }
+        assertEquals(List.of("text 101", "%Q", "text 101", "%Q"), modem.commands);
+    }
+
     /** Typed ahead, after the text before the changeover was thrown away. */
     @ParameterizedTest
     @EnumSource

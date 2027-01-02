@@ -39,3 +39,24 @@ The Pactor sender’s only read of `$8E56` is at `$4B44` in the high-EPROM `$400
 `PK` and `MM` refuse writes below `$8000`, and `$5480` is ROM with no RAM vector, so Host software cannot patch the parser. Writing the spinner value to `$8E56` and `$8AD9` from the PD start lab, including immediately before `PD` and again as soon as its ack returned, did not change key-down time. The airtime still followed bare `PD` as two repeats and any arguments as one. Correcting `x` for every Host program takes a ROM change.
 
 **What the program does about it.** It checks each new firmware fingerprint once, at connect (`Pk232ModemDriver.learnFec`): `PD1,3` and 32 random characters, timed from Traffic to Idle, with XMITOK and compression off. 3.5 to 4.5 s is the bug, 11 to 13 s is not. On v7.0a and v7.2 it took 4.02 to 4.03 s, the same with XMITOK on and off. The result is kept in `config/pk232-pd-check.txt`. With the bug, only `PD`, `PD1,1` and `PD2,2` are offered, because an equal pair does what it says. Patched firmware with a date of its own gets a check of its own, and then every `PD n,x`. Patched firmware that kept the old date shares the fingerprint, and so the saved result, of the unpatched one. The PD bug check in Dev Tools replaces that result. Either way round a wrong result does little harm: Custom is missing, or its messages go out once instead of `x` times.
+
+## A called station loses text when the other one takes the link
+
+**Won't be fixed by itself** (decided 2027-01-01). It gets covered by the planned "as sent" coloring of the transcript.
+
+**What happens:** the other station presses **Seize link**, and a PK-232 that was called loses the text that was about to go out. Up to 79 characters were missing in the tests, and short text is lost completely. What waits behind it still goes out at the next turn. A PK-232 that made the call keeps all of it.
+
+**Nobody is told.** The window shows the text as sent, and the other station sees a gap, or nothing.
+
+**Seen on** both firmwares, 7.0a and 7.2, in 19 of 19 tries on 2027-01-01 over an audio cable. The station that had called kept its text in 16 of 16. PactorRATT sent no `TC`. [The tests](Live_Test_Plan.md#pk-232-with-pk-232-2027-01-01) have the details.
+
+**Only when the link is taken.** Ordinary changeovers lost nothing. `AG` (`ACHG`) is sent by the station that takes the link, not by the one that loses text. PactorRATT sends it for **Seize link**, and when the receiving station disconnects, where the rest of the text is lost anyway. On the link it is a break-in, so a PTC with `%I` causes the same: in the night to 2027-01-02, a called PK-232 lost text in 3 of 3 tries against a PTC-II. Once it was only the last two characters. The PTC-II itself never lost any, called or calling, and a PK-232 that had called the PTC-II kept its text too ([the tests](Live_Test_Plan.md#pk-232-with-ptc-ii-2027-01-01)). So with a PTC at the other end, only the called PK-232 has this.
+
+**Likely cause, not proven:** the TNC has already moved that text from its buffer to the next block. A caller keeps the block, a called station throws it away.
+
+**What the coloring has to do about it:**
+
+| Modem | What reports sent text | Enough by itself? |
+|---|---|---|
+| PK-232 | `EAS` on. [The Pactor chapter](Pactor_Chapter.md#echoing-transmitted-characters-as-sent-eas) says that it echoes characters the first time they are sent, not when they are confirmed. On two TNCs the echo came about a second before the other station had the text | **Probably not.** The lost text may be echoed too, and would then get the color of sent text. So when the link is taken from a called station, the last echoed text has to count as not confirmed. Not tried: run `clash` with `EAS` on first |
+| PTC | `%M1` after the start of Hostmode. The "delayed echo" comes with code byte 8, once the other station has confirmed the text (SCS manual 4.0, 10.4.32) | Yes, by the manual. Not tried on a modem. `%T` gives only the number of confirmed characters |

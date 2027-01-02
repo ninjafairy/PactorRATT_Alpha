@@ -214,7 +214,9 @@ $all = switch ($Setup) {
         @{ Name = "Settings that wait for a try, both ways round"; Do = {
                 Invoke-Scenarios 1 @{ Only = $tries }
                 Invoke-Scenarios 2 @{ Only = $tries } } }
-        @{ Name = "A random mix, half an hour each way round, and changeovers that clash"; Do = { Invoke-Wander } }
+        @{ Name = "A random mix, half an hour each way round, and changeovers that clash, both ways round"; Do = {
+                Invoke-Wander
+                Invoke-Scenarios 2 @{ Only = "clash"; Minutes = 15 } } }
     }
     "ptc" {
         @{ Name = "Each PTC by itself: settings, crash, FEC, calls, MAXERR 255"; Do = { Invoke-Alone } }
@@ -236,6 +238,11 @@ $all = switch ($Setup) {
                 Set-PtcMode "PR"
                 try { Invoke-Scenarios 2 @{ Only = "call-incoming", "call-answered" } } finally { Set-PtcMode "PT" } } }
         @{ Name = "A random mix, half an hour each way round, and changeovers that clash"; Do = { Invoke-Wander } }
+        @{ Name = "What was left over on 2026-12-30: all on-air reports, the long text in 10 links, and clashes the other way round"; Do = {
+                Invoke-Scenarios 1 @{ Only = "on-air-listening", "on-air-frequency", "on-air-cq", "on-air-status", "on-air-link", "on-air-qrt",
+                    "on-air-exit-linked", "on-air-settings", "on-air-server-down", "five-minutes-link", "five-minutes-cq" }
+                Invoke-Scenarios 1 @{ Only = "text-repeat" }
+                Invoke-Scenarios 2 @{ Only = "clash"; Minutes = 15 } } }
     }
     "mixed" {
         @{ Name = "The first link between a PK-232 and a PTC-II, with compressed text"; Stop = $true; Do = {
@@ -245,7 +252,9 @@ $all = switch ($Setup) {
                 Invoke-Scenarios 2 @{ Only = $links } } }
         @{ Name = "The PK-232's answerback, asked for by the PTC"; Do = {
                 Invoke-Scenarios 1 @{ Only = "try-aab" } } }
-        @{ Name = "A random mix, half an hour each way round, and changeovers that clash"; Do = { Invoke-Wander } }
+        @{ Name = "A random mix, half an hour each way round, and changeovers that clash, both ways round"; Do = {
+                Invoke-Wander
+                Invoke-Scenarios 2 @{ Only = "clash"; Minutes = 15 } } }
     }
 }
 $all = @($all)

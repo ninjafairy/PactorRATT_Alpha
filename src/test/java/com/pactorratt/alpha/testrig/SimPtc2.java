@@ -120,6 +120,11 @@ final class SimPtc2 extends TestLink {
     /** How often the other station's modem hands the link back within the same exchange, which its status never shows. */
     volatile int comesStraightBack;
     /**
+     * How long a new turn takes to show. Real ones say that they are receiving for up to a second more, while their buffer is
+     * already empty and the text is still on its way.
+     */
+    volatile int showsTurnLateMs;
+    /**
      * What it hears of others while it is at its prompt with {@code LISTEN} on, such as {@code "[CONNECT FRAME:  N0ZZZ]"}. A real
      * one shows it at any moment (2026-12-29). Here it comes in one piece with a prompt, and then right after one.
      */
@@ -180,6 +185,7 @@ final class SimPtc2 extends TestLink {
     private String lastPeer = "N0ZZZ";
     private boolean seize;
     private long receivingSince;
+    private long turnShows;
     private long linkEnds;
     private long lastHeard;
     private long nextSend;
@@ -693,7 +699,11 @@ final class SimPtc2 extends TestLink {
         if (disguised && (calling != null || now() < linkEnds)) {
             return 0x80 | (settings.get("LISTEN").equals("0") ? STANDBY : LISTEN) << 4 | NOTHING;
         }
-        return now() < linkEnds ? 0x80 | ARQ << 4 | 8 | TRAFFIC : calling != null ? 0x8F : 0x80 | mode << 4 | (sending ? 8 : 0) | activity;
+        return now() < linkEnds ? 0x80 | ARQ << 4 | 8 | TRAFFIC : calling != null ? 0x8F : 0x80 | mode << 4 | (sending && !turnHidden() ? 8 : 0) | activity;
+    }
+
+    private boolean turnHidden() {
+        return sending && now() < turnShows;
     }
 
     private int speed() {
@@ -753,7 +763,7 @@ final class SimPtc2 extends TestLink {
         }
         if (command.equals("L")) {
             // As the real ones do: what is on its way doesn't count, but a changeover that waits does.
-            return says(channel, 1, "0 0 " + (channel == PACTOR ? tx.size() - (started ? 1 : 0) : 0) + " 0 0 " + (peer == null ? 0 : 4));
+            return says(channel, 1, "0 0 " + (channel == PACTOR && !turnHidden() ? tx.size() - (started ? 1 : 0) : 0) + " 0 0 " + (peer == null ? 0 : 4));
         }
         commands.add(command);
         if (channel != PACTOR) {
@@ -954,7 +964,7 @@ final class SimPtc2 extends TestLink {
             say("SEIZE", peer, "");
             return;
         }
-        if (!sending || tx.isEmpty() || sendsNothing) {
+        if (!sending || tx.isEmpty() || sendsNothing || turnHidden()) {
             say("HERE", peer, "");
             activity = sending ? IDLE : activity == OVER ? IDLE : activity;
             return;
@@ -1062,6 +1072,7 @@ final class SimPtc2 extends TestLink {
                 }
                 case "OVER" -> {
                     sending = true;
+                    turnShows = now() + showsTurnLateMs;
                     activity = OVER;
                 }
                 case "SEIZE" -> {

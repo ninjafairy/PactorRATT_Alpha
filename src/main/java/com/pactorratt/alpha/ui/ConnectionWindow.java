@@ -205,6 +205,13 @@ public final class ConnectionWindow extends JFrame {
     private volatile boolean handoverLocked;
     private boolean handoverSawIrs;
     private boolean handoverSeenIssSinceLock;
+    /** How long after a changeover the end of the other station's text still counts as sent before it. */
+    private static final long LATE_TEXT_NANOS = 1_000_000_000L;
+    /** Own text that waited and was shown at the last changeover, with its place in the transcript, or null. */
+    private String releasedText;
+    private int releasedFrom;
+    private int releasedTo;
+    private long releasedAt;
     /** Current inbound line, after backspaces. The FEC window looks for callsigns in it when it ends. */
     private final StringBuilder inboundLine = new StringBuilder();
     private Consumer<String> inboundLineListener;
@@ -500,6 +507,7 @@ public final class ConnectionWindow extends JFrame {
         if (normalized == null || normalized.isEmpty()) {
             return;
         }
+        String own = takeBackReleased();
         StringBuilder pending = new StringBuilder();
         for (int i = 0; i < normalized.length(); i++) {
             char c = normalized.charAt(i);
@@ -525,6 +533,40 @@ public final class ConnectionWindow extends JFrame {
         if (pending.length() > 0) {
             appendTranscript(pending.toString(), incomingColor());
         }
+        if (own != null) {
+            showReleased(own);
+        }
+    }
+
+    /**
+     * Some modems report the changeover up to a quarter of a second before the end of the other station's text. That end
+     * belongs ahead of the own text that waited, so this takes the own text out of the transcript again.
+     *
+     * @return the text to show again after it, or null if nothing was taken out
+     */
+    private String takeBackReleased() {
+        String own = releasedText;
+        releasedText = null;
+        StyledDocument doc = transcript.getStyledDocument();
+        // Not when something else was shown since.
+        if (own == null || !isIss() || System.nanoTime() - releasedAt > LATE_TEXT_NANOS
+                || doc.getLength() != releasedTo) {
+            return null;
+        }
+        try {
+            doc.remove(releasedFrom, releasedTo - releasedFrom);
+            return own;
+        } catch (BadLocationException e) {
+            return null;
+        }
+    }
+
+    private void showReleased(String own) {
+        releasedText = own;
+        releasedFrom = transcript.getStyledDocument().getLength();
+        ensureTranscriptNewline();
+        appendTranscript(own, outgoingColor());
+        releasedTo = transcript.getStyledDocument().getLength();
     }
 
     /**
@@ -1273,14 +1315,19 @@ public final class ConnectionWindow extends JFrame {
         if (pending == null) {
             pending = "";
         }
+        boolean changedOver = !isIss();
         role = LinkState.Role.ISS;
-        ensureTranscriptNewline();
         if (pending.isBlank()) {
+            // No new line yet: the end of the other station's text can still come after the changeover.
             refreshStatus();
             return "";
         }
-        String forTranscript = pending.endsWith("\n") ? pending : pending + "\n";
-        appendTranscript(forTranscript, outgoingColor());
+        showReleased(pending.endsWith("\n") ? pending : pending + "\n");
+        if (changedOver) {
+            releasedAt = System.nanoTime();
+        } else {
+            releasedText = null;
+        }
         appTxBuffer.setText("");
         refreshStatus();
         return pending;
@@ -1319,7 +1366,7 @@ public final class ConnectionWindow extends JFrame {
     }
 
     /**
-     * IRS→ISS (and any drain of the text that waits): if the transcript has text that does not already end
+     * Before local text: if the transcript has text that does not already end
      * on its own line, insert a newline so local outbound does not continue the last RX line.
      * No-op on an empty transcript (no leading blank line after connect). Nothing is sent.
      */
